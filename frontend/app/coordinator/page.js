@@ -1,0 +1,288 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { useAuth } from '@/lib/auth'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { Skeleton } from '@/components/ui/skeleton'
+import { motion } from 'framer-motion'
+import AppShell from '@/components/AppShell'
+import {
+  Users, FileText, CheckSquare, Clock, GraduationCap,
+  ChevronRight, UserCheck, AlertCircle, School, BarChart3, ClipboardList,
+  BookOpen, TrendingUp, ArrowUp, ArrowDown, Calendar, Filter,
+  Mail, Phone, Star, Award, Target, Zap, Activity
+} from 'lucide-react'
+import { useRouter } from 'next/navigation'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+
+const container = {
+  hidden: { opacity: 0 },
+  show: {
+    opacity: 1,
+    transition: { staggerChildren: 0.05 }
+  }
+}
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 16 },
+  show: { opacity: 1, y: 0 }
+}
+
+const statusMap = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'destructive',
+  enrolled: 'info',
+  reviewed: 'default',
+}
+
+export default function CoordinatorDashboard() {
+  return <AppShell><CoordinatorContent /></AppShell>
+}
+
+function CoordinatorContent() {
+  const { user } = useAuth()
+  const router = useRouter()
+  const [stats, setStats] = useState(null)
+  const [students, setStudents] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const token = localStorage.getItem('token')
+        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
+        const [statsRes, studentsRes] = await Promise.all([
+          fetch(`${API_BASE}/coordinator/dashboard`, { headers }),
+          fetch(`${API_BASE}/coordinator/students`, { headers }),
+        ])
+        if (statsRes.ok) setStats(await statsRes.json())
+        if (studentsRes.ok) setStudents(await studentsRes.json())
+      } catch (e) {
+        console.error('Failed to load coordinator data', e)
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [])
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <Skeleton className="h-8 w-56" />
+        <div className="grid gap-4 md:grid-cols-4">
+          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
+        </div>
+      </div>
+    )
+  }
+
+  const total = stats?.total_applicants || 0
+  const pending = stats?.pending_review || 0
+  const approved = stats?.approved || 0
+  const enrolled = stats?.enrolled || 0
+  const conversionRate = total > 0 ? Math.round((enrolled / total) * 100) : 0
+
+  return (
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
+      {/* Header */}
+      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 mb-1">
+            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
+              <ClipboardList className="w-4 h-4 text-white" />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Department Dashboard</h1>
+          </div>
+          <p className="text-muted-foreground">Review applicants and manage department admissions</p>
+        </div>
+        <Badge variant="outline" className="gap-2 px-3 py-1.5">
+          <School className="w-3.5 h-3.5 text-emerald-500" />
+          {stats?.department_name || 'Computer Engineering'}
+        </Badge>
+      </motion.div>
+
+      {/* Department Metrics */}
+      <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          { label: 'Total Applicants', value: total, icon: Users, color: 'from-emerald-500 to-teal-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
+          { label: 'Pending Review', value: pending, icon: Clock, color: 'from-amber-500 to-orange-600', bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-600' },
+          { label: 'Approved', value: approved, icon: UserCheck, color: 'from-green-500 to-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
+          { label: 'Enrolled', value: enrolled, icon: GraduationCap, color: 'from-blue-500 to-cyan-600', bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600' },
+        ].map((stat) => (
+          <div key={stat.label} className="stats-card">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
+                <p className="text-2xl font-bold text-foreground mt-0.5">{stat.value}</p>
+              </div>
+              <div className={`h-11 w-11 rounded-xl flex items-center justify-center flex-shrink-0 ${stat.bg}`}>
+                <stat.icon className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </motion.div>
+
+      {/* Pending Alert + Conversion */}
+      <motion.div variants={fadeUp} className="grid gap-4 lg:grid-cols-3">
+        {pending > 0 && (
+          <div className="flex items-center gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-500/5 border border-amber-200/50 dark:border-amber-800/50 lg:col-span-2">
+            <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
+            <div className="flex-1">
+              <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{pending} applicant(s) awaiting review</p>
+              <p className="text-xs text-amber-600 dark:text-amber-400">Review documents and approve/reject pending applications</p>
+            </div>
+            <Button size="sm" onClick={() => router.push('/coordinator/applications')}>
+              Review Now <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            </Button>
+          </div>
+        )}
+
+        <div className="flex items-center gap-3 p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-500/5 dark:to-teal-500/5 border border-emerald-200/50 dark:border-emerald-800/50">
+          <Target className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+          <div>
+            <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">Conversion Rate</p>
+            <p className="text-xs text-emerald-600 dark:text-emerald-400">{conversionRate}% enrollment rate</p>
+          </div>
+          <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 ml-auto">{conversionRate}%</span>
+        </div>
+      </motion.div>
+
+      {/* Recent Applicants */}
+      <motion.div variants={fadeUp}>
+        <div className="flex items-center justify-between mb-3">
+          <div>
+            <h2 className="section-title">Applicants</h2>
+            <p className="section-desc">Students applying to your department</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm">
+              <Filter className="w-3.5 h-3.5 mr-1.5" /> Filter
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/applications')}>
+              View All <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            </Button>
+          </div>
+        </div>
+        <Card>
+          <CardContent className="p-0">
+            {students.length === 0 ? (
+              <div className="py-12 text-center">
+                <Users className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
+                <p className="text-sm text-muted-foreground">No applicants for your department yet</p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="border-b border-border bg-muted/50">
+                      <th className="text-left py-3 px-4 font-medium text-muted-foreground">Applicant</th>
+                      <th className="text-left py-3 px-4 font-medium text-muted-foreground hidden sm:table-cell">Email</th>
+                      <th className="text-left py-3 px-4 font-medium text-muted-foreground">Status</th>
+                      <th className="text-left py-3 px-4 font-medium text-muted-foreground hidden md:table-cell">Stage</th>
+                      <th className="text-right py-3 px-4 font-medium text-muted-foreground">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {students.slice(0, 8).map((s) => (
+                      <tr key={s.id} className="border-b border-border hover:bg-accent/30 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white font-semibold text-xs">
+                              {(s.full_name || s.name || '?')[0]}
+                            </div>
+                            <span className="text-foreground font-medium">{s.full_name || s.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground hidden sm:table-cell">{s.email}</td>
+                        <td className="py-3 px-4">
+                          <Badge variant={statusMap[s.status] || 'secondary'} className="capitalize">{s.status}</Badge>
+                        </td>
+                        <td className="py-3 px-4 text-muted-foreground capitalize hidden md:table-cell">{s.stage || '-'}</td>
+                        <td className="py-3 px-4 text-right">
+                          <Button variant="ghost" size="sm" onClick={() => router.push(`/coordinator/applications?id=${s.id}`)}>
+                            Review
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </motion.div>
+
+      {/* Department Overview + Quick Actions */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <motion.div variants={fadeUp}>
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>Department Overview</CardTitle>
+              <CardDescription>Key department statistics</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                {[
+                  { label: 'Enrollment Rate', value: `${conversionRate}%`, icon: TrendingUp, trend: 'up' },
+                  { label: 'Seats Available', value: stats?.seats_available || '120', icon: Award },
+                  { label: 'Seats Filled', value: stats?.seats_filled || `${enrolled}`, icon: Target },
+                  { label: 'Avg. Processing Time', value: stats?.avg_processing_time || '2.5 days', icon: Clock },
+                ].map((item) => (
+                  <div key={item.label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
+                    <div className="flex items-center gap-2">
+                      <item.icon className={`w-4 h-4 ${item.trend === 'up' ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+                      <span className="text-sm text-muted-foreground">{item.label}</span>
+                    </div>
+                    <span className="text-sm font-semibold text-foreground">{item.value}</span>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        </motion.div>
+
+        <motion.div variants={fadeUp}>
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle>Quick Actions</CardTitle>
+              <CardDescription>Department management tools</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {[
+                { label: 'Generate Reports', desc: 'Admission & department reports', href: '/coordinator/reports', icon: BarChart3, color: 'emerald' },
+                { label: 'Browse All Students', desc: 'View all department students', href: '/coordinator/students', icon: Users, color: 'emerald' },
+                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/applications', icon: Calendar, color: 'emerald' },
+                { label: 'Send Communication', desc: 'Email or notify applicants', href: '/coordinator/students', icon: Mail, color: 'emerald' },
+              ].map((action) => {
+                const Icon = action.icon
+                return (
+                  <button
+                    key={action.label}
+                    onClick={() => router.push(action.href)}
+                    className="w-full flex items-center gap-3 p-3 rounded-lg border border-border hover:border-emerald-200 dark:hover:border-emerald-800 hover:bg-emerald-50/50 dark:hover:bg-emerald-500/5 transition-all text-left"
+                  >
+                    <div className="h-9 w-9 rounded-lg bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center flex-shrink-0">
+                      <Icon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-foreground">{action.label}</p>
+                      <p className="text-xs text-muted-foreground">{action.desc}</p>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                  </button>
+                )
+              })}
+            </CardContent>
+          </Card>
+        </motion.div>
+      </div>
+    </motion.div>
+  )
+}

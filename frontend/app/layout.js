@@ -1,0 +1,45 @@
+import './globals.css'
+import { AuthProvider } from '@/lib/auth'
+import { ThemeProvider } from '@/lib/theme'
+import { ToastProvider } from '@/components/ui/Toast'
+
+export const metadata = {
+  title: 'Saarthi — AI-Powered Engineering Admission Platform',
+  description: 'Enterprise-grade AI-native admission ecosystem for engineering colleges. Smart application processing, document verification, and student onboarding.',
+  keywords: 'engineering admission, AI admission, CET, JEE, college admission, student onboarding',
+  icons: { icon: '/favicon.ico' },
+  openGraph: {
+    title: 'Saarthi — AI-Powered Engineering Admission Platform',
+    description: 'Enterprise AI-native admission ecosystem for engineering colleges.',
+    type: 'website',
+  },
+  robots: { index: true, follow: true },
+}
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  maximumScale: 1,
+}
+
+export default function RootLayout({ children }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="theme-color" content="#6366f1" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+      </head>
+      <body className="antialiased bg-background text-foreground min-h-screen">
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              {children}
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </body>
+    </html>
+  )
+}

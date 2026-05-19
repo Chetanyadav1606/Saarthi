@@ -1,0 +1,27 @@
+from app.models.user import User, UserRole, OnboardingStage, AdmissionStatus
+from app.models.task import OnboardingTask, UserTask, TaskCategory, TaskStatus
+from app.models.document import Document, DocumentStatus
+from app.models.ticket import SupportTicket, TicketPriority, TicketStatus
+from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
+from app.models.password_reset import PasswordResetToken
+from app.models.admission_application import AdmissionApplication
+from app.models.conversation import Conversation
+from app.models.role import Role, Permission, RolePermission, UserRoleLink
+from app.models.mentor_note import MentorNote
+from app.models.audit_log import AuditLog
+from app.models.message import Message
+
+__all__ = [
+    "User", "UserRole", "OnboardingStage", "AdmissionStatus",
+    "OnboardingTask", "UserTask", "TaskCategory", "TaskStatus",
+    "Document", "DocumentStatus",
+    "SupportTicket", "TicketPriority", "TicketStatus",
+    "KnowledgeEntry", "KnowledgeCategory",
+    "PasswordResetToken",
+    "AdmissionApplication",
+    "Conversation",
+    "Role", "Permission", "RolePermission", "UserRoleLink",
+    "MentorNote",
+    "AuditLog",
+    "Message",
+]
