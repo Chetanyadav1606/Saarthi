@@ -37,6 +37,16 @@ class AdmissionApplication(SQLModel, table=True):
     board_12: Optional[str] = Field(default=None, max_length=64)
     percentage_12: Optional[str] = Field(default=None, max_length=32)
 
+    gender: Optional[str] = Field(default=None, max_length=32)
+    aadhaar_masked: Optional[str] = Field(default=None, max_length=20)
+    nationality: Optional[str] = Field(default=None, max_length=120)
+    category: Optional[str] = Field(default=None, max_length=64)
+    stream: Optional[str] = Field(default=None, max_length=120)
+    seat_no_10: Optional[str] = Field(default=None, max_length=64)
+    seat_no_12: Optional[str] = Field(default=None, max_length=64)
+    passing_year_10: Optional[str] = Field(default=None, max_length=10)
+    passing_year_12: Optional[str] = Field(default=None, max_length=10)
+
     guardian_name: Optional[str] = Field(default=None, max_length=255)
     guardian_phone: Optional[str] = Field(default=None, max_length=32)
     extracurriculars: Optional[str] = Field(default=None, max_length=2000)

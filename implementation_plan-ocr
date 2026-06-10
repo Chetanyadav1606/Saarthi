@@ -1,0 +1,212 @@
+# OCR-Powered Auto-Fill Admission System
+
+Replace the conversational typing-based admission with a **document-upload-first** workflow:
+**Upload Documents → OCR Extract → Auto-Fill Form → Verify/Edit → Submit**
+
+---
+
+## Key Design Decisions (from requirements)
+
+| Decision | Choice |
+|---|---|
+| Document sources | Aadhaar Card, SSC Leaving Certificate, HSC Leaving Certificate |
+| Marksheet extraction | **NO** — do NOT extract from 10th/12th marksheets |
+| Phone number | **Always manual** — never from OCR (Aadhaar doesn't print it) |
+| Gender field | **YES** — add to `AdmissionApplication` model |
+| Chat assistant | Secondary/supportive only — not primary form-filling |
+| OCR engine | Tesseract (primary) + Ollama Vision (fallback) — already in codebase |
+
+---
+
+## Proposed Changes
+
+### Component 1: Backend — Model & Schema Updates
+
+---
+
+#### [MODIFY] [admission_application.py](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/models/admission_application.py)
+
+Add new fields to the model:
+
+```diff
++ gender: Optional[str] = Field(default=None, max_length=32)
++ aadhaar_masked: Optional[str] = Field(default=None, max_length=20)
++ nationality: Optional[str] = Field(default=None, max_length=120)
++ category: Optional[str] = Field(default=None, max_length=64)
++ stream: Optional[str] = Field(default=None, max_length=120)
++ seat_no_10: Optional[str] = Field(default=None, max_length=64)
++ seat_no_12: Optional[str] = Field(default=None, max_length=64)
++ passing_year_10: Optional[str] = Field(default=None, max_length=10)
++ passing_year_12: Optional[str] = Field(default=None, max_length=10)
+```
+
+---
+
+#### [MODIFY] [admission.py (schema)](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/schemas/admission.py)
+
+- Add all new fields to `AdmissionApplicationRead` and `AdmissionApplicationPatch`
+- Add new `AutoFillResponse` schema:
+  ```python
+  class AutoFillResponse(BaseModel):
+      application: Dict[str, Any]
+      auto_filled_fields: List[str]
+      still_missing_fields: List[str]
+      documents_used: List[Dict[str, Any]]
+  ```
+
+---
+
+### Component 2: Backend — Enhanced Document Extraction
+
+---
+
+#### [MODIFY] [document_extractor.py](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/services/document_extractor.py)
+
+**Aadhaar extraction enhancements:**
+- Add full address extraction (house, locality, district, state, pincode)
+- Improve gender extraction patterns
+- Ensure DOB parsing is robust
+
+**Add SSC Leaving Certificate extractor (`_extract_ssc_lc`):**
+- Extract: previous school name, student name, board, passing year, seat/roll no, nationality, category/caste
+
+**Add HSC Leaving Certificate extractor (`_extract_hsc_lc`):**
+- Extract: college/school name, student name, board, passing year, stream, seat/roll no, previous education
+
+---
+
+#### [MODIFY] [document_classifier.py](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/services/document_classifier.py)
+
+- Add `ssc_leaving_certificate` and `hsc_leaving_certificate` as new document types
+- Add keywords for classification: "leaving certificate", "school leaving", "character certificate", etc.
+- Add display names for the new types
+
+---
+
+### Component 3: Backend — Auto-Fill Service & API
+
+---
+
+#### [MODIFY] [admission_assistant_service.py](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/services/admission_assistant_service.py)
+
+**Add `auto_fill_from_documents()` function:**
+
+Field mapping from OCR → Application:
+
+| Document Type | Extracted Field | → Application Field |
+|---|---|---|
+| `aadhaar` | `name` | `full_name` |
+| `aadhaar` | `dob` | `date_of_birth` |
+| `aadhaar` | `gender` | `gender` |
+| `aadhaar` | `address` | `address_line1` |
+| `aadhaar` | `city` | `city` |
+| `aadhaar` | `state` | `state` |
+| `aadhaar` | `pincode` | `postal_code` |
+| `aadhaar` | `masked_aadhaar` | `aadhaar_masked` |
+| `ssc_leaving_certificate` | `school_name` | `previous_institution` |
+| `ssc_leaving_certificate` | `board` | `board_10` |
+| `ssc_leaving_certificate` | `year` | `passing_year_10` |
+| `ssc_leaving_certificate` | `seat_no` | `seat_no_10` |
+| `ssc_leaving_certificate` | `nationality` | `nationality` |
+| `ssc_leaving_certificate` | `category` | `category` |
+| `hsc_leaving_certificate` | `college_name` | `previous_institution` (if empty) |
+| `hsc_leaving_certificate` | `board` | `board_12` |
+| `hsc_leaving_certificate` | `year` | `passing_year_12` |
+| `hsc_leaving_certificate` | `seat_no` | `seat_no_12` |
+| `hsc_leaving_certificate` | `stream` | `stream` |
+
+**Rules:**
+- Only fill fields that are currently `None`/empty (don't overwrite manual edits)
+- Return list of auto-filled fields + still-missing fields
+- Country defaults to "India" if not set
+
+---
+
+#### [MODIFY] [admission.py (router)](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/backend/app/routers/admission.py)
+
+**Add new endpoint `POST /admission/auto-fill`:**
+- Calls `auto_fill_from_documents()`
+- Returns `AutoFillResponse`
+
+---
+
+### Component 4: Frontend — Redesigned Admission Page
+
+---
+
+#### [MODIFY] [page.js (admission)](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/frontend/app/admission/page.js)
+
+**Complete redesign — 5-step workflow:**
+
+**Step 1: Upload Documents**
+- 3 upload cards: Aadhaar Card, SSC Leaving Certificate, HSC Leaving Certificate
+- Each card shows: upload status, OCR processing animation, extracted data preview
+- Drag-and-drop support
+
+**Step 2: OCR Processing** (automatic, shown as loading state)
+- Animated processing indicators per document
+- Real-time field extraction display
+
+**Step 3: Auto-Fill Form**
+- "Auto-Fill My Application" button calls `POST /admission/auto-fill`
+- Form fields populate with smooth animations
+- Auto-filled fields show green badges: "From Aadhaar", "From SSC LC"
+- Missing fields highlighted in amber
+
+**Step 4: Verify & Add Missing Data**
+- Student reviews and corrects auto-filled fields
+- Phone number field is always empty — student must type it
+- AI Assistant available as collapsible sidebar for help with missing fields
+- Smart prompts: "Your address could not be detected. Please enter it manually."
+
+**Step 5: Submit Application**
+- Summary view with all fields and their data sources
+- Submit button
+
+---
+
+#### [MODIFY] [api.js](file:///c:/Users/Shubham%20Renuke/OneDrive/Desktop/Saarthi%202.0/Saarthi/frontend/lib/api.js)
+
+- Add `admission.autoFill()` → `POST /admission/auto-fill`
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TD
+    A["Student opens Admission page"] --> B["Step 1: Upload Documents"]
+    B --> B1["Upload Aadhaar Card"]
+    B --> B2["Upload SSC Leaving Certificate"]
+    B --> B3["Upload HSC Leaving Certificate"]
+    
+    B1 --> C["Step 2: OCR Processing"]
+    B2 --> C
+    B3 --> C
+    
+    C --> D["Step 3: Auto-Fill Form"]
+    D --> E["Step 4: Verify & Edit"]
+    E --> E1["Add Phone Number manually"]
+    E --> E2["Correct any wrong fields"]
+    E --> E3["AI Assistant helps with missing data"]
+    
+    E1 --> F["Step 5: Submit Application"]
+    E2 --> F
+```
+
+---
+
+## Verification Plan
+
+### Automated Tests
+- Start backend → test `POST /admission/auto-fill` endpoint
+- Upload test documents → verify field mapping
+- Start frontend → verify the new 5-step UI loads correctly
+
+### Manual Verification
+- Upload Aadhaar image → verify name, DOB, gender, address auto-fill
+- Upload SSC LC → verify school, board, passing year auto-fill
+- Upload HSC LC → verify college, board, stream auto-fill
+- Verify phone number must be entered manually
+- Verify AI assistant only appears for missing fields
+- Verify manual edit of auto-filled fields works

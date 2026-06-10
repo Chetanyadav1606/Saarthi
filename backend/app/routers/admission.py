@@ -13,12 +13,14 @@ from app.schemas.admission import (
     AdmissionApplicationPatch,
     AdmissionAssistantChatRequest,
     AdmissionAssistantChatResponse,
+    AutoFillResponse,
 )
 from app.services.admission_assistant_service import (
     application_to_dict,
     get_or_create_application,
     merge_manual_updates,
     process_admission_turn,
+    auto_fill_from_documents,
 )
 
 router = APIRouter(prefix="/admission", tags=["Admission AI"])
@@ -68,4 +70,22 @@ async def admission_assistant_chat(
         application=out["application"],
         pipeline_percent=out["pipeline_percent"],
         fields_updated=out["fields_updated"],
+    )
+
+
+@router.post("/auto-fill", response_model=AutoFillResponse)
+async def auto_fill_admission_form(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Trigger OCR-based auto-fill for the current user's admission application.
+    Extracts data from uploaded Aadhaar and Leaving Certificates.
+    """
+    res = await auto_fill_from_documents(session, current_user)
+    return AutoFillResponse(
+        application=res["application"],
+        auto_filled_fields=res["auto_filled_fields"],
+        still_missing_fields=res["still_missing_fields"],
+        documents_used=res["documents_used"],
     )

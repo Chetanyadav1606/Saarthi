@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     # --- JWT ---
     JWT_SECRET_KEY: str = "change-this-in-production-use-a-strong-random-key"
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60000
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # --- Google OAuth ---

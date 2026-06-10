@@ -1,5 +1,11 @@
 """
 Documents router — upload, OCR, classification, extraction, checklist, and admin verification.
+
+Key business rules:
+- Upload ONLY saves the file and marks status as UPLOADED. No OCR happens.
+- OCR only starts when the user explicitly clicks "Start Extraction".
+- After extraction, status moves through: PROCESSING → OCR_COMPLETED → EXTRACTION_COMPLETED.
+- If extraction fails, status becomes FAILED.
 """
 
 import os
@@ -18,12 +24,14 @@ from app.config import get_settings
 from app.schemas.document import (
     DocumentRead, DocumentVerify, DocumentChecklistItem,
     DocumentChecklistResponse, ProcessOCRResponse,
+    StartExtractionRequest, StartExtractionResponse, ExtractionResultItem,
+    ChangeDocumentTypeRequest, GenerateProfileResponse, AdmissionProfile,
 )
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
 from app.models.document import Document, DocumentStatus
 from app.services.ocr_service import ocr_service
-from app.services.document_classifier import document_classifier, document_checklist
+from app.services.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -42,7 +50,10 @@ async def upload_document(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Upload a document. Auto-classifies and runs OCR."""
+    """
+    Upload a document. ONLY saves the file — does NOT run OCR.
+    Classifies by filename/user-provided type only.
+    """
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(
             status_code=400,
@@ -67,11 +78,21 @@ async def upload_document(
     with open(file_path, "wb") as f:
         f.write(content)
 
-    # Run OCR + classification
-    ocr_result = ocr_service.process_document(file_path, filename=file.filename or "")
+    # Classify by filename only — NO OCR
+    classified_type = document_type  # User-provided type takes priority
+    display_name = None
+    class_confidence = None
 
-    extracted_fields = ocr_result.get("extracted_fields") or {}
-    classified_type = ocr_result.get("document_type") or (document_type[:64] if document_type else None)
+    if not classified_type:
+        # Try to classify by filename
+        fname_type, fname_conf = document_classifier.classify_by_filename(file.filename or "")
+        if fname_type:
+            classified_type = fname_type
+            class_confidence = fname_conf
+            display_name = TYPE_DISPLAY_NAMES.get(fname_type, fname_type)
+    else:
+        display_name = TYPE_DISPLAY_NAMES.get(classified_type, classified_type)
+        class_confidence = 1.0  # User explicitly set the type
 
     # Update user's admission status if not already set
     if current_user.admission_status == "not_applied":
@@ -88,23 +109,270 @@ async def upload_document(
         file_size_bytes=len(content),
         status=DocumentStatus.UPLOADED,
         document_type=classified_type,
-        document_type_display=ocr_result.get("document_type_display"),
-        classification_confidence=ocr_result.get("classification_confidence"),
-        ocr_text=ocr_result.get("full_text", "")[:10000],
-        ocr_confidence=ocr_result.get("average_confidence"),
-        extracted_fields=extracted_fields if extracted_fields else None,
+        document_type_display=display_name,
+        classification_confidence=class_confidence,
+        # NO OCR fields set — they remain None
     )
     session.add(document)
     await session.flush()
 
-    # Store extracted fields as JSON for easy retrieval
     logger.info(
-        f"Document uploaded: user={current_user.id}, type={classified_type}, "
-        f"confidence={ocr_result.get('classification_confidence')}, "
-        f"fields={list(extracted_fields.keys()) if extracted_fields else 'none'}"
+        f"Document uploaded (no OCR): user={current_user.id}, type={classified_type}, "
+        f"filename={file.filename}"
     )
 
     return DocumentRead.model_validate(document)
+
+
+@router.post("/start-extraction", response_model=StartExtractionResponse)
+async def start_extraction(
+    body: StartExtractionRequest = None,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Start OCR extraction on all uploaded documents (or specific ones).
+    This is the ONLY way OCR gets triggered — never on upload.
+    
+    Workflow per document:
+    1. Set status to PROCESSING
+    2. Convert PDF to images
+    3. Apply full preprocessing pipeline
+    4. Run PyTesseract OCR on every page
+    5. Merge OCR text from all pages
+    6. Store raw OCR text in database
+    7. Auto-classify document type from OCR content
+    8. Extract structured fields
+    9. Set status to EXTRACTION_COMPLETED (or FAILED)
+    """
+    # Get documents to process
+    if body and body.document_ids:
+        statement = (
+            select(Document)
+            .where(Document.user_id == current_user.id)
+            .where(Document.id.in_(body.document_ids))
+        )
+    else:
+        # Process all UPLOADED documents for this user
+        statement = (
+            select(Document)
+            .where(Document.user_id == current_user.id)
+            .where(Document.status == DocumentStatus.UPLOADED)
+        )
+
+    result = await session.execute(statement)
+    documents = result.scalars().all()
+
+    if not documents:
+        raise HTTPException(
+            status_code=404,
+            detail="No documents found to process. Upload documents first.",
+        )
+
+    results = []
+    successful = 0
+    failed = 0
+
+    for document in documents:
+        # Mark as processing
+        document.status = DocumentStatus.PROCESSING
+        session.add(document)
+        await session.flush()
+
+        try:
+            if not os.path.exists(document.file_path):
+                raise FileNotFoundError(f"File not found on disk: {document.file_path}")
+
+            # Run full OCR pipeline
+            ocr_result = ocr_service.process_document(
+                document.file_path, filename=document.original_filename
+            )
+
+            # Store raw OCR text for debugging/auditing
+            document.ocr_text = ocr_result.get("full_text", "")[:10000]
+            document.ocr_confidence = ocr_result.get("average_confidence", 0.0)
+
+            # Update classification
+            new_doc_type = ocr_result.get("document_type", document.document_type)
+            new_class_conf = ocr_result.get("classification_confidence", 0.0)
+
+            # If OCR classification is more confident, update the type
+            if new_doc_type and new_doc_type != "unknown":
+                if document.classification_confidence is None or new_class_conf > document.classification_confidence:
+                    document.document_type = new_doc_type
+                    document.document_type_display = ocr_result.get("document_type_display")
+                    document.classification_confidence = new_class_conf
+
+            # Store extracted fields
+            document.extracted_fields = ocr_result.get("extracted_fields") or {}
+
+            # Set final status
+            document.status = DocumentStatus.EXTRACTION_COMPLETED
+            session.add(document)
+            await session.flush()
+
+            successful += 1
+            results.append(ExtractionResultItem(
+                document_id=document.id,
+                document_type=document.document_type,
+                document_type_display=document.document_type_display,
+                classification_confidence=document.classification_confidence,
+                ocr_confidence=document.ocr_confidence,
+                extracted_fields=document.extracted_fields,
+                status="extraction_completed",
+            ))
+
+            logger.info(
+                f"Extraction completed: doc={document.id}, type={document.document_type}, "
+                f"confidence={document.classification_confidence}"
+            )
+
+        except Exception as e:
+            document.status = DocumentStatus.FAILED
+            session.add(document)
+            await session.flush()
+
+            failed += 1
+            results.append(ExtractionResultItem(
+                document_id=document.id,
+                document_type=document.document_type,
+                document_type_display=document.document_type_display,
+                status="failed",
+                error=str(e),
+            ))
+
+            logger.error(f"Extraction failed for doc={document.id}: {e}")
+
+    return StartExtractionResponse(
+        results=results,
+        total_processed=len(documents),
+        successful=successful,
+        failed=failed,
+    )
+
+
+@router.patch("/{doc_id}/change-type", response_model=DocumentRead)
+async def change_document_type(
+    doc_id: uuid.UUID,
+    body: ChangeDocumentTypeRequest,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Manually change a document's type.
+    Used when auto-classification confidence is < 80%.
+    Re-runs extraction with the new type.
+    """
+    statement = select(Document).where(Document.id == doc_id)
+    result = await session.execute(statement)
+    document = result.scalar_one_or_none()
+    if not document:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if current_user.role == "student" and document.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    # Update type
+    document.document_type = body.document_type
+    document.document_type_display = TYPE_DISPLAY_NAMES.get(body.document_type, body.document_type)
+    document.classification_confidence = 1.0  # User manually set
+
+    # Re-extract fields if OCR text exists
+    if document.ocr_text:
+        from app.services.document_extractor import document_extractor
+        extracted = document_extractor.extract(body.document_type, document.ocr_text)
+        document.extracted_fields = extracted
+        document.status = DocumentStatus.EXTRACTION_COMPLETED
+
+    session.add(document)
+    await session.flush()
+
+    return DocumentRead.model_validate(document)
+
+
+@router.post("/generate-profile", response_model=GenerateProfileResponse)
+async def generate_admission_profile(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Generate a consolidated admission profile JSON from all extracted documents.
+    Maps each document type to the required output structure.
+    """
+    statement = (
+        select(Document)
+        .where(Document.user_id == current_user.id)
+        .where(Document.status.in_([
+            DocumentStatus.EXTRACTION_COMPLETED,
+            DocumentStatus.VERIFIED,
+        ]))
+    )
+    result = await session.execute(statement)
+    docs = result.scalars().all()
+
+    profile = {
+        "aadhaar_card": {"name": "", "gender": "", "address": "", "dob": ""},
+        "school_leaving_certificate": {"mother_name": "", "caste": "", "last_school_attended": ""},
+        "college_leaving_certificate": {"last_school_attended": ""},
+        "ssc_result": {"percentage": "", "total_marks": "", "exam_year": ""},
+        "hsc_result": {"percentage": "", "total_marks": "", "exam_year": ""},
+    }
+
+    missing_fields = []
+    total_fields = 0
+    filled_fields = 0
+
+    # Map document types to profile keys
+    type_mapping = {
+        "aadhaar": "aadhaar_card",
+        "ssc_leaving_certificate": "school_leaving_certificate",
+        "hsc_leaving_certificate": "college_leaving_certificate",
+        "ssc_marksheet": "ssc_result",
+        "ssc_passing": "ssc_result",
+        "hsc_marksheet": "hsc_result",
+        "hsc_passing": "hsc_result",
+    }
+
+    for doc in docs:
+        if not doc.document_type or not doc.extracted_fields:
+            continue
+
+        profile_key = type_mapping.get(doc.document_type)
+        if not profile_key:
+            continue
+
+        fields = doc.extracted_fields
+        for field_key in profile[profile_key]:
+            total_fields += 1
+            # Handle both formats: {"value": "x", "confidence": 0.9} and "x"
+            field_data = fields.get(field_key)
+            if field_data is not None:
+                if isinstance(field_data, dict):
+                    val = field_data.get("value", "")
+                else:
+                    val = field_data
+
+                if val and str(val).strip():
+                    profile[profile_key][field_key] = str(val).strip()
+                    filled_fields += 1
+                else:
+                    missing_fields.append(f"{profile_key}.{field_key}")
+            else:
+                missing_fields.append(f"{profile_key}.{field_key}")
+
+    # Count fields that weren't covered by any document
+    for section_key, section_fields in profile.items():
+        for field_key, field_val in section_fields.items():
+            if f"{section_key}.{field_key}" not in missing_fields and not field_val:
+                missing_fields.append(f"{section_key}.{field_key}")
+                total_fields += 1
+
+    completeness = (filled_fields / total_fields * 100) if total_fields > 0 else 0.0
+
+    return GenerateProfileResponse(
+        profile=AdmissionProfile(**profile),
+        completeness=round(completeness, 1),
+        missing_fields=missing_fields,
+    )
 
 
 @router.get("/my-documents", response_model=List[DocumentRead])
@@ -167,6 +435,12 @@ async def get_document_checklist(
                 c["status"] = "pending_verification"
             elif doc_status == "rejected":
                 c["status"] = "rejected"
+            elif doc_status == "extraction_completed":
+                c["status"] = "uploaded"
+            elif doc_status == "ocr_completed":
+                c["status"] = "uploaded"
+            elif doc_status == "failed":
+                c["status"] = "failed"
             else:
                 c["status"] = "uploaded"
         items.append(DocumentChecklistItem(**c))
@@ -297,14 +571,15 @@ async def process_document_ocr(
     doc_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
-    admin: Optional[User] = Depends(require_admin),
 ):
-    """Trigger AI OCR + classification + extraction on a document."""
+    """Trigger AI OCR + classification + extraction on a single document."""
     statement = select(Document).where(Document.id == doc_id)
     result = await session.execute(statement)
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
+    if current_user.role == "student" and document.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.exists(document.file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
 
@@ -322,7 +597,7 @@ async def process_document_ocr(
         document.document_type_display = ocr_result.get("document_type_display")
         document.classification_confidence = ocr_result.get("classification_confidence")
         document.extracted_fields = ocr_result.get("extracted_fields") or {}
-        document.status = DocumentStatus.UPLOADED
+        document.status = DocumentStatus.EXTRACTION_COMPLETED
         session.add(document)
         await session.flush()
 
@@ -337,7 +612,7 @@ async def process_document_ocr(
             recommendation=ocr_result.get("recommendation"),
         )
     except Exception as e:
-        document.status = DocumentStatus.UPLOADED
+        document.status = DocumentStatus.FAILED
         session.add(document)
         await session.flush()
         raise HTTPException(status_code=500, detail=f"OCR processing failed: {str(e)}")

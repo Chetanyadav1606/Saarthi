@@ -22,6 +22,17 @@ class AdmissionApplicationRead(BaseModel):
     percentage_10: Optional[str] = None
     board_12: Optional[str] = None
     percentage_12: Optional[str] = None
+
+    gender: Optional[str] = None
+    aadhaar_masked: Optional[str] = None
+    nationality: Optional[str] = None
+    category: Optional[str] = None
+    stream: Optional[str] = None
+    seat_no_10: Optional[str] = None
+    seat_no_12: Optional[str] = None
+    passing_year_10: Optional[str] = None
+    passing_year_12: Optional[str] = None
+
     guardian_name: Optional[str] = None
     guardian_phone: Optional[str] = None
     extracurriculars: Optional[str] = None
@@ -46,10 +57,28 @@ class AdmissionApplicationPatch(BaseModel):
     percentage_10: Optional[str] = Field(default=None, max_length=32)
     board_12: Optional[str] = Field(default=None, max_length=64)
     percentage_12: Optional[str] = Field(default=None, max_length=32)
+
+    gender: Optional[str] = Field(default=None, max_length=32)
+    aadhaar_masked: Optional[str] = Field(default=None, max_length=20)
+    nationality: Optional[str] = Field(default=None, max_length=120)
+    category: Optional[str] = Field(default=None, max_length=64)
+    stream: Optional[str] = Field(default=None, max_length=120)
+    seat_no_10: Optional[str] = Field(default=None, max_length=64)
+    seat_no_12: Optional[str] = Field(default=None, max_length=64)
+    passing_year_10: Optional[str] = Field(default=None, max_length=10)
+    passing_year_12: Optional[str] = Field(default=None, max_length=10)
+
     guardian_name: Optional[str] = Field(default=None, max_length=255)
     guardian_phone: Optional[str] = Field(default=None, max_length=32)
     extracurriculars: Optional[str] = Field(default=None, max_length=2000)
     statement_of_purpose: Optional[str] = Field(default=None, max_length=4000)
+
+
+class AutoFillResponse(BaseModel):
+    application: Dict[str, Any]
+    auto_filled_fields: List[str]
+    still_missing_fields: List[str]
+    documents_used: List[Dict[str, Any]]
 
 
 class AdmissionAssistantChatRequest(BaseModel):

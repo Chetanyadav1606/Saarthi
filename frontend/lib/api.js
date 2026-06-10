@@ -174,12 +174,20 @@ export const documents = {
   upload: (formData) => uploadMultipart('/documents/upload', formData),
   checklist: () => api.get('/documents/checklist'),
   processOCR: (docId) => api.post(`/documents/${docId}/process-ocr`),
+  startExtraction: (documentIds = null) =>
+    api.post('/documents/start-extraction', documentIds ? { document_ids: documentIds } : {}),
+  changeType: (docId, documentType) =>
+    api.patch(`/documents/${docId}/change-type`, { document_type: documentType }),
+  generateProfile: () => api.post('/documents/generate-profile'),
+  getDocument: (docId) => api.get(`/documents/${docId}`),
+  deleteDocument: (docId) => api.delete(`/documents/${docId}`),
 }
 
 export const admission = {
   getApplication: () => api.get('/admission/application'),
   patchApplication: (body) => api.patch('/admission/application', body),
   assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
+  autoFill: () => api.post('/admission/auto-fill'),
 }
 
 export const knowledge = {

@@ -7,8 +7,14 @@ Usage:
 """
 
 import asyncio
+import sys
 import uuid
 from datetime import datetime, timezone, timedelta
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+except AttributeError:
+    pass
 
 from sqlmodel import select
 from app.database import engine, async_session, init_db
@@ -147,9 +153,9 @@ async def seed_database():
                 stage=OnboardingStage.COMPLETED,
             )
             session.add(admin)
-            print("✅ Admin user created: admin@saarthi.dev")
+            print("[SUCCESS] Admin user created: admin@saarthi.dev")
         else:
-            print("ℹ️  Admin user already exists")
+            print("[INFO] Admin user already exists")
 
         # --- Seed Onboarding Tasks ---
         existing_tasks = await session.execute(select(OnboardingTask))
@@ -157,32 +163,32 @@ async def seed_database():
             for task_data in DEFAULT_TASKS:
                 task = OnboardingTask(**task_data)
                 session.add(task)
-            print(f"✅ {len(DEFAULT_TASKS)} onboarding tasks created")
+            print(f"[SUCCESS] {len(DEFAULT_TASKS)} onboarding tasks created")
         else:
-            print("ℹ️  Onboarding tasks already exist")
+            print("[INFO] Onboarding tasks already exist")
 
         await session.commit()
 
     # --- Seed Knowledge Base (Phase 2) ---
-    print("\n📚 Seeding knowledge base...")
+    print("\n[KNOWLEDGE] Seeding knowledge base...")
     async with async_session() as session:
         try:
             from app.services.knowledge_service import knowledge_service
             count = await knowledge_service.ingest_default_faqs(session)
             await session.commit()
             if count > 0:
-                print(f"✅ {count} FAQ entries ingested into knowledge base")
+                print(f"[SUCCESS] {count} FAQ entries ingested into knowledge base")
             else:
-                print("ℹ️  FAQ entries already exist in knowledge base")
+                print("[INFO] FAQ entries already exist in knowledge base")
 
             # Print vector store stats
             stats = await knowledge_service.get_vector_store_stats()
-            print(f"📊 Vector store: {stats.get('document_count', 0)} documents indexed")
+            print(f"[STATS] Vector store: {stats.get('document_count', 0)} documents indexed")
         except Exception as e:
-            print(f"⚠️  Knowledge base seeding skipped: {e}")
+            print(f"[WARNING] Knowledge base seeding skipped: {e}")
             print("   (This is normal if ChromaDB dependencies aren't installed yet)")
 
-    print("\n🌱 Database seeding complete!")
+    print("\n[SUCCESS] Database seeding complete!")
 
 
 if __name__ == "__main__":

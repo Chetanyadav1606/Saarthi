@@ -1,24 +1,19 @@
 import asyncio
-import asyncpg
+from sqlmodel import select
+from app.database import async_session
+from app.models.document import Document
 
 async def test():
-    conn = await asyncpg.connect('postgresql://postgres:root@localhost:5432/saarthi')
-    cols = await conn.fetch(
-        "SELECT column_name, data_type FROM information_schema.columns "
-        "WHERE table_name='documents' ORDER BY ordinal_position"
-    )
-    print("=== documents columns ===")
-    for r in cols:
-        print(f"  {r['column_name']}: {r['data_type']}")
-    
-    # Also check users table for any missing columns
-    ucols = await conn.fetch(
-        "SELECT column_name FROM information_schema.columns "
-        "WHERE table_name='users' ORDER BY ordinal_position"
-    )
-    print("\n=== users columns ===")
-    print([r['column_name'] for r in ucols])
-    
-    await conn.close()
+    async with async_session() as session:
+        try:
+            print("Querying documents using SQLModel...")
+            statement = select(Document)
+            result = await session.execute(statement)
+            documents = result.scalars().all()
+            print(f"Successfully retrieved {len(documents)} documents.")
+            for doc in documents:
+                print(f"  ID: {doc.id}, Filename: {doc.filename}, Type: {doc.document_type}, Status: {doc.status}")
+        except Exception as e:
+            print(f"Error querying documents: {e}")
 
 asyncio.run(test())

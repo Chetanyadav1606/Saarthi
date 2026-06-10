@@ -32,6 +32,15 @@ APPLICATION_STRING_FIELDS: Tuple[str, ...] = (
     "percentage_10",
     "board_12",
     "percentage_12",
+    "gender",
+    "aadhaar_masked",
+    "nationality",
+    "category",
+    "stream",
+    "seat_no_10",
+    "seat_no_12",
+    "passing_year_10",
+    "passing_year_12",
     "guardian_name",
     "guardian_phone",
     "extracurriculars",
@@ -218,9 +227,13 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
 
 def _parse_dob(val: str) -> Optional[date]:
     try:
-        parts = val.strip()[:10].split("-")
+        val_clean = val.strip()[:10].replace("/", "-")
+        parts = val_clean.split("-")
         if len(parts) == 3:
-            y, mo, d = int(parts[0]), int(parts[1]), int(parts[2])
+            if len(parts[0]) == 4:
+                y, mo, d = int(parts[0]), int(parts[1]), int(parts[2])
+            else:
+                d, mo, y = int(parts[0]), int(parts[1]), int(parts[2])
             return date(y, mo, d)
     except (ValueError, IndexError):
         return None
@@ -259,6 +272,15 @@ def application_to_dict(app: AdmissionApplication) -> Dict[str, Any]:
         "percentage_10": app.percentage_10,
         "board_12": app.board_12,
         "percentage_12": app.percentage_12,
+        "gender": app.gender,
+        "aadhaar_masked": app.aadhaar_masked,
+        "nationality": app.nationality,
+        "category": app.category,
+        "stream": app.stream,
+        "seat_no_10": app.seat_no_10,
+        "seat_no_12": app.seat_no_12,
+        "passing_year_10": app.passing_year_10,
+        "passing_year_12": app.passing_year_12,
         "guardian_name": app.guardian_name,
         "guardian_phone": app.guardian_phone,
         "extracurriculars": app.extracurriculars,
@@ -551,4 +573,194 @@ async def process_admission_turn(
         "application": application_to_dict(app),
         "fields_updated": changed,
         "pipeline_percent": app.pipeline_percent,
+    }
+
+
+async def auto_fill_from_documents(
+    session: AsyncSession,
+    user: User,
+) -> Dict[str, Any]:
+    """
+    Find all processed documents uploaded by the user, extract text using OCR,
+    and automatically fill in empty fields in the user's admission application.
+    """
+    from app.services.document_extractor import document_extractor
+    
+    app = await get_or_create_application(session, user)
+    
+    # Query all documents for this user
+    result = await session.execute(
+        select(Document)
+        .where(Document.user_id == user.id)
+        .where(Document.status != "rejected")
+    )
+    documents = result.scalars().all()
+    
+    auto_filled_fields = []
+    documents_used = []
+    
+    # Sort documents to prioritize HSC over SSC for conflicting fields like previous_institution
+    priority = {
+        "hsc_leaving_certificate": 10,
+        "hsc_marksheet": 9,
+        "ssc_leaving_certificate": 8,
+        "ssc_marksheet": 7,
+        "leaving_certificate": 6,
+        "aadhaar": 5,
+    }
+    
+    documents = sorted(documents, key=lambda d: priority.get(d.document_type, 0), reverse=True)
+    
+    def _get_val(extracted_dict, field):
+        v = extracted_dict.get(field)
+        if isinstance(v, dict):
+            return v.get("value")
+        return v
+    
+    for doc in documents:
+        doc_type = doc.document_type
+        ocr_text = doc.ocr_text
+        
+        if not doc_type or not ocr_text:
+            continue
+            
+        if doc_type not in ("aadhaar", "ssc_leaving_certificate", "hsc_leaving_certificate", "leaving_certificate", "ssc_marksheet", "hsc_marksheet"):
+            continue
+            
+        # Run extractor
+        extracted = document_extractor.extract(doc_type, ocr_text)
+        if not extracted:
+            continue
+            
+        doc_used = False
+        
+        if doc_type == "aadhaar":
+            # Map fields
+            mappings = {
+                "name": "full_name",
+                "gender": "gender",
+                "address": "address_line1",
+                "city": "city",
+                "state": "state",
+                "pincode": "postal_code",
+                "masked_aadhaar": "aadhaar_masked",
+            }
+            
+            # Map DOB separately
+            dob_val = _get_val(extracted, "dob")
+            if dob_val:
+                parsed_dob = _parse_dob(str(dob_val))
+                if parsed_dob and app.date_of_birth is None:
+                    app.date_of_birth = parsed_dob
+                    auto_filled_fields.append("date_of_birth")
+                    doc_used = True
+                    
+            for ext_f, app_f in mappings.items():
+                val = _get_val(extracted, ext_f)
+                if val:
+                    val_str = str(val).strip()
+                    cur_val = getattr(app, app_f, None)
+                    if not cur_val or not str(cur_val).strip():
+                        setattr(app, app_f, val_str)
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+                        
+        elif doc_type in ("ssc_leaving_certificate", "ssc_marksheet"):
+            mappings = {
+                "board": "board_10",
+                "exam_year": "passing_year_10",
+                "seat_no": "seat_no_10",
+                "percentage": "percentage_10",
+                "nationality": "nationality",
+                "caste": "category",
+            }
+            for ext_f, app_f in mappings.items():
+                val = _get_val(extracted, ext_f)
+                if val:
+                    val_str = str(val).strip()
+                    cur_val = getattr(app, app_f, None)
+                    if not cur_val or not str(cur_val).strip():
+                        setattr(app, app_f, val_str)
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+                        
+        elif doc_type in ("hsc_leaving_certificate", "hsc_marksheet"):
+            mappings = {
+                "board": "board_12",
+                "exam_year": "passing_year_12",
+                "seat_no": "seat_no_12",
+                "percentage": "percentage_12",
+                "stream": "stream",
+                "last_school_attended": "previous_institution",
+            }
+            for ext_f, app_f in mappings.items():
+                val = _get_val(extracted, ext_f)
+                if val:
+                    val_str = str(val).strip()
+                    cur_val = getattr(app, app_f, None)
+                    if not cur_val or not str(cur_val).strip():
+                        setattr(app, app_f, val_str)
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+            
+            # Map last_school_attended to previous_institution only if empty
+            college_val = _get_val(extracted, "last_school_attended")
+            if college_val:
+                val = str(college_val).strip()
+                cur_val = getattr(app, "previous_institution", None)
+                if not cur_val or not str(cur_val).strip():
+                    app.previous_institution = val
+                    auto_filled_fields.append("previous_institution")
+                    doc_used = True
+
+        elif doc_type == "leaving_certificate":
+            mappings = {
+                "board": "board_10",
+                "exam_year": "passing_year_10",
+                "seat_no": "seat_no_10",
+                "nationality": "nationality",
+                "caste": "category",
+            }
+            for ext_f, app_f in mappings.items():
+                val = _get_val(extracted, ext_f)
+                if val:
+                    val_str = str(val).strip()
+                    cur_val = getattr(app, app_f, None)
+                    if not cur_val or not str(cur_val).strip():
+                        setattr(app, app_f, val_str)
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+                        
+        if doc_used:
+            documents_used.append({
+                "id": str(doc.id),
+                "document_type": doc.document_type,
+                "filename": doc.filename,
+            })
+            
+    # Country defaults to "India" if not set
+    if not app.country or not str(app.country).strip():
+        app.country = "India"
+        auto_filled_fields.append("country")
+
+    # Calculate pipeline percent & update database
+    app.pipeline_percent = _compute_pipeline_percent(app)
+    app.updated_at = datetime.utcnow()
+    session.add(app)
+    await session.flush()
+    
+    # Calculate still missing fields
+    still_missing_fields = []
+    for key in APPLICATION_STRING_FIELDS:
+        v = getattr(app, key, None)
+        if not v or not str(v).strip():
+            still_missing_fields.append(key)
+    if app.date_of_birth is None:
+        still_missing_fields.append("date_of_birth")
+        
+    return {
+        "application": application_to_dict(app),
+        "auto_filled_fields": auto_filled_fields,
+        "still_missing_fields": still_missing_fields,
+        "documents_used": documents_used,
     }

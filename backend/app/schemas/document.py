@@ -66,3 +66,49 @@ class ProcessOCRResponse(BaseModel):
     extracted_fields: Optional[Dict[str, Any]] = None
     text_preview: Optional[str] = None
     recommendation: Optional[str] = None
+
+
+class StartExtractionRequest(BaseModel):
+    """Request to start OCR extraction on all uploaded documents."""
+    document_ids: Optional[List[uuid.UUID]] = None  # If None, process all UPLOADED docs
+
+
+class ExtractionResultItem(BaseModel):
+    """Result of extraction for a single document."""
+    document_id: uuid.UUID
+    document_type: Optional[str] = None
+    document_type_display: Optional[str] = None
+    classification_confidence: Optional[float] = None
+    ocr_confidence: Optional[float] = None
+    extracted_fields: Optional[Dict[str, Any]] = None
+    status: str
+    error: Optional[str] = None
+
+
+class StartExtractionResponse(BaseModel):
+    """Response from the start-extraction endpoint."""
+    results: List[ExtractionResultItem]
+    total_processed: int
+    successful: int
+    failed: int
+
+
+class ChangeDocumentTypeRequest(BaseModel):
+    """Request to manually change a document's type."""
+    document_type: str
+
+
+class AdmissionProfile(BaseModel):
+    """Consolidated admission profile JSON."""
+    aadhaar_card: Dict[str, Any] = {}
+    school_leaving_certificate: Dict[str, Any] = {}
+    college_leaving_certificate: Dict[str, Any] = {}
+    ssc_result: Dict[str, Any] = {}
+    hsc_result: Dict[str, Any] = {}
+
+
+class GenerateProfileResponse(BaseModel):
+    """Response from the generate-profile endpoint."""
+    profile: AdmissionProfile
+    completeness: float
+    missing_fields: List[str]

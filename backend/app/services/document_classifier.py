@@ -31,8 +31,10 @@ DOCUMENT_TYPES = {
     "hsc_marksheet": ["hsc", "12th", "12th marksheet", "intermediate", "higher secondary", "class xii", "hsc marksheet"],
     "hsc_passing": ["hsc passing", "12th passing", "higher secondary passing"],
     "diploma_marksheet": ["diploma", "polytechnic", "diploma marksheet", "diploma engineering"],
-    "transfer_certificate": ["transfer certificate", "tc", "school leaving"],
+    "transfer_certificate": ["transfer certificate", "tc"],
     "leaving_certificate": ["leaving certificate", "lc"],
+    "ssc_leaving_certificate": ["ssc leaving certificate", "ssc lc", "school leaving certificate", "leaving certificate school"],
+    "hsc_leaving_certificate": ["hsc leaving certificate", "hsc lc", "college leaving certificate", "junior college leaving certificate", "leaving certificate college"],
     "migration_certificate": ["migration", "migration certificate"],
     "bonafide": ["bonafide", "bonafide certificate", "study certificate"],
 
@@ -78,6 +80,8 @@ TYPE_DISPLAY_NAMES = {
     "diploma_marksheet": "Diploma Marksheet",
     "transfer_certificate": "Transfer Certificate (TC)",
     "leaving_certificate": "Leaving Certificate (LC)",
+    "ssc_leaving_certificate": "SSC School Leaving Certificate",
+    "hsc_leaving_certificate": "HSC Junior College Leaving Certificate",
     "migration_certificate": "Migration Certificate",
     "bonafide": "Bonafide Certificate",
     "jee_scorecard": "JEE Main Scorecard",
@@ -170,10 +174,16 @@ class DocumentClassifier:
             return None, 0.0
         name_lower = filename.lower().replace("_", " ").replace("-", " ")
 
+        # Sort all (keyword, doc_type) pairs by keyword length descending
+        all_kw = []
         for doc_type, keywords in DOCUMENT_TYPES.items():
             for kw in keywords:
-                if kw in name_lower:
-                    return doc_type, 0.7
+                all_kw.append((kw, doc_type))
+        all_kw.sort(key=lambda x: len(x[0]), reverse=True)
+
+        for kw, doc_type in all_kw:
+            if kw in name_lower:
+                return doc_type, 0.7
         return None, 0.0
 
     def classify_by_ocr_text(self, ocr_text: str) -> Tuple[Optional[str], float, Dict[str, float]]:
@@ -205,6 +215,9 @@ class DocumentClassifier:
                 "income_certificate": [r"\bincome\b", r"\bannual\b", r"\brs\.?\s?\d", r"\bsalary\b"],
                 "domicile": [r"\bdomicile\b", r"\bresidence\b", r"\bnative\b", r"\bpermanent\b"],
                 "transfer_certificate": [r"\btransfer\b", r"\btc\b", r"\bschool leaving\b"],
+                "leaving_certificate": [r"\bleaving certificate\b", r"\blc\b"],
+                "ssc_leaving_certificate": [r"\bssc\b", r"\b10th\b", r"\bschool leaving\b", r"\bleaving certificate\b", r"\blc\b"],
+                "hsc_leaving_certificate": [r"\bhsc\b", r"\b12th\b", r"\bcollege leaving\b", r"\bleaving certificate\b", r"\blc\b"],
                 "migration_certificate": [r"\bmigration\b", r"\bboard\b", r"\buniversity\b"],
                 "cap_allotment": [r"\bcap\b", r"\ballot\w+\b", r"\bseat\b", r"\bcollege\b"],
                 "admission_letter": [r"\badmission\b", r"\bcongratulations\b", r"\benrolled\b", r"\bprogram\b"],
@@ -235,13 +248,84 @@ class DocumentClassifier:
         return best, scores[best], scores
 
     def classify(self, ocr_text: str, filename: str = "") -> Tuple[str, float, str]:
-        """Classify document using all available signals."""
+        """Classify document using filename and robust rule-based OCR signals."""
+        # 1. Classify by filename first (very high confidence if matched)
         type_by_name, name_conf = self.classify_by_filename(filename)
-        type_by_ocr, ocr_conf, all_scores = self.classify_by_ocr_text(ocr_text)
-
         if type_by_name and name_conf > 0.6:
             return type_by_name, name_conf, TYPE_DISPLAY_NAMES.get(type_by_name, type_by_name)
 
+        if not ocr_text:
+            return "unknown", 0.0, "Unknown Document"
+
+        text_lower = ocr_text.lower()
+
+        # 2. Rule-based classification (highest priority)
+        
+        # Aadhaar
+        if re.search(r"\b\d{4}\s?\d{4}\s?\d{4}\b", text_lower) or any(w in text_lower for w in ["uidai", "unique identification", "enrolment no"]):
+            return "aadhaar", 0.95, TYPE_DISPLAY_NAMES["aadhaar"]
+            
+        # PAN Card
+        if re.search(r"\b[A-Z]{5}\d{4}[A-Z]\b", text_lower) or "permanent account number" in text_lower:
+            return "pan_card", 0.95, TYPE_DISPLAY_NAMES["pan_card"]
+
+        # Leaving Certificate Disambiguation
+        is_lc = any(pat in text_lower for pat in ["leaving certificate", "school leaving", "college leaving", "transfer certificate", "leaving school", "leaving college"])
+        
+        # If it's a leaving certificate, determine if it is SSC or HSC
+        if is_lc:
+            # Check for HSC indicators
+            is_hsc = any(w in text_lower for w in ["hsc", "12th", "junior college", "college leaving", "higher secondary", "college"])
+            if is_hsc:
+                return "hsc_leaving_certificate", 0.90, TYPE_DISPLAY_NAMES["hsc_leaving_certificate"]
+            
+            # Check for SSC indicators
+            is_ssc = any(w in text_lower for w in ["ssc", "10th", "school leaving", "secondary school", "school"])
+            if is_ssc:
+                return "ssc_leaving_certificate", 0.90, TYPE_DISPLAY_NAMES["ssc_leaving_certificate"]
+                
+            return "leaving_certificate", 0.80, TYPE_DISPLAY_NAMES["leaving_certificate"]
+
+        # Marksheets
+        is_marksheet = any(w in text_lower for w in ["marksheet", "statement of marks", "marks obtained", "passing certificate", "passing cert"])
+        if is_marksheet:
+            # Check for HSC
+            if any(w in text_lower for w in ["hsc", "12th", "higher secondary", "intermediate", "class xii"]):
+                return "hsc_marksheet", 0.90, TYPE_DISPLAY_NAMES["hsc_marksheet"]
+            # Check for Diploma
+            if any(w in text_lower for w in ["diploma", "polytechnic"]):
+                return "diploma_marksheet", 0.90, TYPE_DISPLAY_NAMES["diploma_marksheet"]
+            # Default to SSC marksheet
+            return "ssc_marksheet", 0.90, TYPE_DISPLAY_NAMES["ssc_marksheet"]
+
+        # JEE / CET Scorecards
+        if any(w in text_lower for w in ["jee main", "jee advanced", "joint entrance"]):
+            return "jee_scorecard", 0.90, TYPE_DISPLAY_NAMES["jee_scorecard"]
+        if any(w in text_lower for w in ["mht cet", "mhtcet", "common entrance test"]):
+            return "mht_cet_scorecard", 0.90, TYPE_DISPLAY_NAMES["mht_cet_scorecard"]
+
+        # Caste Validity
+        if "validity certificate" in text_lower or "caste validity" in text_lower:
+            return "caste_validity", 0.90, TYPE_DISPLAY_NAMES["caste_validity"]
+
+        # Caste Certificate (if not validity, and has caste keywords)
+        if any(w in text_lower for w in ["caste certificate", "jati praman", "belong to the"]):
+            return "caste_certificate", 0.85, TYPE_DISPLAY_NAMES["caste_certificate"]
+
+        # Income Certificate
+        if any(w in text_lower for w in ["income certificate", "annual income", "tahsildar"]):
+            return "income_certificate", 0.85, TYPE_DISPLAY_NAMES["income_certificate"]
+
+        # Domicile
+        if any(w in text_lower for w in ["domicile certificate", "resident of"]):
+            return "domicile", 0.85, TYPE_DISPLAY_NAMES["domicile"]
+
+        # EWS Certificate
+        if "ews certificate" in text_lower or ("economically weaker" in text_lower and "certificate" in text_lower):
+            return "ews_certificate", 0.90, TYPE_DISPLAY_NAMES["ews_certificate"]
+
+        # 3. Fallback to scoring method if rules don't match
+        type_by_ocr, ocr_conf, all_scores = self.classify_by_ocr_text(ocr_text)
         if type_by_ocr and ocr_conf > 0.3:
             return type_by_ocr, ocr_conf, TYPE_DISPLAY_NAMES.get(type_by_ocr, type_by_ocr)
 

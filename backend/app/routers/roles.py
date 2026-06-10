@@ -58,11 +58,18 @@ async def seed_rbac(
     _admin: User = Depends(require_admin),
 ):
     """Seed default roles, permissions, and role-permission mappings."""
-    await seed_default_roles(session)
-    await seed_permissions(session)
-    await seed_role_permissions(session)
-    await session.commit()
-    return {"message": "RBAC roles and permissions seeded successfully"}
+    try:
+        await seed_default_roles(session)
+        await seed_permissions(session)
+        await seed_role_permissions(session)
+
+        await session.commit()
+
+        return {"message": "RBAC roles and permissions seeded successfully"}
+
+    except Exception as e:
+        await session.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
 
 
 @router.post("/users/{user_id}/assign")

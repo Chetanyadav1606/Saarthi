@@ -2,6 +2,7 @@ import uuid
 from typing import Optional
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.dialects.postgresql import insert
 
 from app.models.role import Role, Permission, RolePermission, UserRoleLink
 from app.models.user import User, UserRole
