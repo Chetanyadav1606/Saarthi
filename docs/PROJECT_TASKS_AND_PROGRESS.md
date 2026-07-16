@@ -82,7 +82,9 @@
 
 ---
 
-## Phase 2: Tiered OCR Pipeline (PaddleOCR)
+## Phase 2: OCR Pipeline (Single Engine — PaddleOCR)
+
+**Rationale:** Tesseract dropped (PaddleOCR is strictly better on Indian documents). Cloud/local VLM dropped (no GPU infra, low ROI for structured certs). PaddleOCR is the only OCR engine. When it fails (conf < 0.5), route to admin manual review — no fallback engine needed.
 
 ### Vishank — No tasks in this phase
 
@@ -91,9 +93,9 @@
 | # | Task | Priority | Status |
 |---|------|----------|--------|
 | 2.1 | Add `paddlepaddle-cpu`, `paddleocr`, `imagehash` to `requirements.txt` | 🟠 | `[ ]` |
-| 2.2 | Add PaddleOCR as Tier 2 in `ocr_service.py` — run after Tesseract if conf < 0.7 | 🟠 | `[ ]` |
-| 2.3 | Keep Ollama Vision as Tier 3 (last resort) — ensure routing to it after PaddleOCR fails | 🟡 | `[ ]` |
-| 2.4 | Add benchmark logging: track time + confidence per tier for analytics | 🟡 | `[ ]` |
+| 2.2 | Replace `ocr_service.py` — remove Tesseract, use PaddleOCR as the sole OCR engine | 🟠 | `[ ]` |
+| 2.3 | Add admin routing when OCR confidence < 0.5 — skip Tier 3, flag for manual review | 🟠 | `[ ]` |
+| 2.4 | Add benchmark logging: track time + confidence per document for analytics | 🟡 | `[ ]` |
 | 2.5 | Implement true streaming in `rag_service.query_stream()` — token-by-token via Ollama generate | 🟠 | `[ ]` |
 | 2.6 | Batch embedding generation in `ollama_service.py` using `asyncio.gather` | 🟡 | `[ ]` |
 
@@ -252,10 +254,81 @@
 
 ---
 
+## Phase 8: Future Integration — DigiLocker (Blocked)
+
+**Status:** 🔒 **BLOCKED — Requires Institutional Partnership Registration**
+
+This phase requires the college to register as a DigiLocker Requester at `partners.digilocker.gov.in`. Without partner API credentials (`client_id`, `client_secret`), no code in this phase can be tested against live DigiLocker. The code can be written and stored behind a feature flag, ready to flip when credentials are obtained.
+
+### Prerequisite: Institutional Partnership Registration
+
+| Step | What | Who Does It | Time |
+|------|------|-------------|------|
+| Register at `partners.digilocker.gov.in` | Create Requester account as educational institution | College admin | 1 day |
+| Submit institutional documents | Affiliation letter, signed MOU, college registration proof | College admin | ~2 weeks approval |
+| Receive API credentials | Client ID + Client Secret + API endpoint | DigiLocker team | After approval |
+| Whitelist redirect URIs | Our frontend callback URL for OAuth | College admin + DigiLocker | After approval |
+
+**Until the college completes this, no DigiLocker integration can go live.**
+
+### Vishank — Backend Service
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 8.1 | Create `services/digilocker_service.py` — OAuth flow, token exchange, document fetch, digital signature verification | 🟠 | `[ ]` |
+| 8.2 | Create `routers/digilocker.py` — `/api/v1/digilocker/*` endpoints (authorize, callback, fetch-document) | 🟠 | `[ ]` |
+| 8.3 | Register digilocker router in `main.py` behind `ENABLE_DIGILOCKER` feature flag | 🟠 | `[ ]` |
+
+### Shubham — Services & Data
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 8.4 | Add `digilocker_verified: bool` field to `models/document.py` | 🟠 | `[ ]` |
+| 8.5 | Integrate DigiLocker-fetched docs into `cross_verifier.py` — treat as highest-confidence source (weight 1.0) | 🟠 | `[ ]` |
+| 8.6 | Add `pycryptodome`, `xmltodict` to `requirements.txt` | 🟠 | `[ ]` |
+
+### Chetan — Frontend & Deployment
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 8.7 | Add "Fetch from DigiLocker" button on document upload page per document type | 🟠 | `[ ]` |
+| 8.8 | Create OAuth callback page at `frontend/app/digilocker/callback/page.js` | 🟠 | `[ ]` |
+| 8.9 | Add `DIGILOCKER_CLIENT_ID`, `DIGILOCKER_CLIENT_SECRET`, `DIGILOCKER_REDIRECT_URI` to `config.py` | 🟠 | `[ ]` |
+
+---
+
+## Effort Summary by Person
+
+| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Total |
+|--------|------|------|------|------|------|------|------|------|------|-------|
+| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 2 | 3 | **21** |
+| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 2 | 3 | **32** |
+| **Chetan** | 5 | 2 | — | 2 | 3 | 3 | 5 | 3 | 3 | **26** |
+
+---
+
+## Milestone Timeline
+
+| Milestone | Phases | Estimated Effort | Target |
+|-----------|--------|------------------|--------|
+| **M1: App boots without errors** | Phase 0 | 1 day | Day 1 |
+| **M2: Bad docs rejected before OCR** | Phase 1 | 1 day | Day 2 |
+| **M3: PaddleOCR + true streaming** | Phase 2 | 1.5 days | Day 3-4 |
+| **M4: Agent conducts structured interview** | Phase 3 | 2 days | Day 5-6 |
+| **M5: Auto-verify + auto-fill working** | Phase 4 | 2 days | Day 7-8 |
+| **M6: Explainable UI + payment gateway** | Phase 5 | 1.5 days | Day 9-10 |
+| **M7: Security hardening** | Phase 6 | 1 day | Day 11 |
+| **M8: Tests + CI** | Phase 7 | 1.5 days | Day 12-13 |
+| **M9: DigiLocker integration (blocked)** | Phase 8 | 2 days (code) + approval | Day 14+ |
+| **Total** | **All** | **~13.5 days** | **Day 14+** |
+
+---
+
 ## Notes
 
 - Tasks within each phase are ordered by dependency — complete top to bottom
 - Vishank and Shubham can work in parallel on Phases 0-2 (no cross-dependencies)
 - Chetan's Phase 3+4 work depends on Vishank's agent changes and Shubham's cross-verifier
+- Phase 8 (DigiLocker) is fully blocked on institutional partnership registration — code can be written but not tested against live API
 - Any task marked 🔴 should be prioritized before touching anything else
 - If a task takes longer than estimated, flag it in daily standup — don't block dependent tasks
