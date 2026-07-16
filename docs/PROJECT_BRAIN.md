@@ -2,7 +2,7 @@
 
 ## 1. One-Paragraph Summary
 
-**Saarthi** is an AI-powered, multi-agent student onboarding and admission management platform for Indian engineering colleges. It provides a complete ecosystem where engineering aspirants can register, fill admission applications (with AI co-pilot assistance), upload and verify documents (with OCR extraction), track onboarding tasks, chat with an AI assistant (LangGraph-based multi-agent system with FAQ, task, admission, document verification, and escalation agents), make fee payments, and get assigned to faculty mentors. Administrators, department coordinators, and mentors have role-specific dashboards for managing applications, documents, students, and support tickets. The system uses ChromaDB for RAG-powered FAQ retrieval, Tesseract + Ollama Vision for OCR, and LangGraph for agent orchestration — all without requiring an expensive LLM for basic operations (heuristic/regex extraction is used for admission form co-pilot).
+**Saarthi** is an AI-powered, multi-agent student onboarding and admission management platform for Indian engineering colleges. It provides a complete ecosystem where engineering aspirants can register, fill admission applications (with AI co-pilot assistance), upload and verify documents (with PaddleOCR extraction), track onboarding tasks, chat with an AI assistant (LangGraph-based multi-agent system with FAQ, task, admission, document verification, and escalation agents), make fee payments, get assigned to faculty mentors, and send real-time messages to their mentors via Socket.IO. Administrators, department coordinators, and mentors have role-specific dashboards for managing applications, documents, students, and support tickets. The system uses ChromaDB for RAG-powered FAQ retrieval, PaddleOCR for OCR, and LangGraph for agent orchestration — all without requiring an expensive LLM for basic operations (heuristic/regex extraction is used for admission form co-pilot).
 
 ---
 
@@ -21,12 +21,13 @@
 | **AI Agent Framework** | LangGraph | 0.2.76 |
 | **Vector DB / RAG** | ChromaDB | >=1.5.0 |
 | **Embeddings** | Ollama (nomic-embed-text) or HuggingFace fallback | |
-| **OCR** | Tesseract (pytesseract) + Ollama Vision fallback | |
+| **OCR** | PaddleOCR (only; Tesseract and VLM tiers dropped) | |
 | **LLM** | Ollama (llama3:8b, llama3.2-vision) | |
 | **Caching** | Redis | 5.2.0 |
 | **File Storage** | Local disk (`./storage/uploads`) or S3 (boto3) | |
 | **Email** | SMTP (via aiosmtplib pattern in email_service.py) | |
 | **Error Monitoring** | Sentry SDK | 2.14.0 |
+| **Real-time** | python-socketio (Socket.IO over ASGI) | 5.11.0 |
 | **Testing** | pytest + pytest-asyncio + pytest-cov | |
 | **Linting** | Ruff + Flake8 + Black + MyPy | |
 | **Deployment** | Docker + Docker Compose + Kubernetes | |
@@ -110,14 +111,16 @@
 | `app/config.py` | Pydantic Settings — all env vars with defaults |
 | `app/database.py` | Async SQLModel engine, session factory, `init_db()`, `close_db()` |
 | `app/seed.py` | Database seeder — default onboarding tasks + admin user |
-| `app/models/` | SQLModel ORM models (13 models in 12 files) |
+| `app/models/` | SQLModel ORM models (15 models in 14 files) |
 | `app/models/user.py` | `User` — core user profile with role, admission_status, stage, mentor FK |
 | `app/models/admission_application.py` | `AdmissionApplication` — one-per-user admission draft |
 | `app/models/document.py` | `Document` — uploaded file metadata, OCR results, verification |
 | `app/models/task.py` | `OnboardingTask` (templates) + `UserTask` (per-student assignments) |
 | `app/models/ticket.py` | `SupportTicket` — helpdesk tickets (manual + AI-escalated) |
 | `app/models/conversation.py` | `Conversation` — chat session tracking for multi-agent |
-| `app/models/message.py` | `Message` — mentor-student direct messaging |
+| `app/models/message.py` | `Message` — conversation-based messaging with message_type, edited_at, deleted_at |
+| `app/models/message_conversation.py` | `MessageConversation` — conversation groups (student↔mentor) |
+| `app/models/conversation_participant.py` | `ConversationParticipant` — user membership + last_read_message_id |
 | `app/models/knowledge.py` | `KnowledgeEntry` — FAQ entries synced with ChromaDB |
 | `app/models/role.py` | `Role`, `Permission`, `RolePermission`, `UserRoleLink` — RBAC |
 | `app/models/audit_log.py` | `AuditLog` — audit trail (table exists but no integration yet) |
@@ -137,10 +140,12 @@
 | `app/routers/sysadmin.py` | `/sysadmin/*` — system-level admin, RBAC seeding, config |
 | `app/routers/roles.py` | `/roles/*` — role/permission listing and assignment |
 | `app/routers/knowledge.py` | `/knowledge/*` — FAQ/knowledge base CRUD |
-| `app/routers/messages.py` | `/messages/*` — mentor-student messaging |
-| `app/services/` | 16 service modules containing business logic |
+| `app/routers/messages.py` | `/messages/*` — conversations, send, read, contacts, unread-count |
+| `app/services/` | 17 service modules containing business logic |
+| `app/socket/` | Socket.IO manager — real-time events, JWT auth, user rooms |
+| `app/socket/manager.py` | Socket.IO ASGI server — `new_message`, `typing_start/stop`, `messages_read`, `conversation_updated` |
 | `app/services/auth_service.py` | JWT creation/decode, Google OAuth verify, password hashing |
-| `app/services/ocr_service.py` | Full OCR pipeline — Tesseract, fallback Ollama Vision |
+| `app/services/ocr_service.py` | Full OCR pipeline — PaddleOCR only |
 | `app/services/document_classifier.py` | Classifies documents by text/filename into 50+ Indian doc types |
 | `app/services/document_extractor.py` | Extracts structured fields from OCR text per document type |
 | `app/services/admission_assistant_service.py` | Heuristic/regex-based admission form co-pilot |
@@ -154,6 +159,8 @@
 | `app/services/email_service.py` | SMTP email sending for password reset |
 | `app/services/password_reset_service.py` | Create/consume password reset tokens |
 | `app/services/audit_service.py` | Audit logging (referenced but minimal usage) |
+| `app/services/message_service.py` | Conversation CRUD, send/paginate messages, mark read, contacts |
+| `app/services/authorization_service.py` | Role-based messaging auth — student→own mentor, mentor→own students + admins, etc. |
 | `app/agents/` | LangGraph multi-agent system (7 agents) |
 | `app/agents/graph.py` | Graph builder — `StateGraph` with supervisor + 6 agents |
 | `app/agents/state.py` | `AgentState` TypedDict — shared state schema |
@@ -200,8 +207,9 @@
 | `components/TopNavbar.js` | Top navigation bar |
 | `components/ThemeToggle.js` | Dark/light mode toggle |
 | `components/ui/` | Reusable UI components — button, card, dialog, input, select, tabs, etc. |
-| `lib/api.js` | API client — fetch wrapper with JWT refresh, all endpoint wrappers |
+| `lib/api.js` | API client — fetch wrapper with JWT refresh, all endpoint wrappers (includes `messages` export) |
 | `lib/auth.js` | React context for auth state — login, register, logout |
+| `lib/socket.js` | `useSocket` hook — Socket.IO client with auto-reconnect, user rooms, event handlers |
 | `lib/protected-route.js` | `withProtectedRoute`, `withAdminRoute` HOCs |
 | `lib/roles.js` | Role-based access helpers |
 | `lib/theme.js` | Theme provider (dark mode) |

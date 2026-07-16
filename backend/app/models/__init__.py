@@ -10,6 +10,8 @@ from app.models.role import Role, Permission, RolePermission, UserRoleLink
 from app.models.mentor_note import MentorNote
 from app.models.audit_log import AuditLog
 from app.models.message import Message
+from app.models.message_conversation import MessageConversation
+from app.models.conversation_participant import ConversationParticipant
 
 __all__ = [
     "User", "UserRole", "OnboardingStage", "AdmissionStatus",
@@ -24,4 +26,6 @@ __all__ = [
     "MentorNote",
     "AuditLog",
     "Message",
+    "MessageConversation",
+    "ConversationParticipant",
 ]

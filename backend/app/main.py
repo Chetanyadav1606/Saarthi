@@ -118,8 +118,8 @@ app.add_middleware(
         "http://192.168.0.104:3001",
     ],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
 )
 
 from app.middleware.logging import RequestLoggingMiddleware
@@ -127,7 +127,6 @@ from app.middleware.ratelimit import RateLimitMiddleware
 
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
-
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
@@ -181,3 +180,8 @@ async def health_check():
         "ollama": ollama_status,
         "vector_store": vector_status,
     }
+
+
+import socketio as _socketio
+from app.socket.manager import sio as _sio
+app = _socketio.ASGIApp(_sio, other_asgi_app=app)

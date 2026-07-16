@@ -36,8 +36,8 @@ export const ROLE_COLORS = {
 
 export const ROLE_ROUTES = {
   student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages'],
-  admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets'],
-  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule'],
+  admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets', '/messages'],
+  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule', '/messages'],
   department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/applications', '/coordinator/reports', '/coordinator/interviews'],
   system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/system-admin/permissions'],
 }
@@ -58,10 +58,12 @@ export const ROLE_PERMISSIONS = {
     'view_admin_dashboard', 'manage_all_students', 'view_all_applications',
     'verify_documents', 'manage_tickets', 'manage_knowledge_base',
     'manage_mentors', 'view_analytics', 'manage_announcements', 'view_reports',
+    'communicate_with_mentors',
   ],
   mentor: [
     'view_mentor_dashboard', 'view_assigned_students', 'add_mentor_notes',
     'view_student_progress', 'schedule_meetings', 'communicate_with_students',
+    'communicate_with_admins',
   ],
   department_coordinator: [
     'view_coordinator_dashboard', 'view_department_students', 'review_applications',

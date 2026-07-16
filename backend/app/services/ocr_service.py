@@ -3,8 +3,8 @@ OCR Service - Document Text Extraction
 
 Handles document processing with:
 - Fast Path: PDF text extraction (skips OCR if possible)
-- Tesseract OCR (fast, free)
-- Ollama Vision Model fallback (accurate for handwritten/unclear docs)
+- Ollama VLM (gemma4:e2b) as primary OCR engine
+- Tesseract OCR fallback (when VLM unavailable)
 - Multi-page document support via parallel processing
 - Document classification (Indian engineering admission docs)
 - Structured field extraction
@@ -172,26 +172,24 @@ class OCRService:
         }
 
     def _convert_pdf_to_images(self, pdf_path: str) -> List[Image.Image]:
-        """Convert PDF to images optimized (PyMuPDF at 150 DPI)."""
+        """Convert PDF to images optimized (PyMuPDF at 72 DPI for VLM speed)."""
         try:
             import fitz
             import io
             doc = fitz.open(pdf_path)
             images = []
             for page in doc:
-                # 150 DPI instead of 300
-                pix = page.get_pixmap(dpi=150)
+                pix = page.get_pixmap(dpi=72)
                 img_data = pix.tobytes("png")
                 images.append(Image.open(io.BytesIO(img_data)))
-            logger.info(f"Converted PDF to {len(images)} images using PyMuPDF (150 DPI)")
+            logger.info(f"Converted PDF to {len(images)} images using PyMuPDF (72 DPI)")
             return images
         except Exception as e_fitz:
             logger.warning(f"PyMuPDF conversion failed: {e_fitz}. Trying pdf2image...")
             try:
                 from pdf2image import convert_from_path
-                # 150 DPI
-                images = convert_from_path(pdf_path, dpi=150)
-                logger.info(f"Converted PDF to {len(images)} images using pdf2image (150 DPI)")
+                images = convert_from_path(pdf_path, dpi=72)
+                logger.info(f"Converted PDF to {len(images)} images using pdf2image (72 DPI)")
                 return images
             except Exception as e:
                 logger.error(f"PDF conversion error: {e}")
@@ -239,31 +237,27 @@ class OCRService:
         return Image.fromarray(gray)
 
     def extract_text_ocr(self, image: Image.Image) -> Tuple[str, float]:
-        """Run OCR with limited strategies and early stopping."""
-        if not self.pytesseract:
-            return self.fallback_ollama(image)
+        """Run OCR — VLM primary, Tesseract fallback."""
+        # Primary: Ollama VLM (gemma4:e2b)
+        vlm_text, vlm_conf = self.extract_text_vlm(image)
+        if vlm_conf >= 0.50 and len(vlm_text.strip()) > 50:
+            logger.info(f"VLM extraction succeeded (conf={vlm_conf:.2f})")
+            return self._clean_ocr_text(vlm_text), vlm_conf
 
-        proc_img = self.preprocess_conditionally(image)
-        
-        # Primary strategy: psm 6
-        text, conf = self.run_ocr(proc_img, "--psm 6 --oem 3")
-        
-        if conf > 0.70 and len(text.strip()) > 50:
-            return self._clean_ocr_text(text), conf
-            
-        # Fallback strategy: psm 4
-        text_fallback, conf_fallback = self.run_ocr(proc_img, "--psm 4 --oem 3")
-        
-        best_text, best_conf = (text_fallback, conf_fallback) if conf_fallback > conf else (text, conf)
-        
-        # Smart Ollama Fallback
-        if best_conf < 0.40 or len(best_text.strip()) < 50:
-            logger.info("OCR confidence low, using Ollama fallback.")
-            ollama_text, ollama_conf = self.fallback_ollama(image)
-            if ollama_text:
-                return self._clean_ocr_text(ollama_text), ollama_conf
-                
-        return self._clean_ocr_text(best_text), best_conf
+        # Fallback: Tesseract (if available)
+        if self.pytesseract:
+            logger.info(f"VLM conf too low ({vlm_conf:.2f}), trying Tesseract.")
+            proc_img = self.preprocess_conditionally(image)
+            text, conf = self.run_ocr(proc_img, "--psm 6 --oem 3")
+            if conf > 0.70 and len(text.strip()) > 50:
+                return self._clean_ocr_text(text), conf
+            text_fallback, conf_fallback = self.run_ocr(proc_img, "--psm 4 --oem 3")
+            best_text, best_conf = (text_fallback, conf_fallback) if conf_fallback > conf else (text, conf)
+            if best_conf >= 0.40 and len(best_text.strip()) >= 50:
+                return self._clean_ocr_text(best_text), best_conf
+
+        # Return VLM result even if low conf — better than nothing
+        return self._clean_ocr_text(vlm_text), vlm_conf
 
     def run_ocr(self, image: Image.Image, config_str: str) -> Tuple[str, float]:
         """Execute Tesseract OCR."""
@@ -281,20 +275,17 @@ class OCRService:
             logger.warning(f"OCR failed with config {config_str}: {e}")
             return "", 0.0
 
-    def fallback_ollama(self, image: Image.Image) -> Tuple[str, float]:
-        """Extract text using Ollama vision model as last resort."""
+    def extract_text_vlm(self, image: Image.Image) -> Tuple[str, float]:
+        """Extract text using Ollama VLM (gemma4:e2b) as primary OCR."""
         if not settings.OLLAMA_BASE_URL or not settings.OLLAMA_VISION_MODEL:
+            logger.warning("Ollama not configured, skipping VLM extraction.")
             return "", 0.0
         try:
             import httpx
-            
-            # Crop image to top 60% to save processing time and tokens
-            w, h = image.size
-            cropped_image = image.crop((0, 0, w, int(h * 0.6)))
-            
             import base64, io
+
             buffered = io.BytesIO()
-            cropped_image.save(buffered, format="PNG")
+            image.save(buffered, format="PNG")
             img_b64 = base64.b64encode(buffered.getvalue()).decode()
 
             response = httpx.post(
@@ -304,23 +295,49 @@ class OCRService:
                     "messages": [{
                         "role": "user",
                         "content": (
-                            "Extract ALL text from this Indian educational document "
-                            "image. Return only the extracted text, nothing else."
+                            "Extract ALL visible text from this Indian educational document image. "
+                            "Return ONLY the extracted text exactly as written, preserving numbers, "
+                            "dates, and names. No explanations, no summaries."
                         ),
                         "images": [img_b64],
                     }],
                     "stream": False,
-                    "options": {"temperature": 0.0},
+                    "options": {"temperature": 0.0, "num_predict": 4096},
                 },
                 timeout=60.0,
             )
             response.raise_for_status()
             data = response.json()
             text = data.get("message", {}).get("content", "").strip()
-            return text, 0.7
-        except Exception as e:
-            logger.warning(f"Ollama fallback failed: {e}")
+
+            # Estimate confidence from response quality
+            conf = self._estimate_vlm_confidence(text)
+            return text, conf
+        except httpx.TimeoutException:
+            logger.warning("VLM request timed out after 60s")
             return "", 0.0
+        except Exception as e:
+            logger.warning(f"VLM extraction failed: {e}")
+            return "", 0.0
+
+    def _estimate_vlm_confidence(self, text: str) -> float:
+        """Estimate confidence based on response quality heuristics."""
+        if not text or len(text.strip()) < 20:
+            return 0.0
+        words = text.split()
+        if len(words) < 5:
+            return 0.0
+        avg_word_len = sum(len(w) for w in words) / len(words)
+        if avg_word_len > 25:
+            return 0.3
+        alpha_ratio = sum(c.isalpha() for c in text) / max(len(text), 1)
+        if alpha_ratio < 0.3:
+            return 0.3
+        if len(text) > 200 and alpha_ratio > 0.6:
+            return 0.85
+        if len(text) > 100:
+            return 0.70
+        return 0.50
 
     def _clean_ocr_text(self, text: str) -> str:
         """Clean and correct common OCR errors in Indian documents."""

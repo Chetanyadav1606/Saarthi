@@ -12,7 +12,7 @@ from sqlmodel import select, func
 
 from app.database import get_session
 from app.middleware.auth import require_mentor, get_current_user
-from app.models.user import User, UserRole
+from app.models.user import User, UserRole, AdmissionStatus
 from app.schemas.user import UserRead
 
 router = APIRouter(prefix="/mentor", tags=["Mentor"])
@@ -33,9 +33,9 @@ async def mentor_dashboard(
     result = await session.execute(students_stmt)
     students = result.scalars().all()
 
-    enrolled = sum(1 for s in students if s.admission_status.value == "enrolled")
-    pending = sum(1 for s in students if s.admission_status.value not in ("enrolled", "rejected"))
-    alerted = sum(1 for s in students if getattr(s, 'stage', '') == 'pre_admission' and s.admission_status.value == 'not_applied')
+    enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
+    pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
+    alerted = sum(1 for s in students if getattr(s, 'stage', '') == 'pre_admission' and s.admission_status == AdmissionStatus.NOT_APPLIED)
 
     return {
         "total_students": len(students),
@@ -172,8 +172,8 @@ async def mentor_stats(
     result = await session.execute(total_stmt)
     students = result.scalars().all()
 
-    enrolled = sum(1 for s in students if s.admission_status.value == "enrolled")
-    pending = sum(1 for s in students if s.admission_status.value not in ("enrolled", "rejected"))
+    enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
+    pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
 
     # At-risk: students with low task completion
     at_risk = 0

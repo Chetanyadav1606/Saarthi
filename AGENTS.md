@@ -44,6 +44,7 @@ Linting: `ruff check .` (backend), `npm run lint` (frontend).
 - **Rate limiter:** In-memory (200 req/60s), resets on restart. NOT Redis-backed.
 - **DB init:** Hybrid — tries Alembic migrations, falls back to `SQLModel.metadata.create_all`. RBAC seeded on startup.
 - **14 routers** registered in `main.py` under `/api/v1`. All async + JWT-protected.
+- **Messaging (Phase 11):** Conversation-based real-time messaging via Socket.IO (`/ws`). Models: `MessageConversation`, `ConversationParticipant`, `Message`. Service layer in `services/message_service.py` with role-based auth in `services/authorization_service.py`. Socket events: `new_message`, `messages_read`, `conversation_updated`, `typing_start/stop`. Frontend at `/messages` with two-panel layout. REST endpoints at `/api/v1/messages/*`.
 
 ## Framework Quirks
 
@@ -71,12 +72,15 @@ saarthi/
 │   │   ├── routers/       # 14 FastAPI routers
 │   │   ├── services/      # 16+ business logic modules
 │   │   ├── models/        # 13 SQLModel ORM tables
+│   │   ├── schemas/       # Pydantic request/response models
+│   │   ├── socket/        # Socket.IO manager (manager.py)
 │   │   └── middleware/    # Auth (JWT), rate limiting, request logging
 │   ├── deployment/docker/ # Dockerfile + docker-compose.yml
 │   └── test_*.py          # 23 standalone test scripts
 ├── frontend/              # Next.js 16.2.6 + TailwindCSS + Radix UI
-│   ├── app/               # Pages
-│   ├── lib/               # api.js, auth.js
+│   ├── app/               # 33 pages
+│   ├── components/        # AppShell + 15 UI primitives
+│   ├── lib/               # api.js, auth.js, socket.js
 │   └── AGENTS.md          # frontend-specific caveats
 └── docs/                  # Task tracking, audit reports
 ```

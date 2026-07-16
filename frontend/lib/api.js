@@ -1,4 +1,4 @@
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+export const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1'
 
 class ApiError extends Error {
   constructor(message, status, data) {
@@ -34,8 +34,13 @@ async function refreshTokens() {
   return data.access_token
 }
 
+async function getToken() {
+  if (typeof window === 'undefined') return null
+  return localStorage.getItem('token')
+}
+
 async function request(endpoint, options = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+  const token = await getToken()
 
   const config = {
     ...options,
@@ -236,4 +241,14 @@ export const admin = {
 export const users = {
   me: () => api.get('/auth/me'),
   update: (data) => api.patch('/users/me', data),
+}
+
+export const messages = {
+  getConversations: () => api.get('/messages/conversations'),
+  getConversation: (conversationId, page = 1, pageSize = 50) =>
+    api.get(`/messages/conversations/${conversationId}?page=${page}&page_size=${pageSize}`),
+  send: (receiverId, content) => api.post('/messages/', { receiver_id: receiverId, content }),
+  markRead: (conversationId) => api.patch(`/messages/conversations/${conversationId}/read`),
+  getUnreadCount: () => api.get('/messages/unread-count'),
+  getContacts: () => api.get('/messages/contacts'),
 }

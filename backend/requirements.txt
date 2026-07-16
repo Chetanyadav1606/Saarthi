@@ -84,5 +84,8 @@ mypy==1.14.1
 ruff==0.8.2
 faker==26.0.0
 
+# === REAL-TIME COMMUNICATION ===
+python-socketio[asyncio]==5.11.0
+
 # === DEPLOYMENT & CONTAINERIZATION ===
 gunicorn==23.0.0

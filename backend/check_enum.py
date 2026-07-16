@@ -1,54 +1,28 @@
 import asyncio
-from app.database import async_session
+from app.database import engine
 from sqlalchemy import text
 
-async def main():
-    async with async_session() as session:
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'DOCUMENT'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'document'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'admission'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'fee'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'hostel'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'academic'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'lms'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'exam'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'placement'"))
-        except Exception as e:
-            print(e)
-        try:
-            await session.execute(text("ALTER TYPE knowledgecategory ADD VALUE 'general'"))
-        except Exception as e:
-            print(e)
-        await session.commit()
+async def check():
+    async with engine.connect() as conn:
+        result = await conn.execute(text("""
+            SELECT t.typname, e.enumlabel
+            FROM pg_type t
+            JOIN pg_enum e ON t.oid = e.enumtypid
+            WHERE t.typname = 'admissionstatus'
+            ORDER BY e.enumsortorder
+        """))
+        rows = result.fetchall()
+        print("Enum values for admissionstatus:")
+        for row in rows:
+            print(f"  {row[1]}")
         
-        # Print current values
-        res = await session.execute(text("SELECT enum_range(NULL::knowledgecategory)"))
-        print("Updated ENUM values:", res.scalar())
+        # Check what's actually in the users table
+        result2 = await conn.execute(text("""
+            SELECT DISTINCT admission_status::text FROM users
+        """))
+        rows2 = result2.fetchall()
+        print("\nDistinct values in users.admission_status:")
+        for row in rows2:
+            print(f"  {row[0]}")
 
-if __name__ == "__main__":
-    asyncio.run(main())
+asyncio.run(check())

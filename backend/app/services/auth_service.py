@@ -7,10 +7,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
+import bcrypt as _bcrypt
 from jose import jwt, JWTError
 from google.oauth2 import id_token
 from google.auth.transport import requests as google_requests
-from passlib.context import CryptContext
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
@@ -20,9 +20,6 @@ from app.models.user import User, UserRole
 from app.services.rbac_service import assign_role_to_user, seed_default_roles, seed_permissions, seed_role_permissions
 
 settings = get_settings()
-
-# Password hashing
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
 def create_access_token(user_id: uuid.UUID, role: str) -> str:
@@ -56,12 +53,12 @@ def create_refresh_token(user_id: uuid.UUID) -> str:
 
 def hash_password(password: str) -> str:
     """Hash a password using bcrypt."""
-    return pwd_context.hash(password)
+    return _bcrypt.hashpw(password.encode("utf-8"), _bcrypt.gensalt()).decode("utf-8")
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     """Verify a password against a hash."""
-    return pwd_context.verify(plain_password, hashed_password)
+    return _bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
 
 
 def decode_access_token(token: str) -> dict:

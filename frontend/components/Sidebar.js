@@ -11,10 +11,10 @@ import {
   Inbox, UserCog, BarChart3, BookOpen, Shield,
   ClipboardList, Calendar, TrendingUp, Bell,
   Terminal, Key, Activity, Database, FileCheck,
-  ChevronLeft, ChevronRight, GraduationCap, School, Settings,
+  ChevronLeft, ChevronRight, GraduationCap, School, Settings, MessageSquare,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 
 const NAV_CONFIG = {
   student: {
@@ -44,6 +44,7 @@ const NAV_CONFIG = {
       { key: 'knowledge', href: '/admin/knowledge', label: 'Knowledge Base', icon: BookOpen },
       { key: 'tickets', href: '/admin/tickets', label: 'Support Tickets', icon: Bell },
       { key: 'mentors', href: '/admin/mentors', label: 'Mentor Management', icon: UserCog },
+      { key: 'messages', href: '/messages', label: 'Messages', icon: MessageSquare },
     ],
   },
   department_coordinator: {
@@ -67,6 +68,7 @@ const NAV_CONFIG = {
       { key: 'students', href: '/mentor/students', label: 'Assigned Students', icon: Users },
       { key: 'schedule', href: '/mentor/schedule', label: 'Meetings', icon: Calendar },
       { key: 'notes', href: '/mentor/notes', label: 'Mentor Notes', icon: FileText },
+      { key: 'messages', href: '/messages', label: 'Messages', icon: MessageSquare },
     ],
   },
   system_admin: {
@@ -120,6 +122,25 @@ export default function Sidebar() {
   const { user, logout } = useAuth()
   const { collapsed, mobileOpen, toggleCollapsed, closeMobile } = useSidebar()
   const [hoveredItem, setHoveredItem] = useState(null)
+  const [unreadCount, setUnreadCount] = useState(0)
+
+  useEffect(() => {
+    if (!user) return
+    const fetchUnread = async () => {
+      try {
+        const { messages } = await import('@/lib/api')
+        const data = await messages.getUnreadCount()
+        setUnreadCount(data.total_unread || 0)
+      } catch {}
+    }
+    fetchUnread()
+    const interval = setInterval(fetchUnread, 15000)
+    return () => clearInterval(interval)
+  }, [user])
+
+  useEffect(() => {
+    if (pathname === '/messages') setUnreadCount(0)
+  }, [pathname])
 
   const role = user?.role || 'student'
   const config = NAV_CONFIG[role] || NAV_CONFIG.student
@@ -206,6 +227,8 @@ export default function Sidebar() {
           {config.items.map((item, idx) => {
             const Icon = item.icon
             const isActive = isActiveRoute(item.href)
+            const isMessages = item.key === 'messages'
+            const badgeValue = isMessages && unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : item.badge
 
             return (
               <Tooltip key={item.key} content={item.label} collapsed={collapsed}>
@@ -226,14 +249,14 @@ export default function Sidebar() {
                 >
                   <Icon className={cn('w-5 h-5 flex-shrink-0 transition-transform', isActive && 'scale-110', hoveredItem === item.href && !isActive && 'scale-110')} />
                   {!collapsed && <span className="text-sm truncate flex-1">{item.label}</span>}
-                  {item.badge && !collapsed && (
+                  {badgeValue && !collapsed && (
                     <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-red-500 text-white min-w-[18px] text-center leading-tight">
-                      {item.badge}
+                      {badgeValue}
                     </span>
                   )}
-                  {item.badge && collapsed && (
+                  {badgeValue && collapsed && (
                     <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-red-500 text-white text-[8px] font-bold flex items-center justify-center">
-                      {item.badge}
+                      {badgeValue.length > 2 ? badgeValue : badgeValue}
                     </span>
                   )}
                   {isActive && !collapsed && (

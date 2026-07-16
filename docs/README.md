@@ -2,124 +2,133 @@
 
 > An AI-powered, multi-agent student onboarding system for engineering colleges.
 
-## 🏗️ Project Structure
+## Project Structure
 
 ```
 Saarthi/
-├── backend/          # FastAPI + SQLModel + PostgreSQL
+├── backend/              # FastAPI + SQLModel + PostgreSQL
 │   ├── app/
-│   │   ├── main.py           # App entry point
-│   │   ├── config.py         # Environment config
-│   │   ├── database.py       # Async DB engine
-│   │   ├── seed.py           # Database seeder
-│   │   ├── models/           # SQLModel ORM models
-│   │   ├── schemas/          # Pydantic request/response DTOs
-│   │   ├── routers/          # API route handlers
-│   │   ├── services/         # Business logic layer
-│   │   └── middleware/       # JWT auth middleware
+│   │   ├── main.py       # App entry + middleware + Socket.IO mount
+│   │   ├── config.py     # Pydantic Settings (env vars)
+│   │   ├── database.py   # Async engine + session factory
+│   │   ├── seed.py       # DB seeder
+│   │   ├── models/       # 15 SQLModel ORM tables
+│   │   ├── schemas/      # Pydantic request/response DTOs
+│   │   ├── routers/      # 14 API route handlers
+│   │   ├── services/     # 16+ business logic modules
+│   │   ├── agents/       # LangGraph layer
+│   │   ├── socket/       # Socket.IO real-time manager
+│   │   └── middleware/   # JWT auth, rate limiter, logging
 │   ├── requirements.txt
 │   └── .env.example
-└── frontend/         # Next.js (coming in next phase)
+└── frontend/             # Next.js 16.2.6 + TailwindCSS
+    ├── app/              # 33 pages
+    ├── components/       # UI primitives + AppShell
+    ├── lib/              # api.js, auth.js, socket.js
+    └── package.json
 ```
 
-## 🚀 Quick Start
+## Quick Start
 
-### Prerequisites
-- Python 3.11+
-- PostgreSQL 15+
-- Node.js 18+ (for frontend, later)
-
-### Backend Setup
-
-```bash
-# 1. Navigate to backend
+```powershell
+# Backend
 cd backend
-
-# 2. Create virtual environment
-python -m venv venv
-venv\Scripts\activate          # Windows
-# source venv/bin/activate     # macOS/Linux
-
-# 3. Install dependencies
+python -m venv venv; .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-
-# 4. Configure environment
-copy .env.example .env
-# Edit .env with your database credentials and Google OAuth keys
-
-# 5. Create PostgreSQL database
-# CREATE DATABASE saarthi;
-
-# 6. Seed the database with default tasks
 python -m app.seed
-
-# 7. Run the development server
 uvicorn app.main:app --reload --port 8000
+
+# Frontend
+cd frontend
+npm install
+npm run dev
 ```
 
-### API Documentation
-Once running, visit:
-- **Swagger UI:** http://localhost:8000/docs
-- **ReDoc:** http://localhost:8000/redoc
+**Prerequisites:** PostgreSQL (DB: `saarthi`), Ollama (`gemma4:e2b`).
 
-## 📋 API Endpoints
+## API Endpoints
 
-### Authentication
+### Auth
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/auth/google` | Login with Google OAuth token |
-| GET | `/api/v1/auth/me` | Get current user profile |
+| POST | `/api/v1/auth/google` | Google OAuth login |
+| POST | `/api/v1/auth/register` | Email registration |
+| POST | `/api/v1/auth/login` | Email login |
+| POST | `/api/v1/auth/refresh` | Refresh token |
+| GET | `/api/v1/auth/me` | Current user profile |
 
-### Users
+### Chat
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/users/` | List all users (admin) |
-| GET | `/api/v1/users/{id}` | Get user profile |
-| PATCH | `/api/v1/users/me` | Update own profile |
-| PATCH | `/api/v1/users/{id}` | Update any user (admin) |
-
-### Tasks
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/v1/tasks/templates` | Create task template (admin) |
-| GET | `/api/v1/tasks/templates` | List all task templates |
-| GET | `/api/v1/tasks/my-tasks` | Get student's assigned tasks |
-| GET | `/api/v1/tasks/my-progress` | Get onboarding progress |
-| PATCH | `/api/v1/tasks/my-tasks/{id}` | Update task status |
+| POST | `/api/v1/chat/` | Multi-agent chat |
+| POST | `/api/v1/chat/direct` | Direct RAG (bypass agents) |
+| GET | `/api/v1/chat/health` | System health |
 
 ### Documents
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/documents/upload` | Upload a document |
-| GET | `/api/v1/documents/my-documents` | List my documents |
-| GET | `/api/v1/documents/pending` | List pending docs (admin) |
-| PATCH | `/api/v1/documents/{id}/verify` | Verify/reject doc (admin) |
+| POST | `/api/v1/documents/upload` | Upload document |
+| POST | `/api/v1/documents/{id}/process-ocr` | Trigger OCR |
+| GET | `/api/v1/documents/my-documents` | My documents |
 
-### Support Tickets
+### Messages
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/v1/tickets/` | Create support ticket |
-| GET | `/api/v1/tickets/my-tickets` | List my tickets |
-| GET | `/api/v1/tickets/` | List all tickets (admin) |
-| PATCH | `/api/v1/tickets/{id}` | Update ticket (admin) |
+| GET | `/api/v1/messages/conversations` | List conversations |
+| GET | `/api/v1/messages/conversations/{id}` | Get messages (paginated) |
+| POST | `/api/v1/messages/` | Send message |
+| PATCH | `/api/v1/messages/conversations/{id}/read` | Mark as read |
+| GET | `/api/v1/messages/unread-count` | Unread count |
+| GET | `/api/v1/messages/contacts` | Valid contacts |
 
-## 🗺️ Roadmap
+### Admission
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/admission/application` | Get application |
+| PATCH | `/api/v1/admission/application` | Update application |
+| POST | `/api/v1/admission/auto-fill` | Auto-fill from docs |
+| POST | `/api/v1/admission/assistant/chat` | Interview assistant |
 
-- [x] **Phase 1:** Foundation & Data Modeling
-- [x] **Phase 2:** Knowledge Base & RAG (ChromaDB + Ollama)
-- [x] **Phase 3:** Multi-Agent System (LangGraph)
-- [x] **Phase 4:** Document Verification Agent (Tesseract + Vision LLM)
-- [x] **Phase 5:** Polish, Analytics, and Deployment
+### Tasks
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/tasks/my-tasks` | My tasks |
+| GET | `/api/v1/tasks/my-progress` | Progress summary |
 
-## 🛠️ Tech Stack
+### Knowledge
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/knowledge/entries` | List entries |
+| POST | `/api/v1/knowledge/entries` | Create entry (admin) |
+
+### Admin
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/api/v1/admin/dashboard` | Dashboard stats |
+| GET | `/api/v1/admin/applications` | Application list |
+| GET | `/api/v1/admin/users` | User list |
+| GET | `/api/v1/admin/mentors` | Mentor list |
+| POST | `/api/v1/admin/mentors/assign` | Assign mentor |
+
+### Socket.IO (`/ws`)
+| Event | Description |
+|-------|-------------|
+| `new_message` | Real-time message received |
+| `messages_read` | Read receipt |
+| `conversation_updated` | Conversation list refresh |
+| `typing_start` | Typing indicator |
+| `typing_stop` | Typing stopped |
+
+## Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
-| Backend | FastAPI + SQLModel |
-| Database | PostgreSQL |
-| Auth | Google OAuth + JWT |
-| Frontend | Next.js + TailwindCSS |
-| AI Agents | LangGraph + Ollama |
-| Vector DB | ChromaDB |
-| OCR | Tesseract |
-# Saarthi
+| Backend | FastAPI + SQLModel (async) |
+| Database | PostgreSQL + Alembic |
+| Auth | JWT + Google OAuth |
+| Frontend | Next.js 16.2.6 + TailwindCSS |
+| AI Agents | LangGraph (keyword-based intent routing) |
+| RAG | ChromaDB + Ollama embeddings |
+| OCR | PaddleOCR |
+| Real-time | python-socketio |
+| Container | Docker + Docker Compose |

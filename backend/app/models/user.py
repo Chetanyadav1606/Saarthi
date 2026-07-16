@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from app.models.password_reset import PasswordResetToken
     from app.models.admission_application import AdmissionApplication
     from app.models.role import UserRoleLink
+    from app.models.conversation_participant import ConversationParticipant
 
 
 class UserRole(str, enum.Enum):
@@ -30,13 +31,13 @@ class OnboardingStage(str, enum.Enum):
 
 
 class AdmissionStatus(str, enum.Enum):
-    NOT_APPLIED = "not_applied"
-    APPLIED = "applied"
-    DOCUMENTS_UPLOADED = "documents_uploaded"
-    DOCUMENTS_VERIFIED = "documents_verified"
-    APPROVED = "approved"
-    REJECTED = "rejected"
-    ENROLLED = "enrolled"
+    NOT_APPLIED = "NOT_APPLIED"
+    APPLIED = "APPLIED"
+    DOCUMENTS_UPLOADED = "DOCUMENTS_UPLOADED"
+    DOCUMENTS_VERIFIED = "DOCUMENTS_VERIFIED"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    ENROLLED = "ENROLLED"
 
 
 class User(SQLModel, table=True):
@@ -109,4 +110,10 @@ class User(SQLModel, table=True):
     role_links: List["UserRoleLink"] = Relationship(
         back_populates="user",
         sa_relationship_kwargs={"viewonly": True},
+    )
+
+    # Message conversation participants
+    conversation_participants: List["ConversationParticipant"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"foreign_keys": "[ConversationParticipant.user_id]"},
     )

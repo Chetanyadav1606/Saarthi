@@ -371,13 +371,57 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 
 ---
 
+## Phase 11: Frontend Accessibility & Code Quality
+
+**Origin:** `FRONTEND_AUDIT.md` — findings regarding ARIA attributes, keyboard accessibility, and code quality consistency.
+
+### Chetan — Frontend & Deployment
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 11.1 | Add `role="progressbar"`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax` to `<Progress />` | 🟡 | `[ ]` |
+| 11.2 | Add `aria-hidden="true"` to `<Skeleton />` | 🟡 | `[ ]` |
+| 11.3 | Add `role="alert"` and `aria-live="polite"` to `Toast` container | 🟡 | `[ ]` |
+| 11.4 | Fix keyboard accessibility (add `role="button"`, `tabIndex`) for interactive `<div>` elements | 🟡 | `[ ]` |
+| 11.5 | Replace string concatenation with `cn()` utility in `dialog.jsx`, `textarea.jsx`, `card.jsx` | 🟢 | `[ ]` |
+| 11.6 | Fix empty dependency array in `chat/page.js` `useEffect` that loads doc checklist | 🟢 | `[ ]` |
+| 11.7 | Add `role="radio"` / `aria-checked` to `RoleSelector.js` | 🟢 | `[ ]` |
+| 11.8 | Replace local `Input` with shared `<Input>` in `admin/students/page.js` | 🟢 | `[ ]` |
+| 11.9 | Use shared UI components in `admin/knowledge/page.js` instead of raw HTML elements | 🟢 | `[ ]` |
+| 11.10 | Sanitize server-side API error details on the client (don't leak backend stack traces) | 🟢 | `[ ]` |
+
+---
+
+## Phase 12: Backend Scalability & Architecture Gaps
+
+**Origin:** `ARCHITECTURE_REVIEW.md` — backend architectural limitations for scale and test infrastructure.
+
+### Vishank — Agents & Graph
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 12.1 | Share DB session between agents instead of opening independent sessions | 🟠 | `[ ]` |
+| 12.2 | Add queue for agent requests to prevent DB connection pool exhaustion under load | 🟠 | `[ ]` |
+| 12.3 | Add test suite infrastructure (pytest, conftest, async fixtures, test DB) | 🟠 | `[ ]` |
+
+### Shubham — Services & Data
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 12.4 | Fix missing Admin API router (endpoints for the admin dashboard features) | 🟠 | `[ ]` |
+| 12.5 | Add queue/rate-limiting for the single-threaded OCR pipeline | 🟠 | `[ ]` |
+| 12.6 | Migrate ChromaDB to HTTP client mode for horizontal scalability | 🟠 | `[ ]` |
+| 12.7 | Implement caching (Redis) for static DB queries (document checklists, templates) | 🟡 | `[ ]` |
+
+---
+
 ## Effort Summary by Person
 
-| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Ph 10 | Total |
-|--------|------|------|------|------|------|------|------|------|------|------|-------|-------|
-| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 3 | 3 | 2 | 1 | **25** |
-| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 3 | 3 | 4 | 3 | **40** |
-| **Chetan** | 5 | 2 | — | 2 | 3 | 4 | 11 | 3 | 3 | 6 | 4 | **43** |
+| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Ph 10 | Ph 11 | Ph 12 | Total |
+|--------|------|------|------|------|------|------|------|------|------|------|-------|-------|-------|-------|
+| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 3 | 3 | 2 | 1 | — | 3 | **28** |
+| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 3 | 3 | 4 | 3 | — | 4 | **44** |
+| **Chetan** | 5 | 2 | — | 2 | 3 | 4 | 11 | 3 | 3 | 6 | 4 | 10 | — | **53** |
 
 ---
 
@@ -396,7 +440,9 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 | **M9: DigiLocker integration (blocked)** | Phase 8 | 2 days (code) + approval | Day 14+ |
 | **M10: Production security hardening** | Phase 9 | 1 day | Day 15 |
 | **M11: Architecture audit remediation** | Phase 10 | 1 day | Day 16 |
-| **Total** | **All** | **~15.5 days** | **Day 16** |
+| **M12: Frontend polish & accessibility** | Phase 11 | 1.5 days | Day 17-18 |
+| **M13: Backend scalability** | Phase 12 | 2 days | Day 19-20 |
+| **Total** | **All** | **~19 days** | **Day 20** |
 
 ---
 

@@ -28,7 +28,7 @@ from app.schemas.document import (
     ChangeDocumentTypeRequest, GenerateProfileResponse, AdmissionProfile,
 )
 from app.middleware.auth import get_current_user, require_admin
-from app.models.user import User
+from app.models.user import User, AdmissionStatus
 from app.models.document import Document, DocumentStatus
 from app.services.ocr_service import ocr_service
 from app.services.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
@@ -95,8 +95,8 @@ async def upload_document(
         class_confidence = 1.0  # User explicitly set the type
 
     # Update user's admission status if not already set
-    if current_user.admission_status == "not_applied":
-        current_user.admission_status = "applied"
+    if current_user.admission_status == AdmissionStatus.NOT_APPLIED:
+        current_user.admission_status = AdmissionStatus.APPLIED
 
     parsed_task_id = uuid.UUID(task_id) if task_id else None
     document = Document(

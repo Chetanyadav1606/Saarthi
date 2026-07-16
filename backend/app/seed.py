@@ -20,6 +20,8 @@ from sqlmodel import select
 from app.database import engine, async_session, init_db
 from app.models.user import User, UserRole, OnboardingStage
 from app.models.task import OnboardingTask, TaskCategory
+from app.services.auth_service import hash_password
+from app.services.task_service import assign_all_tasks_to_user
 
 
 # Default onboarding tasks for engineering college admissions
@@ -144,18 +146,40 @@ async def seed_database():
         existing_admin = await session.execute(
             select(User).where(User.email == "admin@saarthi.dev")
         )
-        if not existing_admin.scalar_one_or_none():
+        admin = existing_admin.scalar_one_or_none()
+        if not admin:
             admin = User(
                 email="admin@saarthi.dev",
                 full_name="Saarthi Admin",
                 google_id="admin-seed-account",
+                hashed_password=hash_password("admin123"),
                 role=UserRole.ADMIN,
                 stage=OnboardingStage.COMPLETED,
             )
             session.add(admin)
-            print("[SUCCESS] Admin user created: admin@saarthi.dev")
-        else:
-            print("[INFO] Admin user already exists")
+            print("[SUCCESS] Admin user created: admin@saarthi.dev / admin123")
+        elif not admin.hashed_password:
+            admin.hashed_password = hash_password("admin123")
+            session.add(admin)
+            print("[INFO] Admin password set to admin123")
+
+        # --- Seed Test Student (for email/password login) ---
+        existing_student = await session.execute(
+            select(User).where(User.email == "student@saarthi.dev")
+        )
+        if not existing_student.scalar_one_or_none():
+            student = User(
+                email="student@saarthi.dev",
+                full_name="Test Student",
+                google_id="student-seed-account",
+                hashed_password=hash_password("student123"),
+                role=UserRole.STUDENT,
+                stage=OnboardingStage.PRE_ADMISSION,
+            )
+            session.add(student)
+            await session.flush()
+            await assign_all_tasks_to_user(session, student.id)
+            print("[SUCCESS] Test student created: student@saarthi.dev / student123")
 
         # --- Seed Onboarding Tasks ---
         existing_tasks = await session.execute(select(OnboardingTask))

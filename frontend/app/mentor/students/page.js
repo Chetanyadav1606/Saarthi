@@ -8,8 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { Search, MessageCircle, Trash2, Lock, Send } from 'lucide-react'
 import BackButton from '@/components/BackButton'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import AppShell from '@/components/AppShell'
+import { api, messages as messagesApi } from '@/lib/api'
 
 export default function MentorStudents() {
   const [students, setStudents] = useState([])
@@ -21,9 +21,8 @@ export default function MentorStudents() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/mentor/students`, { headers: { Authorization: `Bearer ${token}` } })
-        if (res.ok) setStudents(await res.json())
+        const data = await api.get('/mentor/students')
+        setStudents(data || [])
       } catch (e) { console.error(e) }
     }
     load()
@@ -36,46 +35,34 @@ export default function MentorStudents() {
   const handleRemove = async (studentId) => {
     if (!confirm('Are you sure you want to remove this student from your assigned list?')) return
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/mentor/students/${studentId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (res.ok) {
-        setStudents(students.filter(s => s.id !== studentId))
-      }
+      await api.delete(`/mentor/students/${studentId}`)
+      setStudents(students.filter(s => s.id !== studentId))
     } catch (e) {
       console.error(e)
     }
   }
 
+  const [sendError, setSendError] = useState(null)
+  const [sending, setSending] = useState(false)
+
   const handleSendMessage = async () => {
-    if (!message.trim() || !selectedStudent) return
+    if (!message.trim() || !selectedStudent || sending) return
+    setSending(true)
+    setSendError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/messages`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          receiver_id: selectedStudent.id,
-          content: message
-        })
-      })
-      if (res.ok) {
-        setMessage('')
-        setMessageModalOpen(false)
-      } else {
-        alert('Failed to send message')
-      }
+      await messagesApi.send(selectedStudent.id, message)
+      setMessage('')
+      setMessageModalOpen(false)
     } catch (e) {
       console.error(e)
+      setSendError(e.message || 'Failed to send message')
+    } finally {
+      setSending(false)
     }
   }
 
   return (
+    <AppShell>
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -155,15 +142,19 @@ export default function MentorStudents() {
               onChange={(e) => setMessage(e.target.value)}
             />
           </div>
+          {sendError && (
+            <p className="text-xs text-red-500 px-1 -mt-2">{sendError}</p>
+          )}
           <DialogFooter className="sm:justify-end">
-            <Button variant="outline" onClick={() => setMessageModalOpen(false)}>Cancel</Button>
-            <Button onClick={handleSendMessage} className="bg-indigo-600 hover:bg-indigo-700 text-white">
+            <Button variant="outline" onClick={() => { setMessageModalOpen(false); setSendError(null) }}>Cancel</Button>
+            <Button onClick={handleSendMessage} disabled={sending} className="bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50">
               <Send className="w-4 h-4 mr-2" />
-              Send Securely
+              {sending ? 'Sending...' : 'Send Securely'}
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>
+    </AppShell>
   )
 }

@@ -15,6 +15,11 @@ from app.schemas.chat import (
     ChatRequest, ChatResponse, ChatSource,
     KnowledgeSearchRequest, KnowledgeSearchResult,
 )
+from app.schemas.message import (
+    MessageSend, MessageResponse, ConversationSummary,
+    ConversationDetail, UnreadCountResponse, ContactResponse,
+    ParticipantInfo,
+)
 from app.schemas.knowledge import (
     KnowledgeEntryCreate, KnowledgeEntryRead, KnowledgeEntryUpdate,
 )
@@ -29,4 +34,7 @@ __all__ = [
     "KnowledgeSearchRequest", "KnowledgeSearchResult",
     "KnowledgeEntryCreate", "KnowledgeEntryRead", "KnowledgeEntryUpdate",
     "RefreshRequest",
+    "MessageSend", "MessageResponse", "ConversationSummary",
+    "ConversationDetail", "UnreadCountResponse", "ContactResponse",
+    "ParticipantInfo",
 ]

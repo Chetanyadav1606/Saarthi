@@ -34,7 +34,7 @@ from app.models.user import User
 router = APIRouter(prefix="/chat", tags=["Chat / Multi-Agent"])
 
 
-@router.post("/", response_model=ChatResponse)
+@router.post("", response_model=ChatResponse)
 async def chat_with_agent(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
