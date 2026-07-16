@@ -170,6 +170,7 @@
 | 5.2 | Build explainable document status cards — show per-check results (quality ✓, type ✓, OCR ✓, verification ✓) | 🟡 | `[ ]` |
 | 5.3 | Implement payment page with real gateway integration (Razorpay/PhonePe) | 🟠 | `[ ]` |
 | 5.4 | Payment success/failure handling + receipt download | 🟠 | `[ ]` |
+| 5.7 | Wire 8 static mock pages to real backend endpoints or add "Coming Soon" state: `/payment`, `/coordinator/interviews`, `/coordinator/reports`, `/mentor/schedule`, `/system-admin/permissions`, `/system-admin/audit`, `/system-admin/monitoring`, `/system-admin/settings` | 🟠 | `[ ]` |
 
 ### Vishank — Agents & Graph
 
@@ -209,6 +210,12 @@
 | 6.6 | Add CSRF protection | 🟡 | `[ ]` |
 | 6.7 | Replace in-memory rate limiter with Redis-backed shared limiter | 🟡 | `[ ]` |
 | 6.8 | Add HTTPS + security headers in Nginx config | 🟡 | `[ ]` |
+| 6.9 | Convert 11+ raw-`fetch` pages to centralized `api.js` client (admin/*, coordinator/*, mentor/*, system-admin/*) | 🟠 | `[ ]` |
+| 6.10 | Add loading states (Skeleton/Spinner) to 15+ pages lacking them — most admin/coordinator/mentor/sysadmin pages | 🟡 | `[ ]` |
+| 6.11 | Add user-visible error banners to 8+ pages with silent `console.error` catch (admin/coordinator pages) | 🟡 | `[ ]` |
+| 6.12 | Add top-level `<ErrorBoundary>` component wrapping each role dashboard section | 🟠 | `[ ]` |
+| 6.13 | Fix `aria-describedby={undefined}` rendering literal `"undefined"` string in dialog components (3 files: `documents/page.js`, `mentor/students/page.js`, `system-admin/users/page.js`) | 🟠 | `[ ]` |
+| 6.14 | Fix document upload `accept` attribute — change `.pdf`-only to match backend MIME types (`.pdf,.jpg,.jpeg,.png,.webp,.tiff`) | 🟠 | `[ ]` |
 
 ---
 
@@ -225,6 +232,9 @@
 | 7.5 | Write frontend component tests for document cards, verification UI | 🟡 | Chetan | `[ ]` |
 | 7.6 | Set up GitHub Actions CI (lint → test → build) | 🟡 | Chetan | `[ ]` |
 | 7.7 | Add pre-commit hooks (ruff, eslint) | 🟡 | Chetan | `[ ]` |
+| 7.8 | Set up pytest infrastructure: `conftest.py`, test DB config, async fixtures, CI workspace | 🟠 | Vishank | `[ ]` |
+| 7.9 | Add basic health/smoke tests for all 14 router endpoints | 🟠 | Shubham | `[ ]` |
+| 7.10 | Add integration test for complete document pipeline (upload → OCR → extract → verify) via test API | 🟠 | Shubham | `[ ]` |
 
 ---
 
@@ -332,13 +342,44 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 
 ---
 
+## Phase 10: Architecture Audit Remediation
+
+**Origin:** `ARCHITECTURE_REVIEW.md` + `FRONTEND_AUDIT.md` — full-stack audits conducted 2026-07-16. These address structural issues that don't fit into earlier phases.
+
+### Vishank — Agents & Graph
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 10.1 | Strip LangGraph: replace `agents/graph.py` + 7 agent files with direct service calls in `chat.py`. No feature loss — bypass paths already prove the graph is optional. Remove `langgraph` dependency. | 🟠 | `[ ]` |
+| 10.2 | Prune `AgentState` in `state.py` — remove 24 fields that are initialized but never consumed by any agent's decision logic | 🟡 | `[ ]` |
+| 10.3 | Pass shared DB session from `chat.py` router into service calls instead of each agent opening its own `async_session()` — saves 4 separate connection pool leases per chat request | 🟡 | `[ ]` |
+
+### Shubham — Services & Data
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 10.4 | Wire `audit_service.py` into document pipeline — `AuditLog` model exists but no code ever writes to it | 🟠 | `[ ]` |
+| 10.5 | Add cross-field validation to `document_extractor.py` — sanity checks across fields (e.g. 95% in 10th + 45% in 12th from same student should flag review) | 🟡 | `[ ]` |
+| 10.6 | Wire Sentry SDK `init()` in `main.py` — `SENTRY_DSN` is configured and `sentry-sdk` is in requirements but never initialized | 🟡 | `[ ]` |
+
+### Chetan — Frontend & Deployment
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 10.7 | Replace hardcoded colors across all pages with theme CSS variables (`bg-card`, `text-foreground`, `border-border`, etc.) — ~90% of pages bypass theme system | 🟡 | `[ ]` |
+| 10.8 | Remove unused dependencies: `axios`, `next-auth`, `react-hook-form`, `zod` from `package.json` | 🟢 | `[ ]` |
+| 10.9 | Remove dead `Sidebar.module.css` (references undefined CSS vars, not imported by any component) | 🟢 | `[ ]` |
+| 10.10 | Consolidate duplicate route guard logic — both `lib/protected-route.js` and `AppShell.js` have independent auth checks | 🟢 | `[ ]` |
+
+---
+
 ## Effort Summary by Person
 
-| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Total |
-|--------|------|------|------|------|------|------|------|------|------|------|-------|
-| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 2 | 3 | 2 | **23** |
-| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 2 | 3 | 4 | **36** |
-| **Chetan** | 5 | 2 | — | 2 | 3 | 3 | 5 | 3 | 3 | 6 | **32** |
+| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Ph 10 | Total |
+|--------|------|------|------|------|------|------|------|------|------|------|-------|-------|
+| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 3 | 3 | 2 | 3 | **27** |
+| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 3 | 3 | 4 | 3 | **40** |
+| **Chetan** | 5 | 2 | — | 2 | 3 | 4 | 11 | 3 | 3 | 6 | 4 | **43** |
 
 ---
 
@@ -356,7 +397,8 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 | **M8: Tests + CI** | Phase 7 | 1.5 days | Day 12-13 |
 | **M9: DigiLocker integration (blocked)** | Phase 8 | 2 days (code) + approval | Day 14+ |
 | **M10: Production security hardening** | Phase 9 | 1 day | Day 15 |
-| **Total** | **All** | **~14.5 days** | **Day 15** |
+| **M11: Architecture audit remediation** | Phase 10 | 2 days | Day 17 |
+| **Total** | **All** | **~16.5 days** | **Day 17** |
 
 ---
 
@@ -367,5 +409,6 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 - Chetan's Phase 3+4 work depends on Vishank's agent changes and Shubham's cross-verifier
 - Phase 8 (DigiLocker) is fully blocked on institutional partnership registration — code can be written but not tested against live API
 - Phase 9 contains post-audit fixes from the Day 6 security audit. Fix 9.1 (remove `is_system_admin` bypass) is the highest priority — it closes a privilege escalation gap if the DB flag is set incorrectly
+- Phase 10 is derived from the full-stack architecture audit (`ARCHITECTURE_REVIEW.md` + `FRONTEND_AUDIT.md`). Task 10.1 (strip LangGraph) must be done before any Phase 3/4 agent work — no point building on a framework we're removing
 - Any task marked 🔴 should be prioritized before touching anything else
 - If a task takes longer than estimated, flag it in daily standup — don't block dependent tasks
