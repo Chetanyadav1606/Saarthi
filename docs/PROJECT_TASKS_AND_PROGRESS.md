@@ -170,7 +170,7 @@
 | 5.2 | Build explainable document status cards — show per-check results (quality ✓, type ✓, OCR ✓, verification ✓) | 🟡 | `[ ]` |
 | 5.3 | Implement payment page with real gateway integration (Razorpay/PhonePe) | 🟠 | `[ ]` |
 | 5.4 | Payment success/failure handling + receipt download | 🟠 | `[ ]` |
-| 5.7 | Wire 8 static mock pages to real backend endpoints or add "Coming Soon" state: `/payment`, `/coordinator/interviews`, `/coordinator/reports`, `/mentor/schedule`, `/system-admin/permissions`, `/system-admin/audit`, `/system-admin/monitoring`, `/system-admin/settings` | 🟠 | `[ ]` |
+| 5.7 | Build out 8 incomplete pages with real backend wiring: `/payment`, `/coordinator/interviews`, `/coordinator/reports`, `/mentor/schedule`, `/system-admin/permissions`, `/system-admin/audit`, `/system-admin/monitoring`, `/system-admin/settings` | ⚪ | `[ ]` |
 
 ### Vishank — Agents & Graph
 
@@ -350,26 +350,24 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 10.1 | Strip LangGraph: replace `agents/graph.py` + 7 agent files with direct service calls in `chat.py`. No feature loss — bypass paths already prove the graph is optional. Remove `langgraph` dependency. | 🟠 | `[ ]` |
-| 10.2 | Prune `AgentState` in `state.py` — remove 24 fields that are initialized but never consumed by any agent's decision logic | 🟡 | `[ ]` |
-| 10.3 | Pass shared DB session from `chat.py` router into service calls instead of each agent opening its own `async_session()` — saves 4 separate connection pool leases per chat request | 🟡 | `[ ]` |
+| 10.1 | Wire Sentry/PostHog tracing into `graph.py:run_agent()` for end-to-end agent run observability | 🟡 | `[ ]` |
 
 ### Shubham — Services & Data
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 10.4 | Wire `audit_service.py` into document pipeline — `AuditLog` model exists but no code ever writes to it | 🟠 | `[ ]` |
-| 10.5 | Add cross-field validation to `document_extractor.py` — sanity checks across fields (e.g. 95% in 10th + 45% in 12th from same student should flag review) | 🟡 | `[ ]` |
-| 10.6 | Wire Sentry SDK `init()` in `main.py` — `SENTRY_DSN` is configured and `sentry-sdk` is in requirements but never initialized | 🟡 | `[ ]` |
+| 10.2 | Wire `audit_service.py` into document pipeline — `AuditLog` model exists but no code ever writes to it | 🟠 | `[ ]` |
+| 10.3 | Add cross-field validation to `document_extractor.py` — sanity checks across fields (e.g. 95% in 10th + 45% in 12th from same student should flag review) | 🟡 | `[ ]` |
+| 10.4 | Wire Sentry SDK `init()` in `main.py` — `SENTRY_DSN` is configured and `sentry-sdk` is in requirements but never initialized | 🟡 | `[ ]` |
 
 ### Chetan — Frontend & Deployment
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 10.7 | Replace hardcoded colors across all pages with theme CSS variables (`bg-card`, `text-foreground`, `border-border`, etc.) — ~90% of pages bypass theme system | 🟡 | `[ ]` |
-| 10.8 | Remove unused dependencies: `axios`, `next-auth`, `react-hook-form`, `zod` from `package.json` | 🟢 | `[ ]` |
-| 10.9 | Remove dead `Sidebar.module.css` (references undefined CSS vars, not imported by any component) | 🟢 | `[ ]` |
-| 10.10 | Consolidate duplicate route guard logic — both `lib/protected-route.js` and `AppShell.js` have independent auth checks | 🟢 | `[ ]` |
+| 10.5 | Replace hardcoded colors across all pages with theme CSS variables (`bg-card`, `text-foreground`, `border-border`, etc.) — ~90% of pages bypass theme system | 🟡 | `[ ]` |
+| 10.6 | Remove unused dependencies: `axios`, `next-auth`, `react-hook-form`, `zod` from `package.json` | 🟢 | `[ ]` |
+| 10.7 | Remove dead `Sidebar.module.css` (references undefined CSS vars, not imported by any component) | 🟢 | `[ ]` |
+| 10.8 | Consolidate duplicate route guard logic — both `lib/protected-route.js` and `AppShell.js` have independent auth checks | 🟢 | `[ ]` |
 
 ---
 
@@ -377,7 +375,7 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 
 | Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Ph 10 | Total |
 |--------|------|------|------|------|------|------|------|------|------|------|-------|-------|
-| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 3 | 3 | 2 | 3 | **27** |
+| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 3 | 3 | 2 | 1 | **25** |
 | **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 3 | 3 | 4 | 3 | **40** |
 | **Chetan** | 5 | 2 | — | 2 | 3 | 4 | 11 | 3 | 3 | 6 | 4 | **43** |
 
@@ -397,8 +395,8 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 | **M8: Tests + CI** | Phase 7 | 1.5 days | Day 12-13 |
 | **M9: DigiLocker integration (blocked)** | Phase 8 | 2 days (code) + approval | Day 14+ |
 | **M10: Production security hardening** | Phase 9 | 1 day | Day 15 |
-| **M11: Architecture audit remediation** | Phase 10 | 2 days | Day 17 |
-| **Total** | **All** | **~16.5 days** | **Day 17** |
+| **M11: Architecture audit remediation** | Phase 10 | 1 day | Day 16 |
+| **Total** | **All** | **~15.5 days** | **Day 16** |
 
 ---
 
@@ -409,6 +407,6 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 - Chetan's Phase 3+4 work depends on Vishank's agent changes and Shubham's cross-verifier
 - Phase 8 (DigiLocker) is fully blocked on institutional partnership registration — code can be written but not tested against live API
 - Phase 9 contains post-audit fixes from the Day 6 security audit. Fix 9.1 (remove `is_system_admin` bypass) is the highest priority — it closes a privilege escalation gap if the DB flag is set incorrectly
-- Phase 10 is derived from the full-stack architecture audit (`ARCHITECTURE_REVIEW.md` + `FRONTEND_AUDIT.md`). Task 10.1 (strip LangGraph) must be done before any Phase 3/4 agent work — no point building on a framework we're removing
+- Phase 10 is derived from the full-stack architecture audit (`ARCHITECTURE_REVIEW.md` + `FRONTEND_AUDIT.md`). These are cleanup/observability tasks — they don't block earlier phases
 - Any task marked 🔴 should be prioritized before touching anything else
 - If a task takes longer than estimated, flag it in daily standup — don't block dependent tasks
