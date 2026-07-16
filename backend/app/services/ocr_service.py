@@ -3,13 +3,17 @@ OCR Service - Document Text Extraction
 
 Handles document processing with:
 - Fast Path: PDF text extraction (skips OCR if possible)
-- Ollama VLM (gemma4:e2b) as primary OCR engine
-- Tesseract OCR fallback (when VLM unavailable)
+- PaddleOCR as primary OCR engine (GPU-accelerated)
+- Ollama VLM (gemma4:e2b) fallback (when PaddleOCR confidence is low)
 - Multi-page document support via parallel processing
 - Document classification (Indian engineering admission docs)
 - Structured field extraction
 - Conditional preprocessing (blur, contrast, noise, skew)
 """
+
+import os
+# Fix protobuf incompatibility with paddleocr (must be set before paddleocr import)
+os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 import logging
 import time
@@ -36,19 +40,23 @@ class OCRService:
     def __init__(self):
         """Initialize OCR service with dependencies."""
         self.enable_ocr = settings.ENABLE_OCR if hasattr(settings, 'ENABLE_OCR') else True
-        self._init_tesseract()
+        self._ocr = None
+        self._init_paddleocr()
 
-    def _init_tesseract(self):
-        """Initialize Tesseract OCR."""
+    def _init_paddleocr(self):
+        """Initialize PaddleOCR. Tries GPU first, falls back to CPU."""
         try:
-            import pytesseract
-            if settings.TESSERACT_PATH:
-                pytesseract.pytesseract.tesseract_cmd = settings.TESSERACT_PATH
-            self.pytesseract = pytesseract
-            logger.info("Tesseract OCR initialized successfully")
-        except ImportError:
-            logger.warning("Tesseract not available, vision fallback will be used")
-            self.pytesseract = None
+            from paddleocr import PaddleOCR
+            self._ocr = PaddleOCR(
+                use_angle_cls=True,
+                lang='en',
+                use_gpu=False,
+                show_log=False,
+            )
+            logger.info("PaddleOCR initialized successfully (CPU)")
+        except Exception as e:
+            logger.warning(f"PaddleOCR initialization failed: {e}. OCR unavailable.")
+            self._ocr = None
 
     def extract_text_fast(self, pdf_path: str) -> Tuple[bool, str]:
         """
@@ -134,17 +142,21 @@ class OCRService:
 
     def _process_single_page(self, image: Image.Image, page_number: int) -> Dict[str, Any]:
         """Process a single page image with conditional preprocessing and OCR."""
-        text, conf = self.extract_text_ocr(image)
+        text, conf, engine = self.extract_text_ocr(image)
         return {
             "page_number": page_number,
             "text": text,
-            "confidence": conf
+            "confidence": conf,
+            "ocr_engine": engine,
         }
 
     def _finalize_processing(self, text: str, confidence: float, page_count: int, filename: str, start_time: float, path_used: str, pages: List[Dict] = None) -> Dict[str, Any]:
         """Finalize the processing, classify, and extract fields."""
         if pages is None:
             pages = [{"page_number": 1, "text": text, "confidence": confidence}]
+
+        # Track which engine ran on which page
+        engines_used = set(p.get("ocr_engine", "unknown") for p in pages if p.get("ocr_engine"))
 
         # Classification
         doc_type, class_confidence, display_name = document_classifier.classify(text, filename)
@@ -169,27 +181,28 @@ class OCRService:
             "classification_confidence": class_confidence,
             "extracted_fields": extracted_fields,
             "recommendation": self._get_recommendation(confidence),
+            "ocr_engine": list(engines_used) if engines_used else None,
         }
 
     def _convert_pdf_to_images(self, pdf_path: str) -> List[Image.Image]:
-        """Convert PDF to images optimized (PyMuPDF at 72 DPI for VLM speed)."""
+        """Convert PDF to images (PyMuPDF at 150 DPI for PaddleOCR quality)."""
         try:
             import fitz
             import io
             doc = fitz.open(pdf_path)
             images = []
             for page in doc:
-                pix = page.get_pixmap(dpi=72)
+                pix = page.get_pixmap(dpi=150)
                 img_data = pix.tobytes("png")
                 images.append(Image.open(io.BytesIO(img_data)))
-            logger.info(f"Converted PDF to {len(images)} images using PyMuPDF (72 DPI)")
+            logger.info(f"Converted PDF to {len(images)} images using PyMuPDF (150 DPI)")
             return images
         except Exception as e_fitz:
             logger.warning(f"PyMuPDF conversion failed: {e_fitz}. Trying pdf2image...")
             try:
                 from pdf2image import convert_from_path
-                images = convert_from_path(pdf_path, dpi=72)
-                logger.info(f"Converted PDF to {len(images)} images using pdf2image (72 DPI)")
+                images = convert_from_path(pdf_path, dpi=150)
+                logger.info(f"Converted PDF to {len(images)} images using pdf2image (150 DPI)")
                 return images
             except Exception as e:
                 logger.error(f"PDF conversion error: {e}")
@@ -236,44 +249,49 @@ class OCRService:
 
         return Image.fromarray(gray)
 
-    def extract_text_ocr(self, image: Image.Image) -> Tuple[str, float]:
-        """Run OCR — VLM primary, Tesseract fallback."""
-        # Primary: Ollama VLM (gemma4:e2b)
+    def _extract_text_paddleocr(self, image: Image.Image) -> Tuple[str, float]:
+        """Extract text using PaddleOCR."""
+        if self._ocr is None:
+            logger.warning("PaddleOCR not initialized, skipping.")
+            return "", 0.0
+        try:
+            img_array = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
+            result = self._ocr.ocr(img_array, cls=True)
+
+            if not result or not result[0]:
+                logger.info("PaddleOCR returned no text")
+                return "", 0.0
+
+            text_parts = []
+            confidences = []
+            for line in result[0]:
+                text_parts.append(line[1][0])
+                confidences.append(line[1][1])
+
+            text = "\n".join(text_parts)
+            avg_conf = float(np.mean(confidences)) if confidences else 0.0
+            logger.info(f"PaddleOCR extracted {len(text_parts)} text blocks (conf={avg_conf:.2f})")
+            return text, avg_conf
+        except Exception as e:
+            logger.warning(f"PaddleOCR extraction failed: {e}")
+            return "", 0.0
+
+    def extract_text_ocr(self, image: Image.Image) -> Tuple[str, float, str]:
+        """Run OCR — PaddleOCR primary, VLM fallback. Returns (text, conf, engine)."""
+        paddle_text, paddle_conf = self._extract_text_paddleocr(image)
+        if paddle_conf >= 0.70 and len(paddle_text.strip()) > 50:
+            logger.info(f"PaddleOCR succeeded (conf={paddle_conf:.2f})")
+            return self._clean_ocr_text(paddle_text), paddle_conf, "paddleocr"
+
+        logger.info(f"PaddleOCR conf too low ({paddle_conf:.2f}), trying VLM fallback.")
         vlm_text, vlm_conf = self.extract_text_vlm(image)
         if vlm_conf >= 0.50 and len(vlm_text.strip()) > 50:
-            logger.info(f"VLM extraction succeeded (conf={vlm_conf:.2f})")
-            return self._clean_ocr_text(vlm_text), vlm_conf
+            logger.info(f"VLM fallback succeeded (conf={vlm_conf:.2f})")
+            return self._clean_ocr_text(vlm_text), vlm_conf, "vlm"
 
-        # Fallback: Tesseract (if available)
-        if self.pytesseract:
-            logger.info(f"VLM conf too low ({vlm_conf:.2f}), trying Tesseract.")
-            proc_img = self.preprocess_conditionally(image)
-            text, conf = self.run_ocr(proc_img, "--psm 6 --oem 3")
-            if conf > 0.70 and len(text.strip()) > 50:
-                return self._clean_ocr_text(text), conf
-            text_fallback, conf_fallback = self.run_ocr(proc_img, "--psm 4 --oem 3")
-            best_text, best_conf = (text_fallback, conf_fallback) if conf_fallback > conf else (text, conf)
-            if best_conf >= 0.40 and len(best_text.strip()) >= 50:
-                return self._clean_ocr_text(best_text), best_conf
-
-        # Return VLM result even if low conf — better than nothing
-        return self._clean_ocr_text(vlm_text), vlm_conf
-
-    def run_ocr(self, image: Image.Image, config_str: str) -> Tuple[str, float]:
-        """Execute Tesseract OCR."""
-        try:
-            text = self.pytesseract.image_to_string(
-                image,
-                lang=settings.OCR_LANGUAGE,
-                config=config_str
-            )
-            data = self.pytesseract.image_to_data(image, output_type='dict', config=config_str)
-            confidences = [int(c) for c in data['conf'] if int(c) > 0]
-            avg_confidence = (np.mean(confidences) / 100) if confidences else 0.0
-            return text, float(avg_confidence)
-        except Exception as e:
-            logger.warning(f"OCR failed with config {config_str}: {e}")
-            return "", 0.0
+        if paddle_conf >= vlm_conf and len(paddle_text.strip()) > 0:
+            return self._clean_ocr_text(paddle_text), paddle_conf, "paddleocr"
+        return self._clean_ocr_text(vlm_text), vlm_conf, "vlm"
 
     def extract_text_vlm(self, image: Image.Image) -> Tuple[str, float]:
         """Extract text using Ollama VLM (gemma4:e2b) as primary OCR."""

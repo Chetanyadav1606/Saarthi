@@ -47,6 +47,7 @@ tiktoken==0.7.0
 
 # === PHASE 4: OCR & DOCUMENT PROCESSING ===
 pytesseract==0.3.13
+paddleocr>=2.8
 opencv-python==4.11.0.86
 pillow==10.4.0
 pdf2image==1.16.3

@@ -520,6 +520,15 @@ function UploadStep({
                     )}
                   </div>
 
+                  {/* Failure reason */}
+                  {uploadedDoc && (uploadedDoc.rejection_reason || (status === 'failed' && uploadedDoc.error)) && (
+                    <div className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
+                      <p className="text-[10px] text-red-600 dark:text-red-400">
+                        {uploadedDoc.rejection_reason || uploadedDoc.error}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Extracted Fields Preview */}
                   <div className="space-y-1">
                     <p className="text-[10px] font-medium text-muted-foreground uppercase tracking-wider">Extracted Fields</p>
@@ -689,6 +698,20 @@ function UploadStep({
                 <p className="text-[10px] text-muted-foreground">Failed</p>
               </div>
             </div>
+            {/* Per-document errors */}
+            {extractionResults.results && extractionResults.results.filter(r => r.error).length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <p className="text-xs font-medium text-red-600 dark:text-red-400">Errors:</p>
+                {extractionResults.results.filter(r => r.error).map((r, i) => (
+                  <div key={i} className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
+                    <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                      {r.document_type_display || r.document_type || 'Document'}:
+                    </p>
+                    <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">{r.error}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}

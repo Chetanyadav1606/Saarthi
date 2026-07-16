@@ -12,7 +12,7 @@ import os
 import uuid
 import json
 import logging
-from typing import List, Optional
+from typing import List, Optional, Dict, Any
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse
@@ -32,6 +32,9 @@ from app.models.user import User, AdmissionStatus
 from app.models.document import Document, DocumentStatus
 from app.services.ocr_service import ocr_service
 from app.services.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
+from app.services.image_quality import check_image_quality
+from app.services.extraction_pipeline import extraction_pipeline
+from app.services.extraction_schemas import is_compatible_type
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -67,6 +70,23 @@ async def upload_document(
             status_code=400,
             detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB",
         )
+
+    # Image quality gate — reject unreadable images before saving
+    if file.content_type and file.content_type.startswith("image/"):
+        try:
+            from PIL import Image as PILImage
+            import io
+            img = PILImage.open(io.BytesIO(content))
+            quality = check_image_quality(img)
+            if not quality["pass"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Image quality check failed: {quality['reason']}",
+                )
+        except HTTPException:
+            raise
+        except Exception as e:
+            logger.warning(f"Image quality check error (continuing): {e}")
 
     user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
     os.makedirs(user_dir, exist_ok=True)
@@ -131,19 +151,10 @@ async def start_extraction(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Start OCR extraction on all uploaded documents (or specific ones).
-    This is the ONLY way OCR gets triggered — never on upload.
-    
-    Workflow per document:
-    1. Set status to PROCESSING
-    2. Convert PDF to images
-    3. Apply full preprocessing pipeline
-    4. Run PyTesseract OCR on every page
-    5. Merge OCR text from all pages
-    6. Store raw OCR text in database
-    7. Auto-classify document type from OCR content
-    8. Extract structured fields
-    9. Set status to EXTRACTION_COMPLETED (or FAILED)
+    Start extraction on documents. Runs the full pipeline (VLM → fallback → validation).
+
+    If document_ids provided: processes those docs regardless of status (supports retry).
+    If not: processes all UPLOADED and FAILED docs for the user.
     """
     # Get documents to process
     if body and body.document_ids:
@@ -153,21 +164,34 @@ async def start_extraction(
             .where(Document.id.in_(body.document_ids))
         )
     else:
-        # Process all UPLOADED documents for this user
+        # Process all UPLOADED or FAILED documents (supports retry)
         statement = (
             select(Document)
             .where(Document.user_id == current_user.id)
-            .where(Document.status == DocumentStatus.UPLOADED)
+            .where(Document.status.in_([
+                DocumentStatus.UPLOADED,
+                DocumentStatus.FAILED,
+            ]))
         )
 
     result = await session.execute(statement)
     documents = result.scalars().all()
 
     if not documents:
-        raise HTTPException(
-            status_code=404,
-            detail="No documents found to process. Upload documents first.",
+        all_result = await session.execute(
+            select(Document).where(Document.user_id == current_user.id)
         )
+        all_docs = all_result.scalars().all()
+        statuses = {}
+        for d in all_docs:
+            s = d.status.value if hasattr(d.status, 'value') else str(d.status)
+            statuses[s] = statuses.get(s, 0) + 1
+        status_summary = ", ".join(f"{k}={v}" for k, v in statuses.items()) if statuses else "no documents"
+        if body and body.document_ids:
+            detail = f"Specified documents not found or not accessible. Current user has: {status_summary}"
+        else:
+            detail = f"No UPLOADED or FAILED documents found (current: {status_summary}). Use document_ids to retry already-processed documents, or upload new ones."
+        raise HTTPException(status_code=404, detail=detail)
 
     results = []
     successful = 0
@@ -183,28 +207,54 @@ async def start_extraction(
             if not os.path.exists(document.file_path):
                 raise FileNotFoundError(f"File not found on disk: {document.file_path}")
 
-            # Run full OCR pipeline
-            ocr_result = ocr_service.process_document(
+            # Run extraction pipeline (VLM primary, PaddleOCR+LLM fallback)
+            pipe_result = extraction_pipeline.process_document(
                 document.file_path, filename=document.original_filename
             )
 
-            # Store raw OCR text for debugging/auditing
-            document.ocr_text = ocr_result.get("full_text", "")[:10000]
-            document.ocr_confidence = ocr_result.get("average_confidence", 0.0)
+            extracted_type = pipe_result.get("documentType", "unknown")
+            metadata = pipe_result.get("metadata", {})
+            source = metadata.get("source", "none")
 
-            # Update classification
-            new_doc_type = ocr_result.get("document_type", document.document_type)
-            new_class_conf = ocr_result.get("classification_confidence", 0.0)
+            # Document type mismatch check: if user explicitly set a type at upload
+            # and the extracted type is incompatible, reject the document
+            original_type = document.document_type
+            if original_type and extracted_type not in ("unknown", original_type):
+                if not is_compatible_type(extracted_type, original_type):
+                    # Only flag mismatch if the uploaded type was explicitly set
+                    if document.classification_confidence is not None and document.classification_confidence >= 0.8:
+                        document.status = DocumentStatus.FAILED
+                        document.rejection_reason = pipe_result.get("documentMatchReason") or (
+                            f"Uploaded document type '{original_type}' does not match "
+                            f"extracted type '{extracted_type}'. Please upload the correct document."
+                        )
+                        session.add(document)
+                        await session.flush()
+                        failed += 1
+                        results.append(ExtractionResultItem(
+                            document_id=document.id,
+                            document_type=original_type,
+                            document_type_display=document.document_type_display,
+                            status="failed",
+                            error=document.rejection_reason,
+                        ))
+                        continue
 
-            # If OCR classification is more confident, update the type
-            if new_doc_type and new_doc_type != "unknown":
-                if document.classification_confidence is None or new_class_conf > document.classification_confidence:
-                    document.document_type = new_doc_type
-                    document.document_type_display = ocr_result.get("document_type_display")
-                    document.classification_confidence = new_class_conf
-
-            # Store extracted fields
-            document.extracted_fields = ocr_result.get("extracted_fields") or {}
+            # Store extraction results
+            document.document_type = extracted_type
+            document.document_type_display = TYPE_DISPLAY_NAMES.get(
+                extracted_type, extracted_type
+            )
+            document.classification_confidence = pipe_result.get("confidence", 0) / 100.0
+            document.schema_version = pipe_result.get("schemaVersion", "1.0")
+            document.ocr_text = metadata.get("rawText", "")[:10000]
+            document.extracted_fields = {
+                "schemaVersion": pipe_result.get("schemaVersion", "1.0"),
+                "fields": pipe_result.get("fields", {}),
+                "documentMatch": pipe_result.get("documentMatch", False),
+                "confidence": pipe_result.get("confidence", 0),
+            }
+            document.ocr_engine = source
 
             # Set final status
             document.status = DocumentStatus.EXTRACTION_COMPLETED
@@ -217,7 +267,8 @@ async def start_extraction(
                 document_type=document.document_type,
                 document_type_display=document.document_type_display,
                 classification_confidence=document.classification_confidence,
-                ocr_confidence=document.ocr_confidence,
+                ocr_confidence=0.0,
+                ocr_engine=document.ocr_engine,
                 extracted_fields=document.extracted_fields,
                 status="extraction_completed",
             ))
@@ -229,6 +280,7 @@ async def start_extraction(
 
         except Exception as e:
             document.status = DocumentStatus.FAILED
+            document.rejection_reason = str(e)[:500]
             session.add(document)
             await session.flush()
 
@@ -289,6 +341,55 @@ async def change_document_type(
     return DocumentRead.model_validate(document)
 
 
+def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
+    """Extract a string value from nested fields by key name.
+
+    Tries:
+    1. Direct key lookup (percentage, result)
+    2. Nested lookup for simple objects (studentName.firstName)
+    3. Dict-to-string for complex objects (address → "street, city, pincode")
+    """
+    if not fields or not isinstance(fields, dict):
+        return None
+
+    # Direct lookup
+    val = fields.get(field_key)
+    if val is not None and not isinstance(val, (dict, list)):
+        s = str(val).strip()
+        return s if s else None
+
+    # Try nested: match field_key to a parent key, take first child
+    if field_key == "studentName":
+        sn = fields.get("studentName")
+        if isinstance(sn, dict):
+            return sn.get("firstName") or sn.get("surname") or str(sn.get("middleName", ""))
+        if isinstance(sn, str):
+            return sn or None
+
+    if field_key == "address":
+        addr = fields.get("address")
+        if isinstance(addr, dict):
+            parts = [v for v in [addr.get("street"), addr.get("locality"), addr.get("villageOrCity"), addr.get("district")] if v]
+            return ", ".join(parts) if parts else None
+        if isinstance(addr, str):
+            return addr or None
+
+    if field_key == "name":
+        for nested_key in ["name", "studentName", "candidateName"]:
+            v = fields.get(nested_key)
+            if isinstance(v, dict):
+                return v.get("firstName") or v.get("surname") or str(v.get("middleName", ""))
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+
+    return None
+
+
+# ──────────────────────────────────────────────
+# Profile Generation (used by frontend)
+# ──────────────────────────────────────────────
+
+
 @router.post("/generate-profile", response_model=GenerateProfileResponse)
 async def generate_admission_profile(
     session: AsyncSession = Depends(get_session),
@@ -310,11 +411,11 @@ async def generate_admission_profile(
     docs = result.scalars().all()
 
     profile = {
-        "aadhaar_card": {"name": "", "gender": "", "address": "", "dob": ""},
-        "school_leaving_certificate": {"mother_name": "", "caste": "", "last_school_attended": ""},
-        "college_leaving_certificate": {"last_school_attended": ""},
-        "ssc_result": {"percentage": "", "total_marks": "", "exam_year": ""},
-        "hsc_result": {"percentage": "", "total_marks": "", "exam_year": ""},
+        "aadhaar_card": {"name": "", "gender": "", "address": "", "dateOfBirth": "", "aadhaarNumber": ""},
+        "school_leaving_certificate": {"motherName": "", "caste": "", "lastSchoolAttended": "", "studentName": "", "dateOfLeaving": ""},
+        "college_leaving_certificate": {"lastSchoolAttended": "", "studentName": "", "board": "", "dateOfLeaving": ""},
+        "ssc_result": {"percentage": "", "totalMarks": "", "examYear": "", "candidateName": "", "seatNumber": "", "result": ""},
+        "hsc_result": {"percentage": "", "totalMarks": "", "examYear": "", "candidateName": "", "stream": "", "result": ""},
     }
 
     missing_fields = []
@@ -340,22 +441,16 @@ async def generate_admission_profile(
         if not profile_key:
             continue
 
-        fields = doc.extracted_fields
+        # New nested format: extracted_fields = {"schemaVersion": ..., "fields": {nested}}
+        stored = doc.extracted_fields
+        fields = stored.get("fields", {}) if isinstance(stored, dict) and "fields" in stored else stored
+
         for field_key in profile[profile_key]:
             total_fields += 1
-            # Handle both formats: {"value": "x", "confidence": 0.9} and "x"
-            field_data = fields.get(field_key)
-            if field_data is not None:
-                if isinstance(field_data, dict):
-                    val = field_data.get("value", "")
-                else:
-                    val = field_data
-
-                if val and str(val).strip():
-                    profile[profile_key][field_key] = str(val).strip()
-                    filled_fields += 1
-                else:
-                    missing_fields.append(f"{profile_key}.{field_key}")
+            val = _get_profile_value(fields, field_key)
+            if val:
+                profile[profile_key][field_key] = val
+                filled_fields += 1
             else:
                 missing_fields.append(f"{profile_key}.{field_key}")
 
@@ -500,6 +595,77 @@ async def verify_document(
     return DocumentRead.model_validate(document)
 
 
+@router.get("/diag-engines")
+async def diag_engines(
+    current_user: User = Depends(get_current_user),
+):
+    """Diagnostic endpoint — test each engine independently. Returns timing for each step."""
+    import time, io, base64
+    from PIL import Image as PILImage
+
+    results = {}
+    errors = {}
+
+    # 1. Check Ollama is reachable
+    try:
+        t0 = time.time()
+        import httpx
+        r = httpx.get(f"{settings.OLLAMA_BASE_URL}/api/tags", timeout=5.0)
+        results["ollama_reachable"] = f"OK ({time.time()-t0:.1f}s)"
+        models = r.json().get("models", [])
+        results["ollama_models"] = [m["name"] for m in models]
+    except Exception as e:
+        results["ollama_reachable"] = "FAIL"
+        errors["ollama_reachable"] = str(e)
+
+    # 2. Check VLM with a tiny test
+    try:
+        t0 = time.time()
+        tiny_img = PILImage.new("RGB", (100, 100), color="white")
+        buffered = io.BytesIO()
+        tiny_img.save(buffered, format="PNG")
+        img_b64 = base64.b64encode(buffered.getvalue()).decode()
+        import httpx
+        r = httpx.post(
+            f"{settings.OLLAMA_BASE_URL}/api/chat",
+            json={
+                "model": settings.OLLAMA_VISION_MODEL,
+                "messages": [{"role": "user", "content": "Say OK", "images": [img_b64]}],
+                "stream": False,
+                "options": {"temperature": 0.0, "num_predict": 10},
+            },
+            timeout=15.0,
+        )
+        results["vlm_test"] = f"OK ({time.time()-t0:.1f}s)"
+    except Exception as e:
+        results["vlm_test"] = "FAIL"
+        errors["vlm_test"] = str(e)
+
+    # 3. Check PaddleOCR is initialized
+    try:
+        t0 = time.time()
+        from app.services.ocr_service import ocr_service as _ocr
+        results["paddleocr_init"] = str(_ocr._ocr is not None)
+        if _ocr._ocr is not None:
+            import numpy as np
+            import cv2
+            tiny_img2 = PILImage.new("RGB", (100, 100), color="white")
+            tiny_cv = cv2.cvtColor(np.array(tiny_img2), cv2.COLOR_RGB2BGR)
+            _ocr._ocr.ocr(tiny_cv, cls=True)
+            results["paddleocr_ocr"] = f"OK ({time.time()-t0:.1f}s)"
+        else:
+            results["paddleocr_ocr"] = "SKIPPED (not initialized)"
+    except Exception as e:
+        results["paddleocr_ocr"] = "FAIL"
+        errors["paddleocr_ocr"] = str(e)
+
+    return {"results": results, "errors": errors, "config": {
+        "OLLAMA_BASE_URL": settings.OLLAMA_BASE_URL,
+        "OLLAMA_VISION_MODEL": settings.OLLAMA_VISION_MODEL,
+        "OLLAMA_MODEL": settings.OLLAMA_MODEL,
+    }}
+
+
 @router.get("/{doc_id}", response_model=DocumentRead)
 async def get_document(
     doc_id: uuid.UUID,
@@ -588,15 +754,45 @@ async def process_document_ocr(
     await session.flush()
 
     try:
-        ocr_result = ocr_service.process_document(
+        pipe_result = extraction_pipeline.process_document(
             document.file_path, filename=document.original_filename
         )
-        document.ocr_text = ocr_result.get("full_text", "")[:10000]
-        document.ocr_confidence = ocr_result.get("average_confidence", 0.0)
-        document.document_type = ocr_result.get("document_type", document.document_type)
-        document.document_type_display = ocr_result.get("document_type_display")
-        document.classification_confidence = ocr_result.get("classification_confidence")
-        document.extracted_fields = ocr_result.get("extracted_fields") or {}
+
+        extracted_type = pipe_result.get("documentType", "unknown")
+        metadata = pipe_result.get("metadata", {})
+        source = metadata.get("source", "none")
+
+        # Document type mismatch check
+        original_type = document.document_type
+        if original_type and extracted_type not in ("unknown", original_type):
+            if not is_compatible_type(extracted_type, original_type):
+                if document.classification_confidence is not None and document.classification_confidence >= 0.8:
+                    document.status = DocumentStatus.FAILED
+                    document.rejection_reason = pipe_result.get("documentMatchReason") or (
+                        f"Uploaded document type '{original_type}' does not match "
+                        f"extracted type '{extracted_type}'. Please upload the correct document."
+                    )
+                    session.add(document)
+                    await session.flush()
+                    raise HTTPException(
+                        status_code=400,
+                        detail=document.rejection_reason,
+                    )
+
+        document.document_type = extracted_type
+        document.document_type_display = TYPE_DISPLAY_NAMES.get(
+            extracted_type, extracted_type
+        )
+        document.classification_confidence = pipe_result.get("confidence", 0) / 100.0
+        document.schema_version = pipe_result.get("schemaVersion", "1.0")
+        document.ocr_text = metadata.get("rawText", "")[:10000]
+        document.extracted_fields = {
+            "schemaVersion": pipe_result.get("schemaVersion", "1.0"),
+            "fields": pipe_result.get("fields", {}),
+            "documentMatch": pipe_result.get("documentMatch", False),
+            "confidence": pipe_result.get("confidence", 0),
+        }
+        document.ocr_engine = source
         document.status = DocumentStatus.EXTRACTION_COMPLETED
         session.add(document)
         await session.flush()
@@ -606,10 +802,11 @@ async def process_document_ocr(
             document_type=document.document_type,
             document_type_display=document.document_type_display,
             classification_confidence=document.classification_confidence,
-            ocr_confidence=document.ocr_confidence,
+            ocr_confidence=0.0,
+            ocr_engine=document.ocr_engine,
             extracted_fields=document.extracted_fields,
             text_preview=document.ocr_text[:500] if document.ocr_text else None,
-            recommendation=ocr_result.get("recommendation"),
+            recommendation="EXTRACTED",
         )
     except Exception as e:
         document.status = DocumentStatus.FAILED

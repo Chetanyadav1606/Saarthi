@@ -51,6 +51,8 @@ class Document(SQLModel, table=True):
     # OCR results
     ocr_text: Optional[str] = Field(default=None)
     ocr_confidence: Optional[float] = Field(default=None)
+    ocr_engine: Optional[str] = Field(default=None, max_length=16)
+    schema_version: Optional[str] = Field(default=None, max_length=8)
     extracted_fields: Optional[dict] = Field(default=None, sa_type=JSONB)
 
     # Admin verification

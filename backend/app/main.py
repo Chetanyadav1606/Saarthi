@@ -6,6 +6,10 @@ Enterprise-grade backend for engineering college admission management,
 document verification, AI-powered assistance, and role-based operations.
 """
 
+import os
+# Fix protobuf incompatibility with paddleocr — must be set before any imports
+os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
+
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
@@ -14,7 +18,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import init_db, close_db
-from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages
+from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge
 
 settings = get_settings()
 
@@ -142,6 +146,7 @@ app.include_router(mentor.router, prefix="/api/v1")
 app.include_router(coordinator.router, prefix="/api/v1")
 app.include_router(sysadmin.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
+app.include_router(merge.router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Health"])

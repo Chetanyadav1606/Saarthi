@@ -45,6 +45,7 @@
 | 0.10 | Add `session.commit()` to `audit_service.py:log()` | 🟠 | `[ ]` |
 | 0.11 | Update deprecated `/api/embeddings` → `/api/embed` in `vector_store.py:62` | 🟠 | `[ ]` |
 | 0.12 | Make `vector_store.get_collection_stats()` properly async | 🟠 | `[ ]` |
+| 0.13 | **Fix extraction output format mismatch** — VLM returns fields at JSON top-level instead of inside `fields:{}`; regex path returns `{value, confidence}` wrappers instead of plain values. Both break downstream (validation, DB storage, frontend rendering → "Something went wrong"). Root cause: conflicting prompt instructions in `extraction_schemas.py:build_vlm_prompt_block()` (OUTPUT SCHEMA says wrap in `fields`, Expected JSON structure shows top-level fields) + `document_extractor.extract()` returns wrapper objects but `_flat_to_nested` expects plain values | 🔴 | `[ ]` |
 
 ### Chetan — Frontend & Deployment
 

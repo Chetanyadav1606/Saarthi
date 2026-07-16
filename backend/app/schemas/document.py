@@ -63,6 +63,7 @@ class ProcessOCRResponse(BaseModel):
     document_type_display: Optional[str] = None
     classification_confidence: Optional[float] = None
     ocr_confidence: Optional[float] = None
+    ocr_engine: Optional[str] = None
     extracted_fields: Optional[Dict[str, Any]] = None
     text_preview: Optional[str] = None
     recommendation: Optional[str] = None
@@ -80,6 +81,7 @@ class ExtractionResultItem(BaseModel):
     document_type_display: Optional[str] = None
     classification_confidence: Optional[float] = None
     ocr_confidence: Optional[float] = None
+    ocr_engine: Optional[str] = None
     extracted_fields: Optional[Dict[str, Any]] = None
     status: str
     error: Optional[str] = None
