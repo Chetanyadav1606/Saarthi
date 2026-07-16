@@ -254,6 +254,41 @@
 
 ---
 
+---
+
+## Phase 9: Production Security Hardening (Post-Audit Fixes)
+
+**Origin:** Security audit of `backend/` on Day 6 of development. These are not active exploits but must be fixed before student data goes live in production.
+
+### Vishank — Agents & Graph
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 9.1 | Remove `is_system_admin` column from `User` model and `auth.py:128` bypass — it's redundant with `require_system_admin()` and creates an unchecked privilege escalation path if the DB flag is set incorrectly | 🟠 | `[ ]` |
+| 9.2 | Ensure `PostHog`/`Sentry` integration in `graph.py:run_agent()` for tracing agent runs end-to-end | 🟡 | `[ ]` |
+
+### Shubham — Services & Data
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 9.3 | Add file content validation in `routers/documents.py:upload_document()` — use `python-magic` to verify MIME type matches extension, not just the `content-type` header | 🟠 | `[ ]` |
+| 9.4 | Replace relative `UPLOAD_DIR`: `"./storage/uploads"` → absolute path fetched from env var `UPLOAD_DIR_ABS` with fallback to config default | 🟡 | `[ ]` |
+| 9.5 | Wire Sentry SDK in `main.py` (import + `sentry_sdk.init()`) — `SENTRY_DSN` already in `config.py:101` but never used | 🟡 | `[ ]` |
+| 9.6 | Connect `Redis URL` from `config.py:83` — currently unused. Needed for distributed rate limiting (6.5/6.7) and session cache | 🟡 | `[ ]` |
+
+### Chetan — Frontend & Deployment
+
+| # | Task | Priority | Status |
+|---|------|----------|--------|
+| 9.7 | **Change `JWT_SECRET_KEY` default** in `config.py:38` — dev placeholder `"change-this-in-production-use-a-strong-random-key"` must be set via env var in prod deployment. Add startup warning if default is still used. | 🔴 | `[ ]` |
+| 9.8 | **Drop `JWT_ACCESS_TOKEN_EXPIRE_MINUTES`** from `60000` (42 days) to `60` (1 hour) — aligns with access/refresh token pattern | 🟠 | `[ ]` |
+| 9.9 | Prune CORS origins in `main.py:109-118` — remove `http://192.168.0.104:300*` LAN IPs before production deploy | 🟡 | `[ ]` |
+| 9.10 | Add production Nginx/Caddy config with HTTPS termination, security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security`) | 🟠 | `[ ]` |
+| 9.11 | Add startup check: fail fast if `JWT_SECRET_KEY` equals the dev default | 🟠 | `[ ]` |
+| 9.12 | Add CORS origin validation — reject requests with `Origin` headers not in whitelist (defense-in-depth beyond browser enforcement) | 🟡 | `[ ]` |
+
+---
+
 ## Phase 8: Future Integration — DigiLocker (Blocked)
 
 **Status:** 🔒 **BLOCKED — Requires Institutional Partnership Registration**
@@ -299,11 +334,11 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 
 ## Effort Summary by Person
 
-| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Total |
-|--------|------|------|------|------|------|------|------|------|------|-------|
-| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 2 | 3 | **21** |
-| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 2 | 3 | **32** |
-| **Chetan** | 5 | 2 | — | 2 | 3 | 3 | 5 | 3 | 3 | **26** |
+| Person | Ph 0 | Ph 1 | Ph 2 | Ph 3 | Ph 4 | Ph 5 | Ph 6 | Ph 7 | Ph 8 | Ph 9 | Total |
+|--------|------|------|------|------|------|------|------|------|------|------|-------|
+| **Vishank** | 7 | — | — | 5 | 2 | 1 | 1 | 2 | 3 | 2 | **23** |
+| **Shubham** | 5 | 6 | 6 | 2 | 5 | 1 | 2 | 2 | 3 | 4 | **36** |
+| **Chetan** | 5 | 2 | — | 2 | 3 | 3 | 5 | 3 | 3 | 6 | **32** |
 
 ---
 
@@ -320,7 +355,8 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 | **M7: Security hardening** | Phase 6 | 1 day | Day 11 |
 | **M8: Tests + CI** | Phase 7 | 1.5 days | Day 12-13 |
 | **M9: DigiLocker integration (blocked)** | Phase 8 | 2 days (code) + approval | Day 14+ |
-| **Total** | **All** | **~13.5 days** | **Day 14+** |
+| **M10: Production security hardening** | Phase 9 | 1 day | Day 15 |
+| **Total** | **All** | **~14.5 days** | **Day 15** |
 
 ---
 
@@ -330,5 +366,6 @@ This phase requires the college to register as a DigiLocker Requester at `partne
 - Vishank and Shubham can work in parallel on Phases 0-2 (no cross-dependencies)
 - Chetan's Phase 3+4 work depends on Vishank's agent changes and Shubham's cross-verifier
 - Phase 8 (DigiLocker) is fully blocked on institutional partnership registration — code can be written but not tested against live API
+- Phase 9 contains post-audit fixes from the Day 6 security audit. Fix 9.1 (remove `is_system_admin` bypass) is the highest priority — it closes a privilege escalation gap if the DB flag is set incorrectly
 - Any task marked 🔴 should be prioritized before touching anything else
 - If a task takes longer than estimated, flag it in daily standup — don't block dependent tasks

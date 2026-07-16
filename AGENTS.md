@@ -1,126 +1,89 @@
 # Saarthi — Agent Instructions
 
-## Project Structure
+## Quick Start
 
-```
-saarthi/                  # Root — Python 3.11+, PostgreSQL 15+, Node 18+
-├── backend/              # FastAPI + LangGraph + SQLModel + ChromaDB
-│   ├── app/
-│   │   ├── agents/       # LangGraph multi-agent system (10 files)
-│   │   │   ├── graph.py          # StateGraph builder + run_agent() entrypoint
-│   │   │   ├── state.py          # AgentState TypedDict (50+ fields)
-│   │   │   ├── supervisor.py     # Intent classifier (keyword/regex, NO LLM)
-│   │   │   ├── faq_agent.py      # RAG-based FAQ answering
-│   │   │   ├── task_agent.py     # Onboarding task management
-│   │   │   ├── admission_agent.py # Admission form co-pilot (regex-based)
-│   │   │   ├── document_verification_agent.py  # Doc checklist + status
-│   │   │   ├── escalation_agent.py # Support ticket creation
-│   │   │   └── greeting_handler.py  # Greeting/thanks/goodbye responses
-│   │   ├── routers/      # 14 FastAPI routers (auth, chat, admin, etc.)
-│   │   ├── services/     # 16 business logic modules
-│   │   ├── models/       # 13 SQLModel ORM tables
-│   │   └── middleware/   # Auth (JWT), rate limiting, request logging
-│   └── requirements.txt
-├── frontend/             # Next.js 16.2.6 + TailwindCSS + Radix UI
-│   ├── app/              # Pages: login, dashboard, chat, documents, admin, etc.
-│   └── lib/              # api.js (fetch wrapper + JWT refresh), auth.js (context)
-└── docs/                 # Audit reports, implementation plans, task tracking
-```
-
-## CRITICAL BUGS (Fix before touching anything else)
-
-These will cause silent failures or incorrect behavior:
-
-1. **`user_id` vs `student_id` mismatch** — AgentState TypedDict defines `student_id`, but 4 agents read `state.get("user_id")` which always returns `""`:
-   - `admission_agent.py:121`
-   - `task_agent.py:161`
-   - `escalation_agent.py:24`
-   - `document_verification_agent.py:205`
-
-2. **Escalation tickets never persisted** — `escalation_agent.py` creates a `SupportTicket` object but never calls `session.add()` or `session.commit()`.
-
-3. **Silent `except: pass`** — `rag_service.py:201,347` swallow all exceptions without logging.
-
-4. **Hardcoded column index `r[8]`** — `rag_service.py:138-145` accesses `r[8]` by positional index. Will silently break on schema changes.
-
-5. **Deprecated Ollama endpoint** — `vector_store.py:62` uses `/api/embeddings` (old); should be `/api/embed`.
-
-6. **Pseudo-streaming** — `rag_service.py:370-382` collects full answer then yields once, not token-by-token.
-
-## How to Run
-
-### Backend
 ```powershell
+# Backend (Python 3.11+, PostgreSQL, Ollama)
 cd backend
 python -m venv venv; .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-# Requires PostgreSQL running with database "saarthi"
-# Requires Ollama running with llama3:8b, nomic-embed-text, llama3.2-vision
-python -m app.seed       # Creates tables + default tasks + admin user
+python -m app.seed    # creates tables + default tasks + admin user
 uvicorn app.main:app --reload --port 8000
-# API docs: http://localhost:8000/docs
-```
 
-### Frontend
-```powershell
+# Frontend (Node 18+, Next.js 16.2.6)
 cd frontend
 npm install
-npm run dev              # http://localhost:3000
-# API proxy: /api/v1/* → http://localhost:8000/api/v1/* (configured in next.config.mjs)
+npm run dev            # API proxy: /api/v1/* → localhost:8000 (next.config.mjs)
 ```
 
-### Docker
-```powershell
-docker-compose -f backend/deployment/docker/docker-compose.yml up -d
-```
+**Prerequisites:** PostgreSQL with `saarthi` database. Ollama with `gemma4:e2b` (override via `.env`).
 
 ## Testing
 
-Tests are **standalone scripts** in `backend/` root (no `tests/` dir, no pytest.ini):
+Tests are standalone scripts in `backend/` root (no `tests/` directory):
 ```powershell
 cd backend
-pytest test_api.py -v
-pytest test_ocr.py -v
+pytest test_api.py -v           # API integration tests
+pytest test_agents.py -v        # Agent + sanitizer tests
 # etc.
 ```
-No frontend tests configured. Linting: `ruff check .` (backend), `npm run lint` (frontend).
 
-## Key Architecture Facts
+Test conventions: sync functions prefixed `_test_` (run in `run_sync()`), async ones in `run_async()`. No fixtures, no conftest.
 
-- **No LLM in agent system** — All agents are deterministic (keyword/regex/DB). Ollama is used only for embeddings + vision OCR fallback.
-- **AgentState**: LangGraph TypedDict with 50+ fields. When adding new fields, update both `state.py` AND `graph.py:run_agent()` initializer.
-- **Document pipeline**: Upload → UPLOADED (no OCR). User clicks "Start Extraction" → OCR → classify → extract → EXTRACTION_COMPLETED. Admin manually verifies → VERIFIED/REJECTED.
-- **14 routers** registered in `main.py` under `/api/v1`. All async. All JWT-protected.
-- **Rate limiter**: In-memory, 200 req/60s, resets on restart. NOT Redis-backed.
-- **DB init**: Hybrid — tries Alembic migrations, falls back to `SQLModel.metadata.create_all`. RBAC seeded on startup.
-- **JWT default**: 60000 min expiry (~41 days). Intentionally wrong for dev. Change to 60 for production.
+Linting: `ruff check .` (backend), `npm run lint` (frontend).
 
-## Team Task Assignments
+## Architecture
 
-From `docs/PROJECT_TASKS_AND_PROGRESS.md`:
-- **Vishank** — Backend agents & graph (18 tasks: fix user_id bugs, structured interview agent, multi-turn LangGraph, supervisor enhancements)
-- **Shubham** — Backend services & data (29 tasks: image quality gate, PaddleOCR, cross-verifier, duplicate detector, RAG fixes, audit service)
-- **Chetan** — Frontend & deployment (23 tasks: payment page, verification UI, admin queue, Docker fixes, JWT cookies, rate limiter, CI/CD)
+- **No LLM in agents** — all agents are deterministic (keyword/regex/DB queries). Ollama is used only for embeddings + vision OCR.
+- **LangGraph structure:** `supervisor` → intent-based routing → 7 specialized nodes → `END`. `admission_verification` has multi-turn loop back to `supervisor`.
+- **AgentState** is a TypedDict with 43 fields. When adding fields, update BOTH `state.py` AND `graph.py:run_agent()` initializer. Bump `GRAPH_BUILD_ID` when graph topology changes.
+- **Input sanitizer** is wired in `graph.py:run_agent()` — applies to all incoming messages automatically.
+- **Document pipeline:** Upload → `UPLOADED` (no OCR on upload). User clicks "Start Extraction" → OCR → classify → extract → `EXTRACTION_COMPLETED`. Admin verifies → `VERIFIED`/`REJECTED`.
+- **23 test files** in `backend/` root (`test_*.py`). Not all are maintained — `test_agents.py` and `test_api.py` are the active ones.
+- **OCR decision:** PaddleOCR only (Tesseract and VLM tiers dropped). Conf < 0.5 → admin review.
+- **Rate limiter:** In-memory (200 req/60s), resets on restart. NOT Redis-backed.
+- **DB init:** Hybrid — tries Alembic migrations, falls back to `SQLModel.metadata.create_all`. RBAC seeded on startup.
+- **14 routers** registered in `main.py` under `/api/v1`. All async + JWT-protected.
 
-## Frontend Caveats
+## Framework Quirks
 
-This project uses **Next.js 16.2.6** which has breaking changes from 14/15. Read `node_modules/next/dist/docs/` before writing frontend code. See `frontend/AGENTS.md`.
+- **pydantic < 2.9** — pinned at `2.8.2` because SQLModel 0.0.22 breaks on `default_factory` in 2.9+.
+- **SQLAlchemy pinned at 2.0.22** — newer versions break SQLModel 0.0.22 `default_factory`.
+- **chromadb >= 1.5,<2** — 0.5.x has no cp312 win_amd64 wheel (needs MSVC build tools).
+- **Next.js 16.2.6** — breaking changes from 14/15. Read `node_modules/next/dist/docs/` before writing frontend code. See `frontend/AGENTS.md`.
+- **JWT default expiry:** 60000 min (~42 days). Change to 60 for production.
 
 ## Config
 
-All env vars in `backend/app/config.py` with defaults. `.env` file overrides. Key settings:
-- `DATABASE_URL` — Docker uses `saarthi_user:saarthi_password@postgres:5432/saarthi_db` (different from local default)
-- `CHROMA_PERSIST_DIR` — uses relative path `./chroma_data` (breaks in Docker without volume)
-- `OLLAMA_BASE_URL` — Docker: `http://ollama:11434`
+All env vars in `backend/app/config.py` with defaults. `.env` file overrides. Key differences from defaults:
+- DB: `postgres:root` (not `postgres:postgres`) — set in `.env`
+- Docker DB: `saarthi_user:saarthi_password@postgres:5432/saarthi_db`
+- Ollama: `gemma4:e2b` for all models (set in `.env`)
+- `JWT_SECRET_KEY` dev placeholder — **must change in production**
+
+## Project Structure
+
+```
+saarthi/
+├── backend/
+│   ├── app/
+│   │   ├── agents/        # LangGraph (10 files): graph.py, state.py, supervisor.py, 7 agents
+│   │   ├── routers/       # 14 FastAPI routers
+│   │   ├── services/      # 16+ business logic modules
+│   │   ├── models/        # 13 SQLModel ORM tables
+│   │   └── middleware/    # Auth (JWT), rate limiting, request logging
+│   ├── deployment/docker/ # Dockerfile + docker-compose.yml
+│   └── test_*.py          # 23 standalone test scripts
+├── frontend/              # Next.js 16.2.6 + TailwindCSS + Radix UI
+│   ├── app/               # Pages
+│   ├── lib/               # api.js, auth.js
+│   └── AGENTS.md          # frontend-specific caveats
+└── docs/                  # Task tracking, audit reports
+```
 
 ## Task Tracking
 
-Full task list with per-person assignment in `docs/PROJECT_TASKS_AND_PROGRESS.md`. Phases:
-- Phase 0: Critical bug fixes (Vishank + Shubham + Chetan)
-- Phase 1: Image quality + type gate (Shubham)
-- Phase 2: PaddleOCR tier (Shubham)
-- Phase 3: Structured interview agent (Vishank + Chetan)
-- Phase 4: Cross-verification + auto-fill (Shubham + Vishank + Chetan)
-- Phase 5: Explainability + payment (Chetan)
-- Phase 6: Security hardening (Chetan)
-- Phase 7: Tests + CI/CD (all)
+Full per-person task list in `docs/PROJECT_TASKS_AND_PROGRESS.md`:
+- **Vishank** — agents & graph
+- **Shubham** — services & data
+- **Chetan** — frontend & deployment
