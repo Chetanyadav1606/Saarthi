@@ -15,6 +15,13 @@ from app.agents.state import AgentState
 from app.database import async_session
 from app.models.user import User
 from app.services.admission_assistant_service import process_admission_turn
+from app.services.input_sanitizer import sanitize_message
+from app.services.admission_questions import (
+    QUESTIONS,
+    get_category_labels,
+    get_question_by_id,
+    CATEGORY_ORDER,
+)
 
 # Admission stage descriptions for personalized messaging
 ADMISSION_STAGES = {
@@ -118,7 +125,8 @@ def _generate_stage_specific_followup(
 
 
 async def admission_node(state: AgentState) -> dict:
-    uid = state.get("user_id") or ""
+    uid = state.get("student_id") or ""
+    sanitized_message = sanitize_message(state.get("user_message", ""))
     if not uid:
         return {
             "response": "Please sign in to use the AI admission assistant.",
@@ -149,9 +157,13 @@ async def admission_node(state: AgentState) -> dict:
                 }
 
             out = await process_admission_turn(
-                session, user, state.get("user_message", "")
+                session, user, sanitized_message
             )
             await session.commit()
+
+            # Capture needed values before session closes (detached instance fix)
+            admission_status = getattr(user, "admission_status", "pending")
+            user_name = getattr(user, "full_name", "") or getattr(user, "name", "")
         except Exception as e:
             await session.rollback()
             return {
@@ -168,11 +180,8 @@ async def admission_node(state: AgentState) -> dict:
                 }],
             }
 
-    # Build personalized context
-    admission_status = getattr(user, "admission_status", "pending")
     pipeline_percent = out.get("pipeline_percent", 0)
     fields_updated = out.get("fields_updated", [])
-    user_name = getattr(user, "full_name", "") or getattr(user, "name", "")
 
     personal_context = _build_personalized_context(
         user_name, admission_status, pipeline_percent, fields_updated
@@ -209,5 +218,157 @@ async def admission_node(state: AgentState) -> dict:
                 "admission_stage": personal_context["admission_stage"],
                 "pipeline_percent": pipeline_percent,
             },
+        }],
+    }
+
+
+async def admission_verification_node(state: AgentState) -> dict:
+    """
+    Structured interview node — walks through 33 predefined admission questions.
+    No LLM/Ollama dependency. Tracks progress via AgentState interview fields.
+
+    Flow:
+      1. Start: Set interview_active=True, return first question
+      2. Active: Save answer, advance to next question
+      3. Complete: Mark interview_done, return summary
+    """
+    user_message = sanitize_message(state.get("user_message", ""))
+    answers = dict(state.get("interview_answers", {}))
+    category_order = state.get("interview_category_order") or list(CATEGORY_ORDER)
+    completed_cats = list(state.get("interview_completed_categories", []))
+    cat_idx = state.get("interview_category_index", 0)
+    q_idx = state.get("interview_question_index", 0)
+
+    # Build flat question list in category order
+    ordered_questions = []
+    for cat in category_order:
+        ordered_questions.extend([q for q in QUESTIONS if q.category == cat])
+    total = len(ordered_questions)
+
+    # Compute global index
+    global_idx = 0
+    for i in range(cat_idx):
+        global_idx += len([q for q in QUESTIONS if q.category == category_order[i]])
+    global_idx += q_idx
+
+    # If not yet started, return first question
+    if not state.get("interview_active"):
+        if not ordered_questions:
+            return {
+                "response": "No admission questions are configured. Please contact the admin.",
+                "interview_active": False,
+            }
+
+        first = ordered_questions[0]
+        response_text = (
+            f"**Admission Form Interview**\n\n"
+            f"I'll ask you {total} questions to help fill your admission form. "
+            f"Answer each one and I'll save your responses.\n\n"
+            f"---\n"
+            f"**Question 1/{total}** ({first.category_label})\n\n"
+            f"{first.question}"
+        )
+        if first.options:
+            response_text += f"\n\nOptions: {', '.join(first.options)}"
+
+        return {
+            "response": response_text,
+            "interview_active": True,
+            "interview_category_index": 0,
+            "interview_question_index": 0,
+            "interview_category_order": category_order,
+            "interview_answers": {},
+            "interview_completed_categories": [],
+            "messages": [{
+                "role": "assistant",
+                "content": f"Interview started: question 1/{total} — {first.id}",
+                "agent": "admission_verification",
+            }],
+        }
+
+    # Save current answer
+    if global_idx < total:
+        current_q = ordered_questions[global_idx]
+        answers[current_q.field_key] = user_message
+        global_idx += 1
+        q_idx += 1
+
+    # Check if we finished the current category
+    current_cat = category_order[cat_idx] if cat_idx < len(category_order) else None
+    cat_questions = [q for q in QUESTIONS if q.category == current_cat]
+    if q_idx >= len(cat_questions) and current_cat:
+        if current_cat not in completed_cats:
+            completed_cats.append(current_cat)
+        cat_idx += 1
+        q_idx = 0
+
+    # Check if all questions are done
+    if global_idx >= total or cat_idx >= len(category_order):
+        response_text = (
+            f"**Interview Complete!** \u2705\n\n"
+            f"You've answered all {total} questions. Here's a summary of your responses:\n\n"
+        )
+        # Show summary by category
+        for cat in category_order:
+            cat_qs = [q for q in QUESTIONS if q.category == cat]
+            cat_answers = {q.field_key: answers.get(q.field_key, "—") for q in cat_qs}
+            if any(v != "—" for v in cat_answers.values()):
+                labels = get_category_labels()
+                response_text += f"**{labels.get(cat, cat)}:**\n"
+                for q in cat_qs:
+                    val = answers.get(q.field_key, "—")
+                    if val != "—":
+                        response_text += f"- {q.question} → {val}\n"
+                response_text += "\n"
+
+        response_text += (
+            "Your responses have been saved. You can edit any answer later "
+            "by telling me which field to update."
+        )
+
+        return {
+            "response": response_text,
+            "interview_active": False,
+            "interview_answers": answers,
+            "interview_completed_categories": completed_cats,
+            "interview_category_index": cat_idx,
+            "interview_question_index": q_idx,
+            "messages": [{
+                "role": "assistant",
+                "content": f"Interview complete: {total} questions answered",
+                "agent": "admission_verification",
+            }],
+        }
+
+    # Show next question
+    next_q = ordered_questions[global_idx]
+    category_labels = get_category_labels()
+    progress_pct = int((global_idx / total) * 100)
+
+    response_text = (
+        f"**Question {global_idx + 1}/{total}** "
+        f"({category_labels.get(next_q.category, next_q.category)}) "
+        f"— {progress_pct}% complete\n\n"
+        f"{next_q.question}"
+    )
+    if next_q.options:
+        response_text += f"\n\nOptions: {', '.join(next_q.options)}"
+    if next_q.validation_hint:
+        response_text += f"\n\n*Hint: {next_q.validation_hint}*"
+
+    return {
+        "response": response_text,
+        "interview_active": True,
+        "interview_answers": answers,
+        "interview_completed_categories": completed_cats,
+        "interview_category_index": cat_idx,
+        "interview_question_index": q_idx,
+        "messages": [{
+            "role": "assistant",
+            "content": (
+                f"Interview progress: Q{global_idx + 1}/{total} "
+                f"({progress_pct}%) — {next_q.id}"
+            ),
+            "agent": "admission_verification",
         }],
     }

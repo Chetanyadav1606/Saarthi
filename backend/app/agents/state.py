@@ -168,6 +168,17 @@ class AgentState(TypedDict):
     context: Dict[str, Any]  # Additional context from agents
     
     # =========================================================================
+    # INTERVIEW STATE (Phase 3 — Structured Admission Interview)
+    # =========================================================================
+    
+    interview_active: bool  # Whether structured interview is in progress
+    interview_category_index: int  # Current category index being asked
+    interview_question_index: int  # Current question index within category
+    interview_answers: Dict[str, str]  # field_key → answer mapping
+    interview_category_order: List[str]  # Category sequence for this interview
+    interview_completed_categories: List[str]  # Finished category IDs
+    
+    # =========================================================================
     # METADATA & ANALYTICS
     # =========================================================================
     

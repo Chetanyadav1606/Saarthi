@@ -13,6 +13,7 @@ import uuid
 from app.agents.state import AgentState
 from app.models.ticket import SupportTicket, TicketPriority, TicketStatus
 from app.database import async_session
+from app.services.input_sanitizer import sanitize_message
 
 
 async def escalation_node(state: AgentState) -> dict:
@@ -20,8 +21,8 @@ async def escalation_node(state: AgentState) -> dict:
     Escalation agent node.
     Creates a support ticket and returns a helpful message to the student.
     """
-    user_message = state["user_message"]
-    user_id = state.get("user_id", "")
+    user_message = sanitize_message(state.get("user_message", ""))
+    user_id = state.get("student_id", "")
     escalation_reason = state.get("escalation_reason", "")
     turn_count = state.get("turn_count", 0)
 

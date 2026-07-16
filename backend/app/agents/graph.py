@@ -33,7 +33,7 @@ from app.agents.faq_agent import faq_node
 from app.agents.task_agent import task_node
 from app.agents.escalation_agent import escalation_node
 from app.agents.greeting_handler import greeting_node
-from app.agents.admission_agent import admission_node
+from app.agents.admission_agent import admission_node, admission_verification_node
 from app.agents.document_verification_agent import document_verification_node
 
 
@@ -55,11 +55,23 @@ def _route_by_intent(state: AgentState) -> str:
         "faq": "faq",
         "task": "task",
         "admission": "admission",
+        "admission_verification": "admission_verification",
         "document": "document",
         "escalation": "escalation",
     }
 
     return routing_map.get(intent, "faq")  # Default to FAQ
+
+
+def _route_interview_next(state: AgentState) -> str:
+    """
+    After admission_verification processes a question:
+    - If interview is still active (more questions remain), route back to supervisor
+    - If interview is done, go to END
+    """
+    if state.get("interview_active"):
+        return "supervisor"
+    return END
 
 
 def create_agent_graph() -> StateGraph:
@@ -77,6 +89,7 @@ def create_agent_graph() -> StateGraph:
     graph.add_node("task", task_node)
     graph.add_node("escalation", escalation_node)
     graph.add_node("admission", admission_node)
+    graph.add_node("admission_verification", admission_verification_node)
     graph.add_node("document", document_verification_node)
 
     # --- Add Edges ---
@@ -93,12 +106,13 @@ def create_agent_graph() -> StateGraph:
             "faq": "faq",
             "task": "task",
             "admission": "admission",
+            "admission_verification": "admission_verification",
             "document": "document",
             "escalation": "escalation",
         },
     )
 
-    # All specialized agents → END (single-turn for now)
+    # Specialized agents → END (single-turn for simple intents)
     graph.add_edge("greeting", END)
     graph.add_edge("faq", END)
     graph.add_edge("task", END)
@@ -106,12 +120,23 @@ def create_agent_graph() -> StateGraph:
     graph.add_edge("admission", END)
     graph.add_edge("document", END)
 
+    # admission_verification → conditional back to supervisor or END
+    # If interview is complete, go to END. Else loop back to supervisor for next turn.
+    graph.add_conditional_edges(
+        "admission_verification",
+        _route_interview_next,
+        {
+            "supervisor": "supervisor",
+            END: END,
+        },
+    )
+
     # Compile the graph
     return graph.compile()
 
 
 # Compiled graph singleton (bump GRAPH_BUILD_ID when graph topology changes)
-GRAPH_BUILD_ID = 2
+GRAPH_BUILD_ID = 3
 _compiled_graph: tuple[int, object] | None = None
 
 
@@ -148,9 +173,11 @@ async def run_agent(
     """
     import uuid as uuid_mod
     from datetime import datetime, timezone
+    from app.services.input_sanitizer import sanitize_message
 
     graph = get_agent_graph()
 
+    user_message = sanitize_message(user_message)
     now_iso = datetime.now(timezone.utc).isoformat()
     conv_id = conversation_id or str(uuid_mod.uuid4())
 
@@ -201,6 +228,12 @@ async def run_agent(
         "error": None,
         "error_count": 0,
         "context": {},
+        "interview_active": False,
+        "interview_category_index": 0,
+        "interview_question_index": 0,
+        "interview_answers": {},
+        "interview_category_order": [],
+        "interview_completed_categories": [],
         "conversation_start_time": now_iso,
         "last_updated": now_iso,
         "enable_debug": False,

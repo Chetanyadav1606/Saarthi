@@ -13,6 +13,7 @@ Returns:
 
 import re
 from app.agents.state import AgentState
+from app.services.input_sanitizer import sanitize_message
 
 # Weighted keyword→intent mapping
 # Higher weight = stronger signal for that intent
@@ -118,6 +119,16 @@ INTENT_KEYWORDS = {
 }
 
 # Admission sub-category detection for better RAG targeting
+ADMISSION_INTERVIEW_KEYWORDS = {
+    "interview": [
+        r"\binterview\b", r"\bform filling\b", r"\bfill.*form\b",
+        r"\bguided?\s*(?:admission|form|application)\b",
+        r"\bstep.*(?:by.*step|wise)\b", r"\bquestion\b",
+        r"\bask me\b", r"\bstart.*(?:admission|form|application)\b",
+        r"\bbegin.*(?:admission|form)\b", r"\bhelp.*fill\b",
+        r"\bshow me the questions\b",
+    ],
+}
 ADMISSION_SUB_CATEGORIES = {
     "cet": [
         r"\bcet\b", r"\bmht.?cet\b", r"\bcommon entrance\b",
@@ -255,16 +266,32 @@ def _classify_intent(message: str) -> tuple:
     if best_intent in ("admission", "faq"):
         query_category = _detect_admission_category(message)
 
+    # If admission intent and interview keywords match, route to interview mode
+    if best_intent in ("admission", "faq"):
+        interview_score = sum(
+            2 if re.search(p, msg_lower) else 0
+            for p in ADMISSION_INTERVIEW_KEYWORDS["interview"]
+        )
+        if interview_score >= 2:
+            return "admission_verification", 0.85, "interview"
+
     return best_intent, confidence, query_category
 
 
 async def supervisor_node(state: AgentState) -> dict:
     """
     Classify the student's intent using weighted keyword matching.
+    Checks for interview/guided-form-filling keywords to route to admission_verification.
     No Ollama dependency required.
     """
-    user_message = state["user_message"]
-    intent, confidence, query_category = _classify_intent(str(user_message))
+    user_message = sanitize_message(state.get("user_message", ""))
+    intent, confidence, query_category = _classify_intent(user_message)
+
+    # If interview already active in state, keep routing to admission_verification
+    if state.get("interview_active") and intent not in ("escalation", "greeting"):
+        intent = "admission_verification"
+        confidence = 0.95
+        query_category = "interview"
 
     return {
         "intent": intent,

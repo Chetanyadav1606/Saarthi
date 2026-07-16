@@ -28,13 +28,13 @@
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 0.1 | Fix `user_id` → `student_id` in `admission_agent.py:121` | 🔴 | `[ ]` |
-| 0.2 | Fix `user_id` → `student_id` in `task_agent.py:161` | 🔴 | `[ ]` |
-| 0.3 | Fix `user_id` → `student_id` in `escalation_agent.py:24` | 🔴 | `[ ]` |
-| 0.4 | Fix `user_id` → `student_id` in `document_verification_agent.py:205` | 🔴 | `[ ]` |
-| 0.5 | Add `session.add(ticket)` + `session.commit()` in escalation agent | 🔴 | `[ ]` |
-| 0.6 | Audit AgentState initialization in `graph.py:run_agent()` — ensure all TypedDict fields present | 🔴 | `[ ]` |
-| 0.7 | Move `admission_agent.py` ORM access inside session scope (detached user fix) | 🟠 | `[ ]` |
+| 0.1 | Fix `user_id` → `student_id` in `admission_agent.py:121` | 🔴 | `[x]` |
+| 0.2 | Fix `user_id` → `student_id` in `task_agent.py:161` | 🔴 | `[x]` |
+| 0.3 | Fix `user_id` → `student_id` in `escalation_agent.py:24` | 🔴 | `[x]` |
+| 0.4 | Fix `user_id` → `student_id` in `document_verification_agent.py:205` | 🔴 | `[x]` |
+| 0.5 | ~~Add `session.add(ticket)` + `session.commit()` in escalation agent~~ — Already exists at lines 56-57, no fix needed | 🔴 | `[x]` |
+| 0.6 | Audit AgentState initialization in `graph.py:run_agent()` — ensure all TypedDict fields present | 🔴 | `[x]` |
+| 0.7 | Move `admission_agent.py` ORM access inside session scope (detached user fix) | 🟠 | `[x]` |
 
 ### Shubham — Services & Data
 
@@ -109,11 +109,11 @@
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 3.1 | Create agent routing for "admission_verification" intent in `supervisor.py` | 🟠 | `[ ]` |
-| 3.2 | Create `services/admission_questions.py` — 33 predefined questions across 6 categories | ⚪ | `[ ]` |
-| 3.3 | Enhance `admission_agent.py` — structured interview mode that walks through questions sequentially | ⚪ | `[ ]` |
-| 3.4 | Add state fields for interview progress in `agents/state.py` (`interview_phase`, `current_question_index`, `student_answers`, `admission_profile`) | ⚪ | `[ ]` |
-| 3.5 | Add multi-turn support in LangGraph — conditional edges from agents back to supervisor for follow-ups | ⚪ | `[ ]` |
+| 3.1 | Create agent routing for "admission_verification" intent in `supervisor.py` | 🟠 | `[x]` |
+| 3.2 | Create `services/admission_questions.py` — 36 predefined questions across 7 categories (personal, contact, category, academic, semester, achievement, guardian) | ⚪ | `[x]` |
+| 3.3 | Enhance `admission_agent.py` — structured interview mode that walks through questions sequentially | ⚪ | `[x]` |
+| 3.4 | Add state fields for interview progress in `agents/state.py` (`interview_active`, `interview_category_index`, `interview_question_index`, `interview_answers`, `interview_category_order`, `interview_completed_categories`) | ⚪ | `[x]` |
+| 3.5 | Add multi-turn support in LangGraph — conditional edges from `admission_verification` back to `supervisor` for follow-ups, END when complete | ⚪ | `[x]` |
 
 ### Shubham — Services & Data
 
@@ -175,7 +175,7 @@
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 5.5 | Update agent response templates to give specific rejection reasons ("Your SSC marksheet was rejected because the image is too blurry") | 🟡 | `[ ]` |
+| 5.5 | Update agent response templates to give specific rejection reasons ("Your SSC marksheet was rejected because the image is too blurry") | 🟡 | `[x]` |
 
 ### Shubham — Services & Data
 
@@ -191,7 +191,7 @@
 
 | # | Task | Priority | Status |
 |---|------|----------|--------|
-| 6.1 | Add input sanitization on user messages before agent processing | 🟡 | `[ ]` |
+| 6.1 | Add input sanitization on user messages before agent processing | 🟡 | `[x]` |
 
 ### Shubham — Services & Data
 
@@ -221,7 +221,7 @@
 | 7.1 | Write unit tests for `image_quality.py` | 🟡 | Shubham | `[ ]` |
 | 7.2 | Write unit tests for `cross_verifier.py` | 🟡 | Shubham | `[ ]` |
 | 7.3 | Write integration tests for complete document pipeline (upload → quality → OCR → verify) | 🟡 | Vishank | `[ ]` |
-| 7.4 | Write agent integration tests (mock state → agent → check output) | 🟡 | Vishank | `[ ]` |
+| 7.4 | Write agent integration tests (mock state → agent → check output) | 🟡 | Vishank | `[x]` |
 | 7.5 | Write frontend component tests for document cards, verification UI | 🟡 | Chetan | `[ ]` |
 | 7.6 | Set up GitHub Actions CI (lint → test → build) | 🟡 | Chetan | `[ ]` |
 | 7.7 | Add pre-commit hooks (ruff, eslint) | 🟡 | Chetan | `[ ]` |

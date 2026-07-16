@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from app.agents.state import AgentState
 from app.services.task_service import get_user_tasks, get_onboarding_progress
+from app.services.input_sanitizer import sanitize_message
 from app.database import async_session
 
 
@@ -157,8 +158,8 @@ async def task_node(state: AgentState) -> dict:
     Fetches the student's tasks from the DB and builds a structured response.
     No LLM/Ollama usage.
     """
-    user_message = state["user_message"]
-    user_id = state.get("user_id", "")
+    user_message = sanitize_message(state.get("user_message", ""))
+    user_id = state.get("student_id", "")
 
     task_data = await _fetch_task_data(user_id)
 

@@ -12,6 +12,7 @@ Enhancements:
 """
 
 from app.agents.state import AgentState
+from app.services.input_sanitizer import sanitize_message
 from app.services.rag_service import rag_service
 
 # Topics that are well-covered in the knowledge base
@@ -29,7 +30,7 @@ async def faq_node(state: AgentState) -> dict:
     Retrieves relevant knowledge and generates a grounded answer.
     Uses query_category from supervisor for targeted retrieval.
     """
-    user_message = state["user_message"]
+    user_message = sanitize_message(state.get("user_message", ""))
     query_category = state.get("query_category")
     student_id = state.get("student_id")
 

@@ -24,6 +24,7 @@ from app.services.document_classifier import (
     TYPE_DISPLAY_NAMES, REQUIRED_DOCUMENTS,
 )
 from app.services.document_extractor import document_extractor
+from app.services.input_sanitizer import sanitize_message
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +65,7 @@ async def _fetch_user_docs(user_id: str) -> Dict[str, Any]:
                     "ocr_confidence": d.ocr_confidence,
                     "classification_confidence": d.classification_confidence,
                     "extracted_fields": d.extracted_fields,
+                    "rejection_reason": d.rejection_reason,
                 })
 
             # Determine admission category from user profile
@@ -170,7 +172,16 @@ def _build_document_status_response(doc_data: Dict[str, Any], user_message: str)
                 lines.append(f"  ⏳ **{item['display_name']}** — Pending Verification")
                 pending_count += 1
             elif item["status"] == "rejected":
-                lines.append(f"  ❌ **{item['display_name']}** — Rejected (upload again)")
+                doc_type = item["type"]
+                rejection_reason = None
+                for d in doc_details:
+                    if d["type"] == doc_type:
+                        rejection_reason = d.get("rejection_reason")
+                        break
+                if rejection_reason:
+                    lines.append(f"  ❌ **{item['display_name']}** — Rejected: {rejection_reason}")
+                else:
+                    lines.append(f"  ❌ **{item['display_name']}** — Rejected (upload again)")
             elif item["status"] == "missing":
                 lines.append(f"  ⬜ **{item['display_name']}** — Not Uploaded")
 
@@ -191,7 +202,14 @@ def _build_document_status_response(doc_data: Dict[str, Any], user_message: str)
             "rejected": "❌",
             "missing": "⬜",
         }.get(item["status"], "⬜")
-        lines.append(f"  {status_icon} **{item['display_name']}**")
+        status_text = ""
+        if item["status"] == "rejected":
+            doc_type = item["type"]
+            for d in doc_details:
+                if d["type"] == doc_type and d.get("rejection_reason"):
+                    status_text = f" — {d['rejection_reason']}"
+                    break
+        lines.append(f"  {status_icon} **{item['display_name']}**{status_text}")
 
     if missing:
         lines.append(f"\n💡 You still need to upload **{len(missing)}** document(s).")
@@ -202,8 +220,8 @@ def _build_document_status_response(doc_data: Dict[str, Any], user_message: str)
 
 async def document_verification_node(state: AgentState) -> dict:
     """Document verification agent - checks document status and guides students."""
-    user_id = state.get("user_id", "")
-    user_message = state.get("user_message", "")
+    user_id = state.get("student_id", "")
+    user_message = sanitize_message(state.get("user_message", ""))
 
     if not user_id:
         return {
