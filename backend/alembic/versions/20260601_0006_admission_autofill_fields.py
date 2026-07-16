@@ -18,25 +18,51 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = [c["name"] for c in inspector.get_columns("admission_applications")]
+
     # Add gender, aadhaar_masked, nationality, category, stream, seat_no_10/12, passing_year_10/12
-    op.add_column("admission_applications", sa.Column("gender", sa.String(length=32), nullable=True))
-    op.add_column("admission_applications", sa.Column("aadhaar_masked", sa.String(length=20), nullable=True))
-    op.add_column("admission_applications", sa.Column("nationality", sa.String(length=120), nullable=True))
-    op.add_column("admission_applications", sa.Column("category", sa.String(length=64), nullable=True))
-    op.add_column("admission_applications", sa.Column("stream", sa.String(length=120), nullable=True))
-    op.add_column("admission_applications", sa.Column("seat_no_10", sa.String(length=64), nullable=True))
-    op.add_column("admission_applications", sa.Column("seat_no_12", sa.String(length=64), nullable=True))
-    op.add_column("admission_applications", sa.Column("passing_year_10", sa.String(length=10), nullable=True))
-    op.add_column("admission_applications", sa.Column("passing_year_12", sa.String(length=10), nullable=True))
+    if "gender" not in columns:
+        op.add_column("admission_applications", sa.Column("gender", sa.String(length=32), nullable=True))
+    if "aadhaar_masked" not in columns:
+        op.add_column("admission_applications", sa.Column("aadhaar_masked", sa.String(length=20), nullable=True))
+    if "nationality" not in columns:
+        op.add_column("admission_applications", sa.Column("nationality", sa.String(length=120), nullable=True))
+    if "category" not in columns:
+        op.add_column("admission_applications", sa.Column("category", sa.String(length=64), nullable=True))
+    if "stream" not in columns:
+        op.add_column("admission_applications", sa.Column("stream", sa.String(length=120), nullable=True))
+    if "seat_no_10" not in columns:
+        op.add_column("admission_applications", sa.Column("seat_no_10", sa.String(length=64), nullable=True))
+    if "seat_no_12" not in columns:
+        op.add_column("admission_applications", sa.Column("seat_no_12", sa.String(length=64), nullable=True))
+    if "passing_year_10" not in columns:
+        op.add_column("admission_applications", sa.Column("passing_year_10", sa.String(length=10), nullable=True))
+    if "passing_year_12" not in columns:
+        op.add_column("admission_applications", sa.Column("passing_year_12", sa.String(length=10), nullable=True))
 
 
 def downgrade() -> None:
-    op.drop_column("admission_applications", "gender")
-    op.drop_column("admission_applications", "aadhaar_masked")
-    op.drop_column("admission_applications", "nationality")
-    op.drop_column("admission_applications", "category")
-    op.drop_column("admission_applications", "stream")
-    op.drop_column("admission_applications", "seat_no_10")
-    op.drop_column("admission_applications", "seat_no_12")
-    op.drop_column("admission_applications", "passing_year_10")
-    op.drop_column("admission_applications", "passing_year_12")
+    bind = op.get_bind()
+    inspector = sa.inspect(bind)
+    columns = [c["name"] for c in inspector.get_columns("admission_applications")]
+
+    if "gender" in columns:
+        op.drop_column("admission_applications", "gender")
+    if "aadhaar_masked" in columns:
+        op.drop_column("admission_applications", "aadhaar_masked")
+    if "nationality" in columns:
+        op.drop_column("admission_applications", "nationality")
+    if "category" in columns:
+        op.drop_column("admission_applications", "category")
+    if "stream" in columns:
+        op.drop_column("admission_applications", "stream")
+    if "seat_no_10" in columns:
+        op.drop_column("admission_applications", "seat_no_10")
+    if "seat_no_12" in columns:
+        op.drop_column("admission_applications", "seat_no_12")
+    if "passing_year_10" in columns:
+        op.drop_column("admission_applications", "passing_year_10")
+    if "passing_year_12" in columns:
+        op.drop_column("admission_applications", "passing_year_12")

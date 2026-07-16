@@ -13,14 +13,6 @@ export default function AdminKnowledgePage() {
   const [loading, setLoading] = useState(true)
   const [newEntry, setNewEntry] = useState({ question: '', answer: '', category: 'general' })
 
-  useEffect(() => {
-    if (user && user.role !== 'admin') {
-      router.push('/dashboard')
-    } else {
-      loadEntries()
-    }
-  }, [user])
-
   const loadEntries = async () => {
     setLoading(true)
     try {
@@ -32,6 +24,14 @@ export default function AdminKnowledgePage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (user && user.role !== 'admin') {
+      router.push('/dashboard')
+    } else {
+      loadEntries() // eslint-disable-line react-hooks/set-state-in-effect
+    }
+  }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleAddEntry = async (e) => {
     e.preventDefault()

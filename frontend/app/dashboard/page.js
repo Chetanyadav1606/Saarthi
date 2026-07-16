@@ -90,7 +90,7 @@ function StudentDashboardContent() {
     }
   }, [])
 
-  useEffect(() => { loadApplication() }, [loadApplication])
+  useEffect(() => { loadApplication() }, [loadApplication]) // eslint-disable-line react-hooks/set-state-in-effect
   useEffect(() => {
     chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])

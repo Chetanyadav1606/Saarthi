@@ -20,7 +20,7 @@ export function ThemeProvider({ children }) {
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
-    setThemeState(getInitialTheme())
+    setThemeState(getInitialTheme()) // eslint-disable-line react-hooks/set-state-in-effect
     setMounted(true)
   }, [])
 

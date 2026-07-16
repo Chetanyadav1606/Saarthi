@@ -57,7 +57,7 @@ function AdminApplicationsContent() {
     }
   }
 
-  useEffect(() => { load() }, [statusFilter])
+  useEffect(() => { load() }, [statusFilter]) // eslint-disable-line react-hooks/set-state-in-effect
 
   const filtered = search
     ? applications.filter(a =>

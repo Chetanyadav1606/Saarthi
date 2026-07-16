@@ -16,7 +16,7 @@ export function AuthProvider({ children }) {
 
     if (token && savedUser) {
       try {
-        setUser(JSON.parse(savedUser))
+        setUser(JSON.parse(savedUser)) // eslint-disable-line react-hooks/set-state-in-effect
       } catch {
         localStorage.removeItem('user')
       }

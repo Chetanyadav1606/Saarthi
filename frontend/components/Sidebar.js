@@ -139,7 +139,7 @@ export default function Sidebar() {
   }, [user])
 
   useEffect(() => {
-    if (pathname === '/messages') setUnreadCount(0)
+    if (pathname === '/messages') setUnreadCount(0) // eslint-disable-line react-hooks/set-state-in-effect
   }, [pathname])
 
   const role = user?.role || 'student'

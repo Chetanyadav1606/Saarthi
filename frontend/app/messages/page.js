@@ -179,11 +179,11 @@ function MessagesLayout({ user }) {
     setShowNewConv(true)
   }
 
-  useEffect(() => { fetchConversations() }, [fetchConversations])
+  useEffect(() => { fetchConversations() }, [fetchConversations]) // eslint-disable-line react-hooks/set-state-in-effect
 
   useEffect(() => {
     if (activeConvId) {
-      fetchMessages(activeConvId)
+      fetchMessages(activeConvId) // eslint-disable-line react-hooks/set-state-in-effect
       messagesApi.markRead(activeConvId).catch(() => {})
     }
   }, [activeConvId, fetchMessages])

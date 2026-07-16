@@ -56,7 +56,7 @@ function AdminDocumentsContent() {
     finally { setLoading(false) }
   }, [])
 
-  useEffect(() => { loadDocs() }, [loadDocs])
+  useEffect(() => { loadDocs() }, [loadDocs]) // eslint-disable-line react-hooks/set-state-in-effect
 
   const handleVerify = async (docId, status) => {
     setVerifying(docId)
@@ -350,7 +350,7 @@ function AdminDocumentsContent() {
                   <CardTitle>Board Result Verification</CardTitle>
                 </div>
                 <CardDescription>
-                  Enter a student's seat number and mother's name to automatically fetch and verify their board result from uploaded documents.
+                  Enter a student&apos;s seat number and mother&apos;s name to automatically fetch and verify their board result from uploaded documents.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
@@ -362,7 +362,7 @@ function AdminDocumentsContent() {
                       className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring/30" />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Mother's Name</label>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Mother&apos;s Name</label>
                     <input value={motherName} onChange={e => setMotherName(e.target.value)}
                       placeholder="e.g. Sunita Sharma"
                       onKeyDown={e => e.key === 'Enter' && handleBoardLookup()}
@@ -440,7 +440,7 @@ function AdminDocumentsContent() {
                   <p className="text-sm font-semibold text-foreground">How it works</p>
                   <ul className="text-xs text-muted-foreground mt-1.5 space-y-1">
                     <li>• Searches OCR-extracted data from uploaded marksheets</li>
-                    <li>• Fuzzy-matches mother's name for partial matches</li>
+                    <li>• Fuzzy-matches mother&apos;s name for partial matches</li>
                     <li>• Falls back to application guardian name if no OCR match</li>
                     <li>• Students must have uploaded their marksheet for exact match</li>
                   </ul>

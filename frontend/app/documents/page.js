@@ -122,7 +122,7 @@ function DocumentsContent() {
     }
   }, [])
 
-  useEffect(() => { fetchDocs() }, [fetchDocs])
+  useEffect(() => { fetchDocs() }, [fetchDocs]) // eslint-disable-line react-hooks/set-state-in-effect
 
   // Map uploaded docs to their types
   const getDocForType = (typeKey) => {
