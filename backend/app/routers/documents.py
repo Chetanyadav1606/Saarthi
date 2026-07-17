@@ -354,6 +354,8 @@ def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
 
     # Direct lookup
     val = fields.get(field_key)
+    if isinstance(val, dict) and "value" in val:
+        val = val["value"]
     if val is not None and not isinstance(val, (dict, list)):
         s = str(val).strip()
         return s if s else None
@@ -362,6 +364,8 @@ def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
     if field_key == "studentName":
         sn = fields.get("studentName")
         if isinstance(sn, dict):
+            if "value" in sn:
+                return sn["value"]
             return sn.get("firstName") or sn.get("surname") or str(sn.get("middleName", ""))
         if isinstance(sn, str):
             return sn or None
@@ -369,6 +373,8 @@ def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
     if field_key == "address":
         addr = fields.get("address")
         if isinstance(addr, dict):
+            if "value" in addr:
+                return addr["value"]
             parts = [v for v in [addr.get("street"), addr.get("locality"), addr.get("villageOrCity"), addr.get("district")] if v]
             return ", ".join(parts) if parts else None
         if isinstance(addr, str):
@@ -378,6 +384,8 @@ def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
         for nested_key in ["name", "studentName", "candidateName"]:
             v = fields.get(nested_key)
             if isinstance(v, dict):
+                if "value" in v:
+                    return v["value"]
                 return v.get("firstName") or v.get("surname") or str(v.get("middleName", ""))
             if isinstance(v, str) and v.strip():
                 return v.strip()
