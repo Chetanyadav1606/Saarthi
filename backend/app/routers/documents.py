@@ -332,7 +332,12 @@ async def change_document_type(
     if document.ocr_text:
         from app.services.document_extractor import document_extractor
         extracted = document_extractor.extract(body.document_type, document.ocr_text)
-        document.extracted_fields = extracted
+        document.extracted_fields = {
+            "schemaVersion": document.schema_version or "1.0",
+            "fields": extracted,
+            "documentMatch": True,
+            "confidence": 85,
+        }
         document.status = DocumentStatus.EXTRACTION_COMPLETED
 
     session.add(document)
