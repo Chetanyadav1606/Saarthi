@@ -70,6 +70,12 @@ npm run dev
 | POST | `/api/v1/documents/upload` | Upload document |
 | POST | `/api/v1/documents/{id}/process-ocr` | Trigger OCR |
 | GET | `/api/v1/documents/my-documents` | My documents |
+| GET | `/api/v1/documents/checklist?category=` | Document checklist by admission category |
+| POST | `/api/v1/documents/{id}/change-type` | Manually change document type |
+| POST | `/api/v1/merge` | Merge extracted fields into unified profile |
+
+**35 supported doc types** across academic, entrance exam, identity, category, and other groups.
+**6 admission categories** — `general`, `obc`, `sc_st`, `ews`, `lateral`, `nri` — each with a tailored required-document list (10–15 per category).
 
 ### Messages
 | Method | Endpoint | Description |

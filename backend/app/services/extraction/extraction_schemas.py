@@ -1,12 +1,12 @@
 """
-Extraction Schemas — per-document-type field definitions, identification rules,
-and VLM prompt generation for all 5 supported document types.
+Extraction Schemas — per-document-type field definitions and identification rules
+for all 5 supported document types.
 
 Each schema centralizes:
   - Identification rules (positive/negative keywords)
   - Required fields (dot-path leaf fields)
   - Ignore lists (what not to extract)
-  - prompt_json (exact nested JSON the VLM should return)
+  - prompt_json (nested JSON structure for extraction output)
   - leaf_fields (flattened dot-paths for merge/validation)
 """
 
@@ -86,6 +86,7 @@ SSC_LEAVING_SCHEMA = {
         "reasonForLeaving": None,
         "remarks": None,
         "issueDate": None,
+        "board": None,
     },
 }
 
@@ -386,9 +387,29 @@ def is_compatible_type(extracted_type: str, expected_type: str) -> bool:
 # Helpers
 # ──────────────────────────────────────────────
 
+# Short-name aliases for doc types that OCR classifies differently than schema keys
+SCHEMA_ALIASES = {
+    "ssc": "ssc_marksheet",
+    "hsc": "hsc_marksheet",
+    "lc": "ssc_leaving_certificate",
+    "leaving_certificate": "ssc_leaving_certificate",
+    "ssc_lc": "ssc_leaving_certificate",
+    "hsc_lc": "hsc_leaving_certificate",
+    "aadhaar_card": "aadhaar",
+    "ssc_passing": "ssc_marksheet",
+    "hsc_passing": "hsc_marksheet",
+}
+
+
 def get_schema(doc_type: str) -> Optional[Dict[str, Any]]:
-    """Get full schema definition for a document type."""
-    return DOC_SCHEMAS.get(doc_type)
+    """Get full schema definition for a document type, with alias resolution."""
+    schema = DOC_SCHEMAS.get(doc_type)
+    if schema:
+        return schema
+    resolved = SCHEMA_ALIASES.get(doc_type)
+    if resolved:
+        return DOC_SCHEMAS.get(resolved)
+    return None
 
 
 def get_required_fields(doc_type: str) -> Set[str]:
@@ -609,11 +630,9 @@ def compute_confidence(
     val_penalty = min(validation_violations * 10, 20)
     score -= val_penalty
 
-    # Source penalty: VLM = 0, PaddleOCR+LLM = -10, regex only = -20
+    # Source penalty: regex only = -20
     if source == "regex":
         score -= 20
-    elif source == "paddleocr+llm":
-        score -= 10
 
     # OCR confidence penalty (0-10)
     conf_penalty = int((1.0 - raw_conf) * 10)

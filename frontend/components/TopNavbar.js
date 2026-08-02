@@ -183,7 +183,7 @@ function ProfileDropdown() {
         aria-label="Profile menu"
         aria-expanded={open}
       >
-        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 ring-2 ring-background group-hover:ring-indigo-300 dark:group-hover:ring-indigo-700 transition-all">
+        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0 ring-2 ring-background group-hover:ring-ring/50 transition-all">
           {initials}
         </div>
         <div className="hidden lg:block text-left">
@@ -240,7 +240,7 @@ export default function TopNavbar() {
         <div className="flex items-center gap-3">
           <button
             onClick={openMobile}
-            className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors lg:hidden"
+            className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors md:hidden"
             aria-label="Open navigation menu"
           >
             <PanelLeft className="w-5 h-5 text-foreground" />

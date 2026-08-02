@@ -140,8 +140,8 @@ function SystemAdminContent() {
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-lg shadow-rose-500/20">
-              <Terminal className="w-4 h-4 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+              <Terminal className="w-4 h-4 text-primary-foreground" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">System Administration</h1>
           </div>
@@ -278,12 +278,12 @@ function SystemAdminContent() {
         <h2 className="section-title mb-3">Platform Management</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: 'User Management', href: '/system-admin/users', icon: Users, desc: 'Create, edit, delete users', color: 'from-indigo-500 to-purple-600' },
-            { label: 'Roles & Permissions', href: '/system-admin/roles', icon: Key, desc: 'Configure RBAC matrix', color: 'from-purple-500 to-pink-600' },
-            { label: 'Audit Logs', href: '/system-admin/audit', icon: FileText, desc: 'View activity trail', color: 'from-blue-500 to-cyan-600' },
-            { label: 'System Monitoring', href: '/system-admin/monitoring', icon: Activity, desc: 'Infrastructure health', color: 'from-emerald-500 to-teal-600' },
-            { label: 'Platform Settings', href: '/system-admin/settings', icon: Settings, desc: 'Configure platform', color: 'from-amber-500 to-orange-600' },
-            { label: 'Database Management', href: '/system-admin/monitoring', icon: Database, desc: 'DB stats & backups', color: 'from-rose-500 to-pink-600' },
+            { label: 'User Management', href: '/system-admin/users', icon: Users, desc: 'Create, edit, delete users' },
+            { label: 'Roles & Permissions', href: '/system-admin/roles', icon: Key, desc: 'Configure RBAC matrix' },
+            { label: 'Audit Logs', href: '/system-admin/audit', icon: FileText, desc: 'View activity trail' },
+            { label: 'System Monitoring', href: '/system-admin/monitoring', icon: Activity, desc: 'Infrastructure health' },
+            { label: 'Platform Settings', href: '/system-admin/settings', icon: Settings, desc: 'Configure platform' },
+            { label: 'Database Management', href: '/system-admin/monitoring', icon: Database, desc: 'DB stats & backups' },
           ].map((action) => {
             const Icon = action.icon
             return (
@@ -292,8 +292,8 @@ function SystemAdminContent() {
                 onClick={() => router.push(action.href)}
                 className="flex items-center gap-3 p-4 rounded-xl border border-border bg-card hover:shadow-elevated hover:-translate-y-0.5 transition-all text-left"
               >
-                <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${action.color} flex items-center justify-center flex-shrink-0 shadow-sm`}>
-                  <Icon className="w-5 h-5 text-white" />
+                <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <Icon className="w-5 h-5 text-primary-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-foreground">{action.label}</p>

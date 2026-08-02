@@ -100,6 +100,11 @@ class ChangeDocumentTypeRequest(BaseModel):
     document_type: str
 
 
+class UpdateDocumentFieldsRequest(BaseModel):
+    """Request to update a document's extracted fields."""
+    fields: Dict[str, Any]
+
+
 class AdmissionProfile(BaseModel):
     """Consolidated admission profile JSON."""
     aadhaar_card: Dict[str, Any] = {}

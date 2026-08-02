@@ -1,6 +1,6 @@
 import logging
 import socketio
-from app.services.auth_service import decode_access_token
+from app.services.auth.auth_service import decode_access_token
 
 logger = logging.getLogger(__name__)
 

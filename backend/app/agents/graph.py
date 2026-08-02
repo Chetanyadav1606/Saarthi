@@ -173,7 +173,7 @@ async def run_agent(
     """
     import uuid as uuid_mod
     from datetime import datetime, timezone
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
 
     graph = get_agent_graph()
 

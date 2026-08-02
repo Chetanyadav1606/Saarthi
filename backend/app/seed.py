@@ -20,8 +20,8 @@ from sqlmodel import select
 from app.database import engine, async_session, init_db
 from app.models.user import User, UserRole, OnboardingStage
 from app.models.task import OnboardingTask, TaskCategory
-from app.services.auth_service import hash_password
-from app.services.task_service import assign_all_tasks_to_user
+from app.services.auth.auth_service import hash_password
+from app.services.core.task_service import assign_all_tasks_to_user
 
 
 # Default onboarding tasks for engineering college admissions
@@ -197,7 +197,7 @@ async def seed_database():
     print("\n[KNOWLEDGE] Seeding knowledge base...")
     async with async_session() as session:
         try:
-            from app.services.knowledge_service import knowledge_service
+            from app.services.knowledge.knowledge_service import knowledge_service
             count = await knowledge_service.ingest_default_faqs(session)
             await session.commit()
             if count > 0:

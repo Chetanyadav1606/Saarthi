@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Card, CardContent } from '@/components/ui/card'
+import { useToast } from '@/components/ui/Toast'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Send, Loader2, Sparkles, CheckCircle2, Bot, User,
@@ -77,6 +78,7 @@ export default function AdmissionPage() {
 function AdmissionContent() {
   const { user } = useAuth()
   const router = useRouter()
+  const { addToast } = useToast()
   
   // Steps: 1 = Upload, 2 = Verify & Edit, 3 = Submitted
   const [currentStep, setCurrentStep] = useState(1)
@@ -97,11 +99,26 @@ function AdmissionContent() {
     hsc_marksheet: { status: 'empty', file: null, name: 'HSC (12th) Result', preview: null, err: null },
   })
 
-  // Helper to safely render preview values whether they are strings or objects
-  const getPreviewVal = (field) => {
-    if (!field) return '-';
-    if (typeof field === 'object') return field.value || '-';
-    return field || '-';
+  // Normalize preview: backend stores {schemaVersion, fields: {...}, ...}
+  // but the old code stored flat extracted_fields directly. Handle both.
+  const getPreviewFields = (preview) => {
+    if (!preview) return null;
+    if (preview.fields && typeof preview.fields === 'object') return preview.fields;
+    return preview;
+  };
+
+  // Read a field from preview with multiple key fallbacks
+  const getPreviewVal = (preview, ...keys) => {
+    const pf = getPreviewFields(preview);
+    if (!pf) return '-';
+    for (const key of keys) {
+      const v = pf[key];
+      if (v != null && v !== '') {
+        if (typeof v === 'object' && v.value !== undefined) return v.value;
+        if (typeof v !== 'object') return String(v);
+      }
+    }
+    return '-';
   };
 
   // Chat Sidebar States
@@ -135,7 +152,7 @@ function AdmissionContent() {
         if (type in updatedDocs) {
           const s = doc.status ? doc.status.toLowerCase() : ''
           // Only show as processed if extraction succeeded
-          if (s === 'extraction_completed' || s === 'verified' || s === 'ocr_completed' || s === 'ready') {
+          if (s === 'extraction_completed' || s === 'verified') {
             updatedDocs[type] = {
               status: 'processed',
               file: null,
@@ -258,7 +275,7 @@ function AdmissionContent() {
       setCurrentStep(2)
     } catch (err) {
       console.error('Auto fill error:', err)
-      alert('Auto-fill failed: ' + err.message)
+      addToast('Auto-fill failed: ' + err.message, 'error')
     } finally {
       setLoading(false)
     }
@@ -279,8 +296,7 @@ function AdmissionContent() {
 
     // Validate manual phone check
     if (!formData.phone || !formData.phone.trim()) {
-      alert("Mobile number is mandatory. Please enter it manually.")
-      // Highlight the phone field
+      addToast("Mobile number is mandatory. Please enter it manually.", 'error')
       const phoneInput = document.getElementById("field-phone")
       phoneInput?.scrollIntoView({ behavior: 'smooth' })
       phoneInput?.focus()
@@ -300,7 +316,7 @@ function AdmissionContent() {
       setCurrentStep(3)
     } catch (err) {
       console.error('Error submitting application:', err)
-      alert('Submission failed: ' + err.message)
+      addToast('Submission failed: ' + err.message, 'error')
     } finally {
       setLoading(false)
     }
@@ -368,7 +384,7 @@ function AdmissionContent() {
     <div className="max-w-7xl mx-auto p-4 md:p-6 space-y-6">
       
       {/* 3-Step Elegant Workflow Header */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-indigo-500/[0.07] via-purple-500/[0.04] to-transparent border border-border/60 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm">
+      <div className="relative overflow-hidden rounded-2xl bg-accent/50 border border-border/60 p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-sm">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <div className="h-8 w-8 rounded-lg bg-indigo-500 flex items-center justify-center shadow-md shadow-indigo-500/25">
@@ -390,7 +406,7 @@ function AdmissionContent() {
               <div className="flex flex-col items-center">
                 <div className={`h-8 w-8 rounded-full flex items-center justify-center font-bold text-xs transition-all duration-300 ${
                   currentStep === item.s
-                    ? 'bg-gradient-to-br from-indigo-500 to-purple-600 text-white ring-4 ring-indigo-500/20'
+                    ? 'bg-primary text-primary-foreground ring-4 ring-primary/20'
                     : currentStep > item.s
                       ? 'bg-emerald-500 text-white'
                       : 'bg-accent text-muted-foreground'
@@ -416,7 +432,7 @@ function AdmissionContent() {
             
             {/* Aadhaar Card card */}
             <Card className="overflow-hidden border border-border/80 bg-card hover:border-indigo-500/30 transition-all duration-300 shadow-sm relative group">
-              <div className="h-1.5 w-full bg-gradient-to-r from-orange-400 via-white to-green-500" />
+              <div className="h-1.5 w-full bg-primary" />
               <CardContent className="p-5 flex flex-col justify-between h-[280px]">
                 <div>
                   <div className="flex justify-between items-start mb-3">
@@ -465,9 +481,9 @@ function AdmissionContent() {
                         <span>OCR Successfully Parsed</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground space-y-0.5">
-                        <p className="truncate">Name: {getPreviewVal(documentsState.aadhaar.preview?.name)}</p>
-                        <p>Gender: {getPreviewVal(documentsState.aadhaar.preview?.gender)}</p>
-                        <p className="truncate">DOB: {getPreviewVal(documentsState.aadhaar.preview?.dob)}</p>
+                        <p className="truncate">Name: {getPreviewVal(documentsState.aadhaar.preview, 'name')}</p>
+                        <p>Gender: {getPreviewVal(documentsState.aadhaar.preview, 'gender')}</p>
+                        <p className="truncate">DOB: {getPreviewVal(documentsState.aadhaar.preview, 'dateOfBirth', 'dob')}</p>
                       </div>
                       <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
                         Change Document
@@ -491,7 +507,7 @@ function AdmissionContent() {
 
             {/* SSC Leaving Certificate card */}
             <Card className="overflow-hidden border border-border/80 bg-card hover:border-indigo-500/30 transition-all duration-300 shadow-sm relative group">
-              <div className="h-1.5 w-full bg-gradient-to-r from-blue-500 to-indigo-500" />
+              <div className="h-1.5 w-full bg-primary" />
               <CardContent className="p-5 flex flex-col justify-between h-[280px]">
                 <div>
                   <div className="flex justify-between items-start mb-3">
@@ -540,9 +556,9 @@ function AdmissionContent() {
                         <span>OCR Successfully Parsed</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground space-y-0.5">
-                        <p className="truncate">School: {getPreviewVal(documentsState.ssc_leaving_certificate.preview?.school_name)}</p>
-                        <p>Board: {getPreviewVal(documentsState.ssc_leaving_certificate.preview?.board)}</p>
-                        <p>Seat No: {getPreviewVal(documentsState.ssc_leaving_certificate.preview?.seat_no)}</p>
+                        <p className="truncate">School: {getPreviewVal(documentsState.ssc_leaving_certificate.preview, 'lastSchoolAttended', 'school_name')}</p>
+                        <p>Board: {getPreviewVal(documentsState.ssc_leaving_certificate.preview, 'boardName', 'board')}</p>
+                        <p>Seat No: {getPreviewVal(documentsState.ssc_leaving_certificate.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
                       <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
                         Change Document
@@ -566,7 +582,7 @@ function AdmissionContent() {
 
             {/* HSC Leaving Certificate card */}
             <Card className="overflow-hidden border border-border/80 bg-card hover:border-indigo-500/30 transition-all duration-300 shadow-sm relative group">
-              <div className="h-1.5 w-full bg-gradient-to-r from-purple-500 to-pink-500" />
+              <div className="h-1.5 w-full bg-primary" />
               <CardContent className="p-5 flex flex-col justify-between h-[280px]">
                 <div>
                   <div className="flex justify-between items-start mb-3">
@@ -615,9 +631,9 @@ function AdmissionContent() {
                         <span>OCR Successfully Parsed</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground space-y-0.5">
-                        <p className="truncate">College: {getPreviewVal(documentsState.hsc_leaving_certificate.preview?.college_name)}</p>
-                        <p>Stream: {getPreviewVal(documentsState.hsc_leaving_certificate.preview?.stream)}</p>
-                        <p>Seat No: {getPreviewVal(documentsState.hsc_leaving_certificate.preview?.seat_no)}</p>
+                        <p className="truncate">College: {getPreviewVal(documentsState.hsc_leaving_certificate.preview, 'lastSchoolAttended', 'college_name')}</p>
+                        <p>Stream: {getPreviewVal(documentsState.hsc_leaving_certificate.preview, 'stream')}</p>
+                        <p>Seat No: {getPreviewVal(documentsState.hsc_leaving_certificate.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
                       <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
                         Change Document
@@ -644,7 +660,7 @@ function AdmissionContent() {
           <div className="grid gap-6 md:grid-cols-2">
             {/* SSC Result card */}
             <Card className="overflow-hidden border border-border/80 bg-card hover:border-indigo-500/30 transition-all duration-300 shadow-sm relative group">
-              <div className="h-1.5 w-full bg-gradient-to-r from-blue-400 to-cyan-500" />
+              <div className="h-1.5 w-full bg-primary" />
               <CardContent className="p-5 flex flex-col justify-between h-[280px]">
                 <div>
                   <div className="flex justify-between items-start mb-3">
@@ -693,9 +709,9 @@ function AdmissionContent() {
                         <span>OCR Successfully Parsed</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground space-y-0.5">
-                        <p>Marks: {getPreviewVal(documentsState.ssc_marksheet.preview?.percentage)}</p>
-                        <p>Year: {getPreviewVal(documentsState.ssc_marksheet.preview?.exam_year)}</p>
-                        <p>Seat No: {getPreviewVal(documentsState.ssc_marksheet.preview?.seat_no)}</p>
+                        <p>Marks: {getPreviewVal(documentsState.ssc_marksheet.preview, 'percentage')}</p>
+                        <p>Year: {getPreviewVal(documentsState.ssc_marksheet.preview, 'examYear', 'exam_year')}</p>
+                        <p>Seat No: {getPreviewVal(documentsState.ssc_marksheet.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
                       <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
                         Change Document
@@ -719,7 +735,7 @@ function AdmissionContent() {
 
             {/* HSC Result card */}
             <Card className="overflow-hidden border border-border/80 bg-card hover:border-indigo-500/30 transition-all duration-300 shadow-sm relative group">
-              <div className="h-1.5 w-full bg-gradient-to-r from-purple-400 to-indigo-600" />
+              <div className="h-1.5 w-full bg-primary" />
               <CardContent className="p-5 flex flex-col justify-between h-[280px]">
                 <div>
                   <div className="flex justify-between items-start mb-3">
@@ -768,9 +784,9 @@ function AdmissionContent() {
                         <span>OCR Successfully Parsed</span>
                       </div>
                       <div className="text-[10px] text-muted-foreground space-y-0.5">
-                        <p>Stream: {getPreviewVal(documentsState.hsc_marksheet.preview?.stream)}</p>
-                        <p>Marks: {getPreviewVal(documentsState.hsc_marksheet.preview?.percentage)}</p>
-                        <p>Seat No: {getPreviewVal(documentsState.hsc_marksheet.preview?.seat_no)}</p>
+                        <p>Stream: {getPreviewVal(documentsState.hsc_marksheet.preview, 'stream')}</p>
+                        <p>Marks: {getPreviewVal(documentsState.hsc_marksheet.preview, 'percentage')}</p>
+                        <p>Seat No: {getPreviewVal(documentsState.hsc_marksheet.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
                       <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
                         Change Document
@@ -809,7 +825,7 @@ function AdmissionContent() {
               size="lg"
               disabled={!uploadReady}
               onClick={handleAutoFill}
-              className="gap-2 px-6 h-12 bg-gradient-to-r from-indigo-500 to-purple-600 text-white shadow-md shadow-indigo-500/20 hover:opacity-90 font-semibold text-sm transition-all"
+              className="gap-2 px-6 h-12 bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:opacity-90 font-semibold text-sm transition-all"
             >
               <span>Auto-Fill My Application</span>
               <ArrowRight className="w-4 h-4" />
@@ -856,7 +872,7 @@ function AdmissionContent() {
               <form onSubmit={handleSaveAndSubmit} className="space-y-6">
                 {FORM_SECTIONS.map((section, sIdx) => (
                   <Card key={sIdx} className="border border-border/70 shadow-sm overflow-hidden bg-card">
-                    <div className="px-5 py-3.5 border-b border-border bg-gradient-to-r from-accent/50 to-transparent">
+                    <div className="px-5 py-3.5 border-b border-border bg-accent/50">
                       <h3 className="text-sm font-bold text-foreground tracking-tight">{section.title}</h3>
                     </div>
                     <CardContent className="p-5 grid gap-5 md:grid-cols-2">
@@ -947,7 +963,7 @@ function AdmissionContent() {
                   <Button type="button" variant="outline" onClick={() => setCurrentStep(1)} className="h-11 px-5">
                     Cancel
                   </Button>
-                  <Button type="submit" className="gap-2 h-11 px-6 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold shadow-md shadow-indigo-500/20">
+                  <Button type="submit" className="gap-2 h-11 px-6 bg-primary text-primary-foreground font-semibold shadow-md shadow-primary/20">
                     <span>Validate & Submit Draft</span>
                     <ArrowRight className="w-4 h-4" />
                   </Button>
@@ -960,7 +976,7 @@ function AdmissionContent() {
             {chatOpen && (
               <div className="lg:col-span-4 flex flex-col h-[650px] sticky top-6 border border-border bg-card rounded-2xl overflow-hidden shadow-lg transition-all duration-300">
                 {/* Chat header */}
-                <div className="flex-shrink-0 px-4 py-3 border-b border-border bg-gradient-to-r from-indigo-500/[0.04] to-purple-500/[0.04] flex items-center justify-between">
+                <div className="flex-shrink-0 px-4 py-3 border-b border-border bg-accent/50 flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className="w-7 h-7 rounded-lg bg-indigo-500 flex items-center justify-center shadow-md shadow-indigo-500/15">
                       <Bot className="w-4 h-4 text-white" />
@@ -1033,7 +1049,7 @@ function AdmissionContent() {
                 )}
 
                 {/* Input panel */}
-                <div className="p-3 border-t border-border bg-gradient-to-t from-background to-transparent flex gap-2">
+                <div className="p-3 border-t border-border bg-background flex gap-2">
                   <input
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
@@ -1055,7 +1071,7 @@ function AdmissionContent() {
       {/* STEP 3: Complete Success Summary view */}
       {currentStep === 3 && (
         <Card className="max-w-xl mx-auto border border-border shadow-md overflow-hidden bg-card">
-          <div className="h-2 w-full bg-gradient-to-r from-emerald-400 to-teal-500" />
+          <div className="h-2 w-full bg-primary" />
           <CardContent className="p-8 text-center space-y-6">
             <div className="mx-auto w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-500 mb-2">
               <CheckCircle2 className="w-8 h-8 animate-bounce" />
@@ -1083,7 +1099,7 @@ function AdmissionContent() {
               <Button variant="outline" onClick={() => router.push('/dashboard')} className="h-10">
                 Go to Dashboard
               </Button>
-              <Button onClick={() => setCurrentStep(2)} className="h-10 bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-semibold">
+              <Button onClick={() => setCurrentStep(2)} className="h-10 bg-primary text-primary-foreground font-semibold">
                 Review Form Again
               </Button>
             </div>

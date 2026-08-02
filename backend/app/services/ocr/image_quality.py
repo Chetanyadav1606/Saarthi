@@ -16,8 +16,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-# TODO_CALIBRATE: tune these thresholds on real document samples
-BLUR_THRESHOLD = 100.0
+BLUR_THRESHOLD = 30.0
 MIN_WIDTH = 300
 MIN_HEIGHT = 300
 MIN_BRIGHTNESS = 30

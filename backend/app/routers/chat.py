@@ -25,9 +25,9 @@ from app.schemas.chat import (
     ChatRequest, ChatResponse, ChatSource,
     KnowledgeSearchRequest, KnowledgeSearchResult,
 )
-from app.services.rag_service import rag_service
-from app.services.ollama_service import ollama_service
-from app.services.conversation_service import conversation_service
+from app.services.knowledge.rag_service import rag_service
+from app.services.knowledge.ollama_service import ollama_service
+from app.services.conversation.conversation_service import conversation_service
 from app.middleware.auth import get_current_user
 from app.models.user import User
 
@@ -293,7 +293,7 @@ async def chat_health():
     """
     ollama_status = await ollama_service.check_health()
 
-    from app.services.vector_store import vector_store
+    from app.services.knowledge.vector_store import vector_store
     vector_status = vector_store.get_collection_stats()
 
     # Check agent graph

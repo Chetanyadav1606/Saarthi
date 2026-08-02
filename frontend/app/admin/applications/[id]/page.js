@@ -125,7 +125,7 @@ function ApplicationDetailContent() {
           </button>
           <div>
             <div className="flex items-center gap-3 mb-1">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-lg font-bold shadow-lg shadow-indigo-500/20">
+              <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground text-lg font-bold shadow-lg shadow-primary/20">
                 {(student.full_name || '?')[0].toUpperCase()}
               </div>
               <div>
@@ -185,8 +185,8 @@ function ApplicationDetailContent() {
       <motion.div variants={fadeUp}>
         <div className={`rounded-xl p-4 border ${rc.bg} ${rc.border}`}>
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0 shadow-sm">
-              <Zap className="w-5 h-5 text-white" />
+            <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center flex-shrink-0 shadow-sm">
+              <Zap className="w-5 h-5 text-primary-foreground" />
             </div>
             <div className="flex-1">
               <div className="flex items-center gap-2 mb-0.5">

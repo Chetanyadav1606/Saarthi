@@ -4,128 +4,128 @@
 
 ```
 saarthi/
+├── docs/                              # Documentation
+│   ├── README.md                      # Project overview & API endpoints
+│   ├── QUICKSTART.md                  # 5-min dev setup
+│   ├── SETUP.md                       # Full installation guide
+│   ├── PROJECT_BRAIN.md               # Full architecture & design
+│   ├── ARCHITECTURE_REVIEW.md         # Architecture due-diligence
+│   ├── FRONTEND_REDESIGN.md           # Frontend features & schemas
+│   ├── FRONTEND_AUDIT.md              # Frontend audit report
+│   ├── DOCUMENT_VERIFICATION_PIPELINE_DESIGN.md  # 9-stage pipeline
+│   ├── AGENT_AUDIT.md                 # Agent layer audit
+│   ├── PROJECT_TASKS_AND_PROGRESS.md  # Task tracking
+│   ├── PRIORITIZED_ACTION_PLAN.md     # Action plan
+│   ├── INSTITUTIONAL_ROLLOUT_PLAN.md  # Rollout plan
+│   ├── IMPLEMENTATION_GUIDE.md        # Implementation guide
+│   ├── IMPLEMENTATION_GAP_ANALYSIS.md # Gap analysis
+│   ├── FULL_PROJECT_AUDIT_REPORT.md   # Full audit report
+│   └── FILE_STRUCTURE.md              # This file
 │
-├── 📄 PROJECT_COMPLETE.md ........................... [NEW] 🎉 Complete summary
-├── 📄 FRONTEND_REDESIGN.md .......................... [NEW] 📖 Comprehensive guide
-├── 📄 QUICK_START.md ............................... [NEW] ⚡ 5-min setup
-├── 📄 INSTALLATION.md .............................. [NEW] 🔧 Full installation
-├── 📄 CODE_CHANGES_SUMMARY.md ....................... [NEW] 📋 Change log
+├── frontend/                          # Next.js 16.2.6
+│   ├── app/
+│   │   ├── page.js                    # Home (redirect)
+│   │   ├── layout.js                  # Root layout
+│   │   ├── globals.css                # Tailwind + custom styles
+│   │   ├── login/page.js              # Login form
+│   │   ├── signup/page.js             # Registration
+│   │   ├── forgot-password/page.js    # Password recovery
+│   │   ├── dashboard/page.js          # Student dashboard
+│   │   ├── documents/page.js          # Doc upload + extraction UI (5 core types)
+│   │   ├── admission/page.js          # Admission flow
+│   │   ├── chat/page.js               # AI chat assistant
+│   │   ├── tasks/page.js              # Task management
+│   │   ├── messages/page.js           # Messaging
+│   │   ├── admin/
+│   │   │   ├── page.js                # Admin dashboard
+│   │   │   ├── students/page.js       # Student management
+│   │   │   ├── documents/page.js      # Document verification
+│   │   │   ├── applications/[id]/page.js  # Application detail
+│   │   │   ├── knowledge/page.js      # Knowledge base mgmt
+│   │   │   └── ...
+│   │   └── ...
+│   ├── components/
+│   │   ├── AppShell.js                # Layout wrapper
+│   │   ├── Sidebar.js                 # Responsive nav
+│   │   └── ui/                        # shadcn/ui primitives
+│   ├── lib/
+│   │   ├── api.js                     # API client
+│   │   ├── auth.js                    # Auth context
+│   │   ├── protected-route.js         # Route guards
+│   │   └── ...
+│   └── package.json
 │
-├── 📂 frontend/
-│   ├── 📄 package.json ............................. [MODIFIED] ✅ Dependencies added
-│   ├── 📄 tailwind.config.js ........................ [NEW] 🎨 Tailwind setup
-│   ├── 📄 postcss.config.js ......................... [NEW] 🎨 PostCSS setup
-│   │
-│   ├── 📂 app/
-│   │   ├── 📄 globals.css ........................... [MODIFIED] ✅ Tailwind CSS
-│   │   ├── 📄 layout.js ............................. [MODIFIED] ✅ Meta tags
-│   │   ├── 📄 page.js .............................. [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 login/
-│   │   │   └── 📄 page.js ........................... [MODIFIED] ✅ Modern design
-│   │   │
-│   │   ├── 📂 signup/ .............................. [NEW] ⭐
-│   │   │   └── 📄 page.js ........................... [NEW] ⭐ Registration
-│   │   │
-│   │   ├── 📂 forgot-password/ ..................... [NEW] ⭐
-│   │   │   └── 📄 page.js ........................... [NEW] ⭐ Password reset
-│   │   │
-│   │   ├── 📂 dashboard/
-│   │   │   └── 📄 page.js ........................... [MODIFIED] ✅ Beautiful design
-│   │   │
-│   │   ├── 📂 chat/
-│   │   │   └── 📄 page.js ........................... [UNCHANGED] ℹ️
-│   │   │
-│   │   └── 📂 tasks/
-│   │       └── 📄 page.js ........................... [UNCHANGED] ℹ️
-│   │
-│   ├── 📂 components/
-│   │   ├── 📄 AppShell.js ........................... [MODIFIED] ✅ Modern layout
-│   │   ├── 📄 Sidebar.js ............................ [MODIFIED] ✅ Responsive nav
-│   │   └── 📄 Sidebar.module.css .................... [UNCHANGED] ℹ️
-│   │
-│   ├── 📂 lib/
-│   │   ├── 📄 api.js ............................... [MODIFIED] ✅ Auth endpoints
-│   │   ├── 📄 auth.js .............................. [MODIFIED] ✅ Email auth
-│   │   └── 📄 protected-route.js .................... [NEW] ⭐ Route protection
-│   │
-│   ├── 📂 public/
-│   │   └── favicon.ico .............................. [UNCHANGED] ℹ️
-│   │
-│   └── 📄 .env.local ............................... [TO CREATE] 📝 Environment vars
+├── backend/
+│   ├── app/
+│   │   ├── main.py                    # FastAPI entry + middleware
+│   │   ├── config.py                  # Pydantic Settings
+│   │   ├── database.py                # Async engine + session
+│   │   ├── seed.py                    # DB seeder (tasks, admin, FAQs)
+│   │   ├── routers/                   # 15 route handlers
+│   │   │   ├── auth.py                # Authentication
+│   │   │   ├── chat.py                # Multi-agent chat
+│   │   │   ├── documents.py           # Upload, OCR, checklist, verify
+│   │   │   ├── merge.py               # Merge extracted fields → profile
+│   │   │   ├── admission.py           # Admission application
+│   │   │   ├── tasks.py               # Onboarding tasks
+│   │   │   ├── messages.py            # Messaging
+│   │   │   ├── knowledge.py           # Knowledge base
+│   │   │   ├── admin.py               # Admin dashboard
+│   │   │   ├── users.py               # User management
+│   │   │   ├── tickets.py             # Support tickets
+│   │   │   ├── roles.py               # Role management
+│   │   │   ├── mentor.py              # Mentor assignment
+│   │   │   ├── coordinator.py         # Coordinator functions
+│   │   │   └── sysadmin.py            # System admin
+│   │   ├── services/
+│   │   │   ├── ocr/                     # OCR engine + quality gate
+│   │   │   │   ├── ocr_service.py       # PaddleOCR init, process_document() entry point
+│   │   │   │   ├── paddle_regex_extractor.py  # Denoise, classify, extract per doc type
+│   │   │   │   ├── image_quality.py     # Quality gate (TODO_CALIBRATE)
+│   │   │   │   ├── ocr_types.py         # TypedDicts: OcrResult, OcrPage, OcrLine
+│   │   │   │   ├── ocr_debug.py         # Debug/visualization utilities
+│   │   │   │   └── ocr_eval.py          # Evaluation against ground truth
+│   │   │   ├── extraction/              # Extraction pipeline (Phase 11)
+│   │   │   │   ├── extraction_pipeline.py    # Orchestrates OCR→normalize→validate→confidence
+│   │   │   │   ├── extraction_schemas.py    # Per-doc-type field schemas (5 types)
+│   │   │   │   ├── document_classifier.py   # 35-type classifier + REQUIRED_DOCUMENTS
+│   │   │   │   ├── document_extractor.py    # Legacy regex extractor (backward compat)
+│   │   │   │   └── document_merge_service.py # Merge → unified profile
+│   │   │   ├── core/                    # Cross-cutting services
+│   │   │   │   ├── rule_validator.py    # 3-stage validation: Identity → Schema → Business
+│   │   │   │   ├── audit_service.py     # Audit logging
+│   │   │   │   ├── email_service.py     # Email (password reset, notifications)
+│   │   │   │   └── task_service.py      # Onboarding task logic
+│   │   │   ├── admission/               # Admission application services
+│   │   │   ├── auth/                    # Auth logic
+│   │   │   ├── conversation/            # Chat/conversation services
+│   │   │   ├── knowledge/               # RAG: ollama_service, vector_store, rag_service
+│   │   │   └── ...
+│   │   ├── agents/                    # LangGraph agents
+│   │   │   ├── graph.py               # Graph definition + run_agent()
+│   │   │   ├── state.py               # AgentState (~54 fields)
+│   │   │   ├── supervisor.py          # Keyword intent classifier
+│   │   │   ├── greeting_handler.py    # Greeting node
+│   │   │   ├── faq_agent.py           # FAQ/RAG node
+│   │   │   ├── task_agent.py          # Task status node
+│   │   │   ├── admission_agent.py     # Admission info node
+│   │   │   ├── document_verification_agent.py  # Doc checklist node
+│   │   │   └── escalation_agent.py    # Escalation/handoff node
+│   │   ├── models/                    # 13 SQLModel tables
+│   │   │   ├── document.py            # Documents (status, extracted_fields, etc.)
+│   │   │   ├── user.py                # Users + roles
+│   │   │   ├── admission_application.py
+│   │   │   ├── task.py                # User tasks
+│   │   │   └── ...
+│   │   ├── schemas/                   # Pydantic DTOs
+│   │   ├── middleware/                # JWT auth, rate limiter, logging
+│   │   ├── data/                      # Static data (FAQs, knowledge)
+│   │   └── socket/                    # Socket.IO manager
+│   ├── alembic/                       # 7 migration scripts
+│   ├── deployment/                    # Docker, K8s, Nginx
+│   └── requirements.txt
 │
-├── 📂 backend/
-│   ├── 📄 requirements.txt .......................... [UNCHANGED] ℹ️ Dependencies OK
-│   │
-│   ├── 📂 app/
-│   │   ├── 📄 main.py .............................. [UNCHANGED] ℹ️
-│   │   ├── 📄 config.py ............................. [UNCHANGED] ℹ️
-│   │   ├── 📄 database.py ........................... [UNCHANGED] ℹ️
-│   │   ├── 📄 seed.py .............................. [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 routers/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 auth.py ........................... [MODIFIED] ✅ +5 endpoints
-│   │   │   ├── 📄 chat.py ........................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 documents.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 knowledge.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 tasks.py ........................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 tickets.py ......................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 users.py ........................... [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 services/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 auth_service.py ................... [MODIFIED] ✅ Password hashing
-│   │   │   ├── 📄 knowledge_service.py .............. [UNCHANGED] ℹ️
-│   │   │   ├── 📄 ollama_service.py ................. [UNCHANGED] ℹ️
-│   │   │   ├── 📄 rag_service.py .................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 task_service.py ................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 vector_store.py ................... [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 models/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 document.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 knowledge.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 task.py ........................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 ticket.py ......................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 user.py ........................... [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 schemas/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 chat.py ........................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 document.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 knowledge.py ....................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 task.py ........................... [UNCHANGED] ℹ️
-│   │   │   ├── 📄 ticket.py ......................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 user.py ........................... [MODIFIED] ✅ +4 schemas
-│   │   │
-│   │   ├── 📂 middleware/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 auth.py ........................... [UNCHANGED] ℹ️
-│   │   │
-│   │   ├── 📂 data/
-│   │   │   ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │   │   └── 📄 default_faqs.py ................... [UNCHANGED] ℹ️
-│   │   │
-│   │   └── 📂 agents/
-│   │       ├── 📄 __init__.py ....................... [UNCHANGED] ℹ️
-│   │       ├── 📄 escalation_agent.py ............... [UNCHANGED] ℹ️
-│   │       ├── 📄 faq_agent.py ...................... [UNCHANGED] ℹ️
-│   │       ├── 📄 graph.py .......................... [UNCHANGED] ℹ️
-│   │       ├── 📄 greeting_handler.py ............... [UNCHANGED] ℹ️
-│   │       ├── 📄 state.py .......................... [UNCHANGED] ℹ️
-│   │       ├── 📄 supervisor.py ..................... [UNCHANGED] ℹ️
-│   │       └── 📄 task_agent.py ..................... [UNCHANGED] ℹ️
-│   │
-│   └── 📄 .env .................................... [TO CREATE] 📝 Environment vars
-│
-└── 📄 README.md .................................... [UNCHANGED] ℹ️ Already good
-
-Legend:
-  ⭐ NEW ................... Newly created file
-  ✅ MODIFIED .............. Modified/Enhanced
-  ℹ️ UNCHANGED ............. No changes needed
-  📝 TO CREATE ............. Create as needed
+└── AGENTS.md                          # Agent instructions
 ```
 
 ---
@@ -136,203 +136,139 @@ Legend:
 
 | Status | Count | Details |
 |--------|-------|---------|
-| **Created** | 8 | 3 pages + 1 utility + 5 docs |
-| **Modified** | 9 | Frontend (7), Backend (2) |
-| **Unchanged** | 40+ | Database models, services, etc. |
-| **Total** | 57+ | Complete working system |
+| **Backend** | 60+ | 15 routers, 7 service subdirs, 13 models, 9 agents |
+| **Frontend** | 30+ | 15 pages, 15+ components, 5 lib modules |
+| **Documentation** | 18 | Full doc suite covering all aspects |
+| **Total** | 110+ | Complete working system |
 
-### Changes by Category
+### Key Changes (Phase 10-11)
 
 | Category | Count | Details |
 |----------|-------|---------|
-| **UI Pages** | 3 | Signup, Forgot Password, improved Login |
-| **Components** | 2 | AppShell, Sidebar redesigned |
-| **Utilities** | 3 | api.js, auth.js, protected-route.js |
-| **Config** | 3 | tailwind.config.js, postcss.config.js, globals.css |
-| **Backend** | 3 | auth.py router, auth_service.py, user.py schemas |
-| **Documentation** | 5 | 4 comprehensive guides + 1 summary |
+| **Extraction pipeline** | 5 new files | extraction_pipeline.py, extraction_schemas.py, document_merge_service.py, rule_validator.py, image_quality.py |
+| **Merge endpoint** | 2 new files | merge.py router + merge.py schema |
+| **Document model** | Updated | Added perceptual_hash, verification_errors fields |
+| **Frontend documents** | Updated | Improved extraction display, 5 core doc types |
+| **OCR service** | Updated | PaddleOCR primary, VLM fallback |
 
-### Lines of Code
+### Lines of Code (approximate)
 
-| Component | Lines | Type |
-|-----------|-------|------|
-| Frontend Pages | ~1,500 | React/JSX |
-| Frontend Components | ~400 | React/JSX |
-| Frontend Utilities | ~200 | JavaScript |
-| Backend Logic | ~300 | Python |
-| CSS/Tailwind | ~200 | CSS/Config |
-| Documentation | ~2,500 | Markdown |
-| **Total** | **~5,100** | Combined |
+| Component | Lines |
+|-----------|-------|
+| Backend | ~12,000 |
+| Frontend | ~5,000 |
+| Documentation | ~12,000 |
+| **Total** | **~29,000** |
 
 ---
 
-## 🔄 Key Changes
+## 🔄 Key Changes (Phases 10-11)
 
-### Frontend Changes
+### Extraction Pipeline Rewrite
 
-**Before → After:**
+- **Before**: Tesseract-only OCR, ad-hoc extraction, no merge
+- **After**: PaddleOCR → regex extraction (no VLM), per-type extraction schemas, unified profile merge
 
-1. **Login Page**
-   - Before: Simple Google OAuth only
-   - After: Email/password + Social login, modern design
+### New Files Added
 
-2. **Dashboard**
-   - Before: Basic stats grid
-   - After: Beautiful gradient header, color-coded metrics, quick actions
+| File | Purpose |
+|------|---------|
+| `backend/app/services/extraction/extraction_pipeline.py` | Orchestrates OCR → normalize → validate → confidence → result |
+| `backend/app/services/extraction/extraction_schemas.py` | Per-doc-type extraction schemas (5 types) |
+| `backend/app/services/extraction/document_merge_service.py` | Merge per-doc extractions → unified StudentProfile |
+| `backend/app/services/core/rule_validator.py` | Rule-based field validation |
+| `backend/app/services/ocr/image_quality.py` | Quality gate for uploaded images |
+| `backend/app/routers/merge.py` | `POST /api/v1/merge` endpoint |
 
-3. **Navigation**
-   - Before: Fixed dark sidebar
-   - After: Responsive sidebar with mobile menu
+### Document Pipeline
 
-4. **Styling**
-   - Before: CSS-in-JS variables
-   - After: Tailwind CSS with professional palette
+**Before**: Upload → OCR → Extraction → Admin Verify
+**After**: Upload → Quality Gate → Type Classification → PaddleOCR → Field Extraction → Cross-Field Validation → Merge → Profile Auto-fill
 
-### Backend Changes
+### Required Documents
 
-**Before → After:**
-
-1. **Authentication**
-   - Before: Google OAuth only
-   - After: Email/password + Google + password reset
-
-2. **Security**
-   - Before: No password hashing
-   - After: Bcrypt password hashing + verification
-
-3. **API Endpoints**
-   - Before: 1 endpoint (/auth/google)
-   - After: 5 endpoints (register, login, google, forgot, reset)
-
-4. **Validation**
-   - Before: Basic schema
-   - After: Detailed request/response schemas
+- **Backend**: 35 document types across 5 groups, per-category required lists (6 categories: general, obc, sc_st, ews, lateral, nri)
+- **Frontend**: 5 core extractable types (aadhaar, ssc_marksheet, hsc_marksheet, ssc_leaving_certificate, hsc_leaving_certificate)
 
 ---
 
 ## 🎯 What Was Accomplished
 
-### ✅ Completed Features
+### ✅ Core Features
 
-- [x] Modern UI with professional design
-- [x] Email/password authentication
-- [x] Social login support (buttons ready)
-- [x] Password recovery flow
-- [x] Responsive design
-- [x] Protected routes
-- [x] Error handling
-- [x] Loading states
-- [x] Form validation
-- [x] Database integration ready
-- [x] Security best practices
-- [x] Comprehensive documentation
-- [x] Quick start guide
-- [x] Installation guide
-- [x] API documentation
-- [x] Troubleshooting guide
+- [x] Modern UI with Tailwind CSS + shadcn/ui
+- [x] Email/password + Google OAuth authentication
+- [x] JWT-based protected routes with role-based access
+- [x] Student dashboard with progress tracking
+- [x] Document upload & extraction pipeline (PaddleOCR → regex)
+- [x] 35 document types classified with per-category required lists (6 categories)
+- [x] 5 core extractable doc types with structured field schemas
+- [x] Document merge → unified student profile
+- [x] AI chatbot with 7-agent LangGraph (deterministic, no LLM)
+- [x] RAG knowledge base with ChromaDB + Ollama embeddings
+- [x] Real-time messaging (Socket.IO)
+- [x] Admin panel (students, documents, applications, knowledge)
+- [x] Database migrations (Alembic)
+- [x] Comprehensive documentation (18 docs)
 
 ### ✅ Quality Metrics
 
-- [x] Professional design quality
-- [x] Code organization
-- [x] Error handling
-- [x] Security implementation
-- [x] Performance optimization
-- [x] Mobile responsiveness
-- [x] Accessibility considerations
-- [x] Documentation completeness
+- [x] Clean 3-layer separation (routers → services → models)
+- [x] Consistent REST conventions across 15 routers
+- [x] Pydantic validation on all endpoints
+- [x] Centralized config via Pydantic Settings
+- [x] Global exception handler
+- [x] In-memory rate limiter
+- [x] Comprehensive static analysis (ruff, ESLint)
+- [x] 18 documentation files covering all aspects
 
 ---
 
-## 🚀 Deployment Readiness
+## 🚀 Deployment
 
-### Frontend Ready For:
-- ✅ Vercel deployment
-- ✅ Netlify deployment
-- ✅ Self-hosted servers
-- ✅ Docker containerization
-
-### Backend Ready For:
-- ✅ Railway deployment
-- ✅ Render deployment
-- ✅ Heroku deployment
-- ✅ AWS/GCP/Azure deployment
-- ✅ Docker containerization
-
-### Database Ready For:
-- ✅ SQLite (development)
-- ✅ PostgreSQL (production)
-- ✅ Migration to any SQL database
+- **Docker Compose** at `backend/deployment/docker/docker-compose.yml`
+- **Dockerfile** for backend in `backend/deployment/docker/`
+- **Nginx config** in `backend/deployment/nginx/`
+- **K8s manifests** in `backend/deployment/kubernetes/`
+- Database: PostgreSQL (asyncpg, required)
 
 ---
 
 ## 📝 Documentation Included
 
-1. **PROJECT_COMPLETE.md** - Executive summary
-2. **FRONTEND_REDESIGN.md** - Comprehensive guide
-3. **QUICK_START.md** - 5-minute setup
-4. **INSTALLATION.md** - Full installation
-5. **CODE_CHANGES_SUMMARY.md** - Detailed changes
-6. **FILE_STRUCTURE.md** - This document
+1. **README.md** - Project overview with API endpoints
+2. **QUICKSTART.md** - 5-minute dev setup
+3. **SETUP.md** - Full installation guide
+4. **PROJECT_BRAIN.md** - Full architecture & design
+5. **ARCHITECTURE_REVIEW.md** - Architecture due-diligence (9 phases)
+6. **FRONTEND_REDESIGN.md** - Frontend features & database schemas
+7. **FRONTEND_AUDIT.md** - Frontend audit report
+8. **DOCUMENT_VERIFICATION_PIPELINE_DESIGN.md** - 9-stage pipeline design
+9. **AGENT_AUDIT.md** - Agent layer audit
+10. **CODE_CHANGES_SUMMARY.md** - Detailed changes
+11. **FILE_STRUCTURE.md** - This document
 
 ---
 
 ## 💡 Next Steps
 
-### Immediate (This Week)
-1. Review all documentation
-2. Run locally following QUICK_START.md
-3. Test authentication flow
-4. Verify responsive design
+### Immediate
+1. Calibrate image quality thresholds (TODO_CALIBRATE in image_quality.py)
+2. Add CI/CD pipeline (GitHub Actions)
+3. Build test suite (pytest fixtures, test DB)
 
-### Short-term (Next 2 weeks)
-1. Configure Google OAuth
-2. Set up email service
-3. Deploy to staging
-4. User testing
-5. Bug fixes
+### Short-term
+1. Add DigiLocker integration (Phase 8)
+2. Implement caching layer (Redis)
+3. Add multi-turn admission interview loop
+4. Set up Sentry for error monitoring
 
-### Medium-term (Next Month)
-1. Production deployment
-2. Security audit
-3. Performance optimization
-4. User analytics setup
-5. Feature development
+### Medium-term
+1. Production deployment with Docker Compose
+2. Horizontal scaling (shared rate limiting, S3 storage)
+3. Mobile app
+4. Advanced analytics dashboard
 
 ---
 
-## ✨ Highlights
-
-### Design Excellence
-- 🎨 Professional color palette
-- 🎨 Modern typography
-- 🎨 Smooth animations
-- 🎨 Responsive layout
-- 🎨 Accessible components
-
-### Security
-- 🔒 Bcrypt hashing
-- 🔒 JWT tokens
-- 🔒 Protected routes
-- 🔒 Input validation
-- 🔒 CORS protection
-
-### Functionality
-- ⚡ Email/password auth
-- ⚡ Social login ready
-- ⚡ Password recovery
-- ⚡ Session management
-- ⚡ Error handling
-
-### Documentation
-- 📖 5 comprehensive guides
-- 📖 API documentation
-- 📖 Code examples
-- 📖 Troubleshooting
-- 📖 Deployment guide
-
----
-
-**Total Project Completion: 100% ✅**
-
-All files have been successfully created/modified. Your Saarthi application is now **modern, professional, and production-ready**! 🎉
+**Note**: See `docs/PROJECT_TASKS_AND_PROGRESS.md` for the full task/feature tracking board and `docs/ARCHITECTURE_REVIEW.md` for the architecture due-diligence report.

@@ -73,7 +73,7 @@ function ShellContent({ children }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 lg:hidden"
+            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 md:hidden"
             onClick={closeMobile}
           />
         )}
@@ -87,7 +87,7 @@ function ShellContent({ children }) {
             animate={{ x: 0 }}
             exit={{ x: '-100%' }}
             transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            className="fixed inset-y-0 left-0 z-50 w-72 lg:hidden"
+            className="fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] overscroll-contain md:hidden"
           >
             <Sidebar />
           </motion.div>
@@ -96,8 +96,8 @@ function ShellContent({ children }) {
 
       {/* Desktop sidebar */}
       <div className={cn(
-        'hidden lg:block flex-shrink-0 transition-all duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]',
-        collapsed ? 'w-16' : 'w-72'
+        'hidden md:block flex-shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.4,0,0.2,1)]',
+        collapsed ? 'w-[68px]' : 'w-72'
       )}>
         <Sidebar />
       </div>

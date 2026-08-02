@@ -22,11 +22,11 @@ const ROLE_ICONS = {
 }
 
 const ROLE_GRADIENTS = {
-  student: 'from-indigo-500 to-purple-600',
-  admin: 'from-blue-500 to-cyan-600',
-  mentor: 'from-amber-500 to-orange-600',
-  department_coordinator: 'from-emerald-500 to-teal-600',
-  system_admin: 'from-rose-500 to-pink-600',
+  student: 'bg-primary',
+  admin: 'bg-primary',
+  mentor: 'bg-primary',
+  department_coordinator: 'bg-primary',
+  system_admin: 'bg-primary',
 }
 
 const ROLES_DATA = [
@@ -91,7 +91,7 @@ function SysAdminRolesContent() {
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {ROLES_DATA.map(role => {
           const Icon = ROLE_ICONS[role.name] || Shield
-          const gradient = ROLE_GRADIENTS[role.name] || 'from-slate-500 to-slate-600'
+          const gradient = ROLE_GRADIENTS[role.name] || 'bg-primary'
           const permissions = ROLE_PERMISSIONS[role.name] || []
           const isSelected = selectedRole === role.name
 
@@ -105,8 +105,8 @@ function SysAdminRolesContent() {
               >
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between mb-3">
-                    <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center shadow-sm`}>
-                      <Icon className="w-5 h-5 text-white" />
+                    <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                      <Icon className="w-5 h-5 text-primary-foreground" />
                     </div>
                     <div className="flex items-center gap-1.5">
                       {role.system && (

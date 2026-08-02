@@ -15,11 +15,11 @@ from typing import List, Optional, Dict, Any, AsyncGenerator
 import uuid
 import logging
 
-from app.services.vector_store import vector_store
+from app.services.knowledge.vector_store import vector_store
 from app.database import async_session
 from app.models.document import Document
 from app.models.user import User
-from app.services.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
+from app.services.extraction.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
 
 logger = logging.getLogger(__name__)
 

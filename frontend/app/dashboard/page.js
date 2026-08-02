@@ -231,8 +231,8 @@ function StudentDashboardContent() {
           {/* Chat header */}
           <div className="flex-shrink-0 px-5 py-3 border-b border-border">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-sm">
-                <Bot className="w-4 h-4 text-white" />
+              <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+                <Bot className="w-4 h-4 text-primary-foreground" />
               </div>
               <div>
                 <p className="text-sm font-semibold text-foreground">Admission Copilot</p>
@@ -250,12 +250,8 @@ function StudentDashboardContent() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   className={`flex items-start gap-2.5 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}
                 >
-                  <div className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center shadow-sm ${
-                    msg.role === 'user'
-                      ? 'bg-gradient-to-br from-indigo-500 to-purple-600'
-                      : 'bg-gradient-to-br from-emerald-400 to-teal-500'
-                  }`}>
-                    {msg.role === 'user' ? <User className="w-3.5 h-3.5 text-white" /> : <Bot className="w-3.5 h-3.5 text-white" />}
+                   <div className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center shadow-sm bg-primary`}>
+                    {msg.role === 'user' ? <User className="w-3.5 h-3.5 text-primary-foreground" /> : <Bot className="w-3.5 h-3.5 text-primary-foreground" />}
                   </div>
                   <div className={`max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
                     msg.role === 'user'
@@ -274,8 +270,8 @@ function StudentDashboardContent() {
               ))}
               {sending && (
                 <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex items-start gap-2.5">
-                  <div className="flex-shrink-0 w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-sm">
-                    <Bot className="w-3.5 h-3.5 text-white" />
+                  <div className="flex-shrink-0 w-7 h-7 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+                    <Bot className="w-3.5 h-3.5 text-primary-foreground" />
                   </div>
                   <div className="bg-accent px-4 py-3 rounded-2xl rounded-tl-sm border border-border/50">
                     <div className="flex gap-1">
@@ -406,7 +402,7 @@ function StudentDashboardContent() {
             )}
 
             {!isComplete && (
-              <div className="mt-4 p-3 rounded-xl bg-gradient-to-br from-indigo-500/[0.04] to-purple-500/[0.04] border border-indigo-200/30 dark:border-indigo-800/30">
+              <div className="mt-4 p-3 rounded-xl bg-accent border border-indigo-200/30 dark:border-indigo-800/30">
                 <div className="flex items-start gap-2">
                   <Lightbulb className="w-3.5 h-3.5 text-amber-500 mt-0.5 flex-shrink-0" />
                   <p className="text-[10px] text-muted-foreground leading-relaxed">

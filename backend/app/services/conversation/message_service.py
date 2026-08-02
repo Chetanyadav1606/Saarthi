@@ -7,7 +7,7 @@ from app.models.user import User, UserRole
 from app.models.message import Message
 from app.models.message_conversation import MessageConversation
 from app.models.conversation_participant import ConversationParticipant
-from app.services.authorization_service import authorization_service
+from app.services.auth.authorization_service import authorization_service
 
 
 class MessageService:

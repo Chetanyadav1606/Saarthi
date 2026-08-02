@@ -13,7 +13,7 @@ import uuid
 from app.agents.state import AgentState
 from app.models.ticket import SupportTicket, TicketPriority, TicketStatus
 from app.database import async_session
-from app.services.input_sanitizer import sanitize_message
+from app.services.conversation.input_sanitizer import sanitize_message
 
 
 async def escalation_node(state: AgentState) -> dict:

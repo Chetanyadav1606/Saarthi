@@ -3,6 +3,7 @@ const nextConfig = {
   devIndicators: false,
   experimental: {
     clientRouterFilter: true,
+    proxyTimeout: 120_000,
   },
   async rewrites() {
     return [

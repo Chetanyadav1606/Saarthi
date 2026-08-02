@@ -16,11 +16,8 @@ if TYPE_CHECKING:
 
 
 class DocumentStatus(str, enum.Enum):
-    WAITING_FOR_UPLOAD = "waiting_for_upload"
     UPLOADED = "uploaded"
-    READY = "ready"
     PROCESSING = "processing"
-    OCR_COMPLETED = "ocr_completed"
     EXTRACTION_COMPLETED = "extraction_completed"
     FAILED = "failed"
     VERIFIED = "verified"

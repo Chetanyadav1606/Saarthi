@@ -14,8 +14,8 @@ from sqlmodel import select
 
 from app.models.admission_application import AdmissionApplication
 from app.models.user import User
-from app.models.document import Document
-from app.services.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
+from app.models.document import Document, DocumentStatus
+from app.services.extraction.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
 
 APPLICATION_STRING_FIELDS: Tuple[str, ...] = (
     "full_name",
@@ -351,6 +351,117 @@ async def merge_manual_updates(
     return app
 
 
+def _mask_aadhaar(value: Any) -> Optional[str]:
+    """Mask a full Aadhaar number to XXXX-XXXX-<last4>."""
+    digits = re.sub(r"\D", "", str(value))
+    if len(digits) >= 4:
+        return f"XXXX-XXXX-{digits[-4:]}"
+    if digits:
+        return digits
+    return None
+
+
+def _first_non_empty(candidates: List[Any]) -> Optional[str]:
+    for c in candidates:
+        if c is not None and str(c).strip():
+            return str(c).strip()
+    return None
+
+
+async def apply_profile_to_application(
+    session: AsyncSession,
+    user: User,
+    profile: Dict[str, Any],
+) -> Dict[str, Any]:
+    """
+    Persist the step-3 consolidated profile into the user's admission application.
+    Only fills fields that are currently empty (never clobbers manual edits).
+    """
+    app = await get_or_create_application(session, user)
+    p = profile or {}
+    aad = p.get("aadhaar_card") or {}
+    school = p.get("school_leaving_certificate") or {}
+    college = p.get("college_leaving_certificate") or {}
+    ssc = p.get("ssc_result") or {}
+    hsc = p.get("hsc_result") or {}
+
+    candidates: Dict[str, List[Any]] = {
+        "full_name": [
+            aad.get("name"),
+            college.get("studentName"),
+            school.get("studentName"),
+            ssc.get("candidateName"),
+            hsc.get("candidateName"),
+        ],
+        "gender": [aad.get("gender")],
+        "date_of_birth": [aad.get("dateOfBirth"), school.get("dateOfBirth"), college.get("dateOfBirth")],
+        "address_line1": [aad.get("address")],
+        "aadhaar_masked": [aad.get("aadhaarNumber")],
+        "nationality": [school.get("nationality"), college.get("nationality")],
+        "category": [school.get("caste"), college.get("caste")],
+        "guardian_name": [school.get("motherName"), college.get("motherName")],
+        "board_10": [ssc.get("board"), school.get("board")],
+        "percentage_10": [ssc.get("percentage")],
+        "passing_year_10": [ssc.get("examYear")],
+        "seat_no_10": [ssc.get("seatNumber")],
+        "board_12": [hsc.get("board"), college.get("board")],
+        "percentage_12": [hsc.get("percentage")],
+        "passing_year_12": [hsc.get("examYear")],
+        "seat_no_12": [hsc.get("seatNumber")],
+        "stream": [hsc.get("stream")],
+        "previous_institution": [
+            college.get("lastSchoolAttended"),
+            school.get("lastSchoolAttended"),
+        ],
+    }
+
+    filled: List[str] = []
+    for key, cands in candidates.items():
+        val = _first_non_empty(cands)
+        if not val:
+            continue
+        cur = getattr(app, key, None)
+        if cur is not None and str(cur).strip():
+            if key != "full_name" or str(cur) != (user.full_name or ""):
+                continue
+        if key == "date_of_birth":
+            parsed = _parse_dob(val)
+            if parsed and app.date_of_birth is None:
+                app.date_of_birth = parsed
+                filled.append(key)
+            continue
+        if key == "aadhaar_masked":
+            val = _mask_aadhaar(val) or val
+        if key in APPLICATION_STRING_FIELDS:
+            setattr(app, key, val)
+            filled.append(key)
+
+    if not app.email or not str(app.email).strip():
+        app.email = user.email
+    if not app.country or not str(app.country).strip():
+        app.country = "India"
+        filled.append("country")
+
+    app.pipeline_percent = _compute_pipeline_percent(app)
+    app.updated_at = datetime.utcnow()
+    session.add(app)
+    await session.flush()
+
+    still_missing = [
+        k for k in APPLICATION_STRING_FIELDS
+        if not getattr(app, k, None) or not str(getattr(app, k)).strip()
+    ]
+    if app.date_of_birth is None:
+        still_missing.append("date_of_birth")
+
+    return {
+        "application": application_to_dict(app),
+        "auto_filled_fields": filled,
+        "still_missing_fields": still_missing,
+        "documents_used": [],
+    }
+
+
 def _generate_assistant_reply(
     changed: List[str],
     application: AdmissionApplication,
@@ -584,7 +695,7 @@ async def auto_fill_from_documents(
     Find all processed documents uploaded by the user, extract text using OCR,
     and automatically fill in empty fields in the user's admission application.
     """
-    from app.services.document_extractor import document_extractor
+    from app.services.extraction.document_extractor import document_extractor
     
     app = await get_or_create_application(session, user)
     
@@ -592,7 +703,7 @@ async def auto_fill_from_documents(
     result = await session.execute(
         select(Document)
         .where(Document.user_id == user.id)
-        .where(Document.status != "rejected")
+        .where(Document.status != DocumentStatus.REJECTED)
     )
     documents = result.scalars().all()
     

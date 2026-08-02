@@ -20,7 +20,6 @@ const NAV_CONFIG = {
   student: {
     label: 'Student',
     icon: GraduationCap,
-    gradient: 'from-indigo-500 to-purple-600',
     items: [
       { key: 'dashboard', href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'admission', href: '/admission', label: 'Admission Progress', icon: Sparkles },
@@ -34,7 +33,6 @@ const NAV_CONFIG = {
   admin: {
     label: 'Admin',
     icon: Shield,
-    gradient: 'from-blue-500 to-cyan-600',
     items: [
       { key: 'dashboard', href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'applications', href: '/admin/applications', label: 'Applications', icon: Inbox },
@@ -50,7 +48,6 @@ const NAV_CONFIG = {
   department_coordinator: {
     label: 'Coordinator',
     icon: ClipboardList,
-    gradient: 'from-emerald-500 to-teal-600',
     items: [
       { key: 'dashboard', href: '/coordinator', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/coordinator/students', label: 'Department Students', icon: Users },
@@ -62,7 +59,6 @@ const NAV_CONFIG = {
   mentor: {
     label: 'Mentor',
     icon: Users,
-    gradient: 'from-amber-500 to-orange-600',
     items: [
       { key: 'dashboard', href: '/mentor', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/mentor/students', label: 'Assigned Students', icon: Users },
@@ -74,7 +70,6 @@ const NAV_CONFIG = {
   system_admin: {
     label: 'System Admin',
     icon: Terminal,
-    gradient: 'from-rose-500 to-pink-600',
     items: [
       { key: 'overview', href: '/system-admin', label: 'System Overview', icon: LayoutDashboard },
       { key: 'users', href: '/system-admin/users', label: 'Users', icon: Users },
@@ -87,12 +82,12 @@ const NAV_CONFIG = {
   },
 }
 
-const roleGradients = {
-  student: { bg: 'from-indigo-500 to-purple-600', text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
-  admin: { bg: 'from-blue-500 to-cyan-600', text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
-  department_coordinator: { bg: 'from-emerald-500 to-teal-600', text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
-  mentor: { bg: 'from-amber-500 to-orange-600', text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
-  system_admin: { bg: 'from-rose-500 to-pink-600', text: 'text-rose-600 dark:text-rose-400', activeBg: 'bg-rose-50 dark:bg-rose-500/10', activeBar: 'bg-rose-500' },
+const roleColors = {
+  student: { text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
+  admin: { text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
+  department_coordinator: { text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
+  mentor: { text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
+  system_admin: { text: 'text-rose-600 dark:text-rose-400', activeBg: 'bg-rose-50 dark:bg-rose-500/10', activeBar: 'bg-rose-500' },
 }
 
 function Tooltip({ children, content, collapsed }) {
@@ -144,7 +139,7 @@ export default function Sidebar() {
 
   const role = user?.role || 'student'
   const config = NAV_CONFIG[role] || NAV_CONFIG.student
-  const colors = roleGradients[role] || roleGradients.student
+  const colors = roleColors[role] || roleColors.student
   const RoleIcon = config.icon
 
   const handleLogout = () => {
@@ -167,7 +162,7 @@ export default function Sidebar() {
         'flex items-center border-b border-sidebar-border transition-all duration-300',
         collapsed ? 'justify-center px-2 py-4' : 'gap-3 px-4 py-4'
       )}>
-        <div className="w-8 h-8 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-sm shadow-indigo-500/20">
+        <div className="w-8 h-8 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0 shadow-sm">
           S
         </div>
         <AnimatePresence mode="wait">
@@ -213,9 +208,9 @@ export default function Sidebar() {
             exit={{ opacity: 0, height: 0 }}
             className="px-4 pt-4 pb-2 overflow-hidden"
           >
-            <div className={cn('flex items-center gap-2 px-3 py-1.5 rounded-full bg-gradient-to-r', config.gradient, 'shadow-sm')}>
-              <RoleIcon className="w-3.5 h-3.5 text-white" />
-              <span className="text-xs font-semibold text-white">{config.label}</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary shadow-sm">
+              <RoleIcon className="w-3.5 h-3.5 text-primary-foreground" />
+              <span className="text-xs font-semibold text-primary-foreground">{config.label}</span>
             </div>
           </motion.div>
         )}
@@ -278,7 +273,7 @@ export default function Sidebar() {
               collapsed ? 'justify-center p-1' : 'gap-3 px-3 py-2 bg-sidebar-accent/50 mb-2'
             )}>
               <div className={cn(
-                'rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold flex-shrink-0 shadow-sm',
+                'rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold flex-shrink-0 shadow-sm',
                 collapsed ? 'w-8 h-8 text-xs' : 'w-8 h-8 text-xs'
               )}>
                 {user?.full_name?.[0] || user?.email?.[0] || '?'}

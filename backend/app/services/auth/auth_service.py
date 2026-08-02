@@ -17,7 +17,7 @@ from fastapi import HTTPException, status
 
 from app.config import get_settings
 from app.models.user import User, UserRole
-from app.services.rbac_service import assign_role_to_user, seed_default_roles, seed_permissions, seed_role_permissions
+from app.services.auth.rbac_service import assign_role_to_user, seed_default_roles, seed_permissions, seed_role_permissions
 
 settings = get_settings()
 

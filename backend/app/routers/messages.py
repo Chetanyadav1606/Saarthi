@@ -11,7 +11,7 @@ from app.database import get_session
 from app.middleware.auth import get_current_user
 from app.models.user import User
 from app.models.conversation_participant import ConversationParticipant
-from app.services.message_service import message_service
+from app.services.conversation.message_service import message_service
 from app.schemas.message import (
     MessageSend,
     MessageResponse,

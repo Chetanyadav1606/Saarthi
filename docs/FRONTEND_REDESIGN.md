@@ -321,12 +321,47 @@ GET /api/v1/chat/health
 
 ```sql
 - id (UUID) - Primary key
-- user_id (UUID) - Foreign key
-- file_name (String)
-- file_size (Integer)
-- mime_type (String)
-- uploaded_at (DateTime)
+- user_id (UUID) - Foreign key to users
+- task_id (UUID?) - Optional task association
+- filename (String) - Stored server filename
+- original_filename (String) - Original upload name
+- file_path (String) - Storage path
+- file_type (String) - MIME type
+- file_size_bytes (Integer)
+- document_type (String?) - Classified type (aadhaar, ssc_marksheet, hsc_marksheet, etc.)
+- document_type_display (String?) - Human-readable label
+- classification_confidence (Float?)
+- status (Enum) - Flow: uploaded → processing → extraction_completed → verified/rejected
+- rejection_reason (String?)
+- ocr_text (String?)
+- ocr_confidence (Float?)
+- ocr_engine (String?) - paddle/tesseract/vlm
+- schema_version (String?)
+- extracted_fields (JSONB) - Per-doc-type structured output
+- verified_by (UUID?) - FK to admin user
+- verified_at (DateTime?)
+- created_at (DateTime) - Auto
 ```
+
+---
+
+### Required Documents (5 Core Types)
+
+The document upload page (`/documents`) tracks 5 core extractable document types:
+
+| Type Key | Display Label | Extracted Fields |
+|---|---|---|
+| `aadhaar` | Aadhaar Card | Name, Gender, Address, DOB |
+| `ssc_leaving_certificate` | School Leaving Certificate | Mother's Name, Caste, Last School |
+| `hsc_leaving_certificate` | College Leaving Certificate | Last School Attended |
+| `ssc_marksheet` | SSC Result | Percentage, Total Marks, Exam Year |
+| `hsc_marksheet` | HSC Result | Percentage, Total Marks, Exam Year |
+
+**Backend** defines 35 total document types across 5 groups (academic, entrance exam, identity, category, other) with per-category required-doc lists for 6 admission categories: `general`, `obc`, `sc_st`, `ews`, `lateral`, `nri`.
+
+**Extraction pipeline** (`backend/app/services/extraction_schemas.py`) defines per-type schemas with field-level validation patterns, required fields, and Ollama prompt templates.
+
+**Merge endpoint** (`POST /api/v1/merge`) combines per-doc extraction JSONs into a unified student profile.
 
 ---
 
@@ -560,6 +595,6 @@ For issues and questions:
 
 ---
 
-**Last Updated**: May 2026
+**Last Updated**: Jul 2026
 
 Built with ❤️ for students

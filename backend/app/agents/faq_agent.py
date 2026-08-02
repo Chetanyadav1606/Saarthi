@@ -12,8 +12,8 @@ Enhancements:
 """
 
 from app.agents.state import AgentState
-from app.services.input_sanitizer import sanitize_message
-from app.services.rag_service import rag_service
+from app.services.conversation.input_sanitizer import sanitize_message
+from app.services.knowledge.rag_service import rag_service
 
 # Topics that are well-covered in the knowledge base
 COVERED_TOPICS = {

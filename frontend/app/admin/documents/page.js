@@ -133,8 +133,8 @@ function AdminDocumentsContent() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center">
-              <FileCheck className="w-4 h-4 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+              <FileCheck className="w-4 h-4 text-primary-foreground" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Document Verification</h1>
           </div>
@@ -343,7 +343,7 @@ function AdminDocumentsContent() {
         {/* BOARD RESULT LOOKUP TAB */}
         <TabsContent value="board" className="mt-4">
           <div className="max-w-xl mx-auto space-y-6">
-            <Card className="bg-gradient-to-br from-indigo-50/50 to-purple-50/50 dark:from-indigo-950/20 dark:to-purple-950/20 border-indigo-200/50 dark:border-indigo-800/50">
+            <Card className="bg-card border-indigo-200/50 dark:border-indigo-800/50">
               <CardHeader>
                 <div className="flex items-center gap-2">
                   <GraduationCap className="w-5 h-5 text-indigo-500" />

@@ -95,7 +95,7 @@
 1. **Login**: User authenticates via email/password or Google OAuth → JWT tokens issued
 2. **Dashboard**: Frontend routes to role-specific dashboard; API calls include `Authorization: Bearer <token>`
 3. **Chat**: Message → FastAPI `/chat/` → LangGraph graph → Supervisor classifies intent → routes to specialized agent → response
-4. **Document Upload**: File upload → saved to disk (status=UPLOADED) → user clicks "Start Extraction" → OCR pipeline (Tesseract → classification → field extraction) → status=EXTRACTION_COMPLETED
+4. **Document Upload**: File upload → saved to disk (status=UPLOADED) → user clicks "Start Extraction" → OCR pipeline (Quality Gate → PaddleOCR → regex extraction → validation → merge) → status=EXTRACTION_COMPLETED
 5. **Admission Co-pilot**: Natural language input → heuristic regex extraction → directly updates DB → response with pipeline percentage
 6. **Admin**: Dashboard stats → aggregate counts from PostgreSQL → return JSON
 
@@ -141,13 +141,21 @@
 | `app/routers/roles.py` | `/roles/*` — role/permission listing and assignment |
 | `app/routers/knowledge.py` | `/knowledge/*` — FAQ/knowledge base CRUD |
 | `app/routers/messages.py` | `/messages/*` — conversations, send, read, contacts, unread-count |
-| `app/services/` | 17 service modules containing business logic |
+| `app/services/` | 7 service subdirectories organized by domain |
+| `app/services/ocr/` | OCR subsystem — PaddleOCR, regex extraction, image quality |
+| `app/services/ocr/ocr_service.py` | PaddleOCR init + process_document() entry point |
+| `app/services/ocr/paddle_regex_extractor.py` | Deterministic regex extraction per doc type |
+| `app/services/ocr/image_quality.py` | Quality gate — blur, brightness, contrast, resolution |
+| `app/services/extraction/` | Extraction pipeline — schemas, merge, classifier |
+| `app/services/extraction/extraction_pipeline.py` | Orchestrates OCR → normalize → validate → confidence |
+| `app/services/extraction/extraction_schemas.py` | Per-doc-type field schemas (5 core types) |
+| `app/services/extraction/document_merge_service.py` | Merge per-doc extractions → unified profile |
+| `app/services/extraction/document_classifier.py` | Classifies documents by text/filename into 35 Indian doc types |
+| `app/services/extraction/document_extractor.py` | Legacy regex extractor (backward compat) |
+| `app/services/core/rule_validator.py` | 3-stage validation: Identity → Schema → Business |
 | `app/socket/` | Socket.IO manager — real-time events, JWT auth, user rooms |
 | `app/socket/manager.py` | Socket.IO ASGI server — `new_message`, `typing_start/stop`, `messages_read`, `conversation_updated` |
 | `app/services/auth_service.py` | JWT creation/decode, Google OAuth verify, password hashing |
-| `app/services/ocr_service.py` | Full OCR pipeline — PaddleOCR only |
-| `app/services/document_classifier.py` | Classifies documents by text/filename into 50+ Indian doc types |
-| `app/services/document_extractor.py` | Extracts structured fields from OCR text per document type |
 | `app/services/admission_assistant_service.py` | Heuristic/regex-based admission form co-pilot |
 | `app/services/rag_service.py` | RAG pipeline — ChromaDB retrieval + fallback responses (no LLM) |
 | `app/services/vector_store.py` | ChromaDB wrapper — add/query/delete/update collections |
@@ -623,10 +631,10 @@ All defined in `backend/app/config.py` with defaults. The actual `.env` file is 
 | `GOOGLE_CLIENT_SECRET` | `""` | Google OAuth client secret | config.py |
 | `UPLOAD_DIR` | `"./storage/uploads"` | File upload directory | documents.py |
 | `MAX_UPLOAD_SIZE_MB` | `10` | Max file upload size | documents.py |
-| `ALLOWED_FILE_TYPES` | `["pdf","jpg","jpeg","png","docx","doc"]` | Allowed file extensions | ocr_service.py |
-| `OLLAMA_BASE_URL` | `"http://localhost:11434"` | Ollama server URL | ollama_service.py, vector_store.py, ocr_service.py |
-| `OLLAMA_MODEL` | `"llama3:8b"` | Default LLM model | ollama_service.py |
-| `OLLAMA_VISION_MODEL` | `"llama3.2-vision"` | Vision model for OCR fallback | ocr_service.py |
+| `ALLOWED_FILE_TYPES` | `["pdf","jpg","jpeg","png","webp","tiff"]` | Allowed file extensions | documents.py |
+| `OLLAMA_BASE_URL` | `"http://localhost:11434"` | Ollama server URL | ollama_service.py, vector_store.py |
+| `OLLAMA_MODEL` | `"gemma4:e2b"` | Default text model | ollama_service.py |
+| `OLLAMA_VISION_MODEL` | `"qwen3-vl:4b"` | Vision model (standalone pipeline only) | config.py |
 | `LLM_TEMPERATURE` | `0.7` | LLM temperature | config.py |
 | `LLM_MAX_TOKENS` | `1000` | Max tokens | config.py |
 | `LLM_TIMEOUT` | `60` | LLM request timeout | config.py |
@@ -634,9 +642,7 @@ All defined in `backend/app/config.py` with defaults. The actual `.env` file is 
 | `VECTOR_DB_TYPE` | `"chromadb"` | Vector DB type | config.py |
 | `EMBEDDING_MODEL` | `"ollama"` | Embedding provider | config.py |
 | `EMBEDDING_MODEL_NAME` | `"nomic-embed-text"` | Embedding model name | vector_store.py |
-| `TESSERACT_PATH` | `None` | Custom Tesseract executable path | ocr_service.py |
 | `ENABLE_OCR` | `True` | Enable OCR feature | ocr_service.py |
-| `OCR_LANGUAGE` | `"eng+hin"` | Tesseract language | ocr_service.py |
 | `USE_S3` | `False` | Use S3 for file storage | config.py |
 | `AWS_ACCESS_KEY_ID` | `""` | AWS access key | config.py |
 | `AWS_SECRET_ACCESS_KEY` | `""` | AWS secret key | config.py |
@@ -669,8 +675,8 @@ Frontend env vars:
 - Python 3.11+
 - PostgreSQL 15+
 - Node.js 18+
-- Tesseract OCR (for document processing)
-- Ollama (for embeddings + optional vision OCR)
+- PostgreSQL (for data storage)
+- Ollama (for embeddings only — no VLM/LLM in agents or OCR)
 
 ### Backend
 
@@ -746,7 +752,7 @@ Test files are Python scripts in `backend/` (not organized under a `tests/` dire
 ```bash
 cd backend
 pytest test_api.py -v          # API endpoint tests
-pytest test_ocr.py -v          # OCR processing tests
+pytest test_ocr.py -v          # OCR processing tests (legacy)
 pytest test_extraction.py -v   # Document extraction tests
 pytest test_regex.py -v        # Regex/heuristic extraction tests
 pytest test_extractor_regex.py -v
@@ -782,7 +788,7 @@ npm run lint           # ESLint
 
 ### Docker Deployment
 
-- **Backend**: Multi-stage Dockerfile (`backend/deployment/docker/Dockerfile`) — builder stage installs wheels, runtime stage installs Tesseract + runs uvicorn with 4 workers
+- **Backend**: Multi-stage Dockerfile (`backend/deployment/docker/Dockerfile`) — builder stage installs wheels, runtime stage runs uvicorn with 4 workers
 - **Frontend**: Multi-stage Dockerfile (`frontend/Dockerfile`) — Node.js 20 Alpine build + runner
 - **Docker Compose** (`backend/deployment/docker/docker-compose.yml`): orchestrates Ollama, PostgreSQL, Redis, Backend, Frontend, and optionally Qdrant (production profile)
 - Nginx config (`backend/deployment/nginx/nginx.conf`) provides: HTTPS/SSL via Let's Encrypt, reverse proxy to frontend (`/app`) and backend (`/api/`), rate limiting (100r/m for API), security headers, gzip compression, static asset caching
@@ -809,9 +815,8 @@ No CI/CD configuration files were found (no GitHub Actions, GitLab CI, Jenkinsfi
 |---------|---------|------------|
 | PostgreSQL 15+ | Primary database | `DATABASE_URL` |
 | Redis 7+ | Caching (TTL 3600s) | `REDIS_URL` |
-| Ollama | LLM + embeddings | `OLLAMA_BASE_URL` |
+| Ollama | Embeddings (only) | `OLLAMA_BASE_URL` |
 | ChromaDB (persistent) | Vector store | `CHROMA_PERSIST_DIR` (local disk) |
-| Tesseract | OCR | Installed in Docker image |
 | Qdrant (optional, prod profile) | Alternative vector DB | Config |
 
 ---
@@ -878,7 +883,7 @@ These are things I could NOT fully verify from code alone:
 
 1. **What version of Next.js 16 is this?** The project uses Next.js 16.2.6 (latest as of mid-2026). There may be breaking changes from Next.js 14/15 that the `AGENTS.md` hint system mentions. I did not verify every frontend page against Next.js 16 API compatibility.
 
-2. **Is Ollama actually required for basic operation?** The `admission_assistant_service.py` and `rag_service.py` explicitly avoid Ollama (they use regex heuristics and pre-stored fallback responses), but Ollama IS needed for embeddings (ChromaDB) and vision OCR fallback. The system can function without Ollama if using the HuggingFace DefaultEmbeddingFunction fallback.
+2. **Is Ollama actually required for basic operation?** The `admission_assistant_service.py` and `rag_service.py` explicitly avoid Ollama (they use regex heuristics and pre-stored fallback responses). Ollama is only needed for embeddings (ChromaDB). No VLM is used for OCR — all extraction is PaddleOCR + regex. The system can function without Ollama if using the HuggingFace DefaultEmbeddingFunction fallback.
 
 3. **Is the frontend fully functional?** I verified the layout, auth, API client, and page routing exist, but I did not render or functionally test every interactive component. Some pages may be stubs or have incomplete logic.
 

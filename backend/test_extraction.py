@@ -1,4 +1,4 @@
-from app.services.document_extractor import document_extractor
+from app.services.extraction.document_extractor import document_extractor
 
 aadhaar_text = """
         GOVERNMENT OF INDIA

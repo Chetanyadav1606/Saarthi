@@ -130,8 +130,8 @@ function AdminDashboardContent() {
           </Button>
           <div>
             <div className="flex items-center gap-2.5 mb-1">
-              <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-600 flex items-center justify-center">
-                <Shield className="w-4 h-4 text-white" />
+              <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+                <Shield className="w-4 h-4 text-primary-foreground" />
               </div>
               <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Admin Operations</h1>
             </div>
@@ -298,11 +298,11 @@ function AdminDashboardContent() {
 
       {/* AI Verification Summary */}
       <motion.div variants={fadeUp}>
-        <Card className="bg-gradient-to-br from-blue-50/50 to-indigo-50/50 dark:from-blue-950/20 dark:to-indigo-950/20 border-blue-200/50 dark:border-blue-800/50">
+        <Card className="bg-card border-blue-200/50 dark:border-blue-800/50">
           <CardContent className="p-5">
             <div className="flex items-start gap-4">
-              <div className="h-12 w-12 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center flex-shrink-0 shadow-lg shadow-blue-500/20">
-                <Activity className="w-6 h-6 text-white" />
+              <div className="h-12 w-12 rounded-xl bg-primary flex items-center justify-center flex-shrink-0 shadow-lg shadow-primary/20">
+                <Activity className="w-6 h-6 text-primary-foreground" />
               </div>
               <div className="flex-1">
                 <h3 className="text-base font-semibold text-foreground">AI Verification System</h3>

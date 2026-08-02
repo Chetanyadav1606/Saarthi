@@ -52,6 +52,15 @@ module.exports = {
           accent: 'hsl(var(--sidebar-accent))',
           border: 'hsl(var(--sidebar-border))',
         },
+        success: {
+          DEFAULT: 'hsl(var(--success))',
+        },
+        warning: {
+          DEFAULT: 'hsl(var(--warning))',
+        },
+        info: {
+          DEFAULT: 'hsl(var(--info))',
+        },
         brand: {
           50: '#eef2ff',
           100: '#e0e7ff',
@@ -89,8 +98,6 @@ module.exports = {
         'gradient-brand': 'linear-gradient(135deg, #6366f1 0%, #4f46e5 50%, #4338ca 100%)',
         'gradient-accent': 'linear-gradient(135deg, #f59e0b 0%, #ef4444 50%, #ec4899 100%)',
         'gradient-dark': 'linear-gradient(180deg, rgba(15, 23, 42, 0) 0%, rgba(15, 23, 42, 0.8) 100%)',
-        'gradient-card': 'linear-gradient(135deg, rgba(99, 102, 241, 0.1) 0%, rgba(168, 85, 247, 0.05) 100%)',
-        'gradient-card-dark': 'linear-gradient(135deg, rgba(99, 102, 241, 0.08) 0%, rgba(168, 85, 247, 0.03) 100%)',
         'gradient-glass': 'linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.05) 100%)',
         'gradient-glass-dark': 'linear-gradient(135deg, rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.01) 100%)',
         'gradient-hero': 'linear-gradient(135deg, #0f172a 0%, #1e1b4b 50%, #172554 100%)',

@@ -186,6 +186,8 @@ export const documents = {
   generateProfile: () => api.post('/documents/generate-profile'),
   getDocument: (docId) => api.get(`/documents/${docId}`),
   deleteDocument: (docId) => api.delete(`/documents/${docId}`),
+  updateFields: (docId, fields) => api.patch(`/documents/${docId}/fields`, { fields }),
+  clearAll: () => api.delete('/documents/clear'),
 }
 
 export const admission = {
@@ -193,6 +195,7 @@ export const admission = {
   patchApplication: (body) => api.patch('/admission/application', body),
   assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
   autoFill: () => api.post('/admission/auto-fill'),
+  applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
 }
 
 export const knowledge = {

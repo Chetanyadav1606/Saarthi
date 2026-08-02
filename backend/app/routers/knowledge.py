@@ -14,7 +14,7 @@ from app.schemas.knowledge import (
     KnowledgeEntryRead,
     KnowledgeEntryUpdate,
 )
-from app.services.knowledge_service import knowledge_service
+from app.services.knowledge.knowledge_service import knowledge_service
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
 

@@ -28,7 +28,7 @@ from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
 from app.schemas.document import DocumentRead
-from app.services.rbac_service import assign_role_to_user
+from app.services.auth.rbac_service import assign_role_to_user
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 settings = get_settings()

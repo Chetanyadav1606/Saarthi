@@ -6,7 +6,6 @@ Loads environment variables from .env file.
 from typing import Optional
 from pydantic_settings import BaseSettings
 from functools import lru_cache
-from pathlib import Path
 
 
 class Settings(BaseSettings):
@@ -51,8 +50,8 @@ class Settings(BaseSettings):
 
     # --- Ollama (Phase 2+) ---
     OLLAMA_BASE_URL: str = "http://localhost:11434"
-    OLLAMA_MODEL: str = "llama3:8b"
-    OLLAMA_VISION_MODEL: str = "llama3.2-vision"
+    OLLAMA_MODEL: str = "gemma4:e2b"
+    OLLAMA_VISION_MODEL: str = "qwen3-vl:4b"
     LLM_TEMPERATURE: float = 0.7
     LLM_MAX_TOKENS: int = 1000
     LLM_TIMEOUT: int = 60
@@ -68,9 +67,10 @@ class Settings(BaseSettings):
     VECTOR_CHUNK_OVERLAP: int = 200
 
     # --- OCR ---
-    TESSERACT_PATH: Optional[str] = None
     ENABLE_OCR: bool = True
     OCR_LANGUAGE: str = "eng+hin"
+    OCR_DEBUG_ENABLED: bool = False
+    OCR_DEBUG_DIR: str = "./storage/ocr_debug"
 
     # --- S3 ---
     USE_S3: bool = False

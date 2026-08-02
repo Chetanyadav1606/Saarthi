@@ -12,7 +12,7 @@ from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
-from app.services.vector_store import vector_store
+from app.services.knowledge.vector_store import vector_store
 from app.data.default_faqs import DEFAULT_FAQS
 
 logger = logging.getLogger(__name__)

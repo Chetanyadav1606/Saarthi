@@ -5,16 +5,23 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import AppShell from '@/components/AppShell'
 import {
-  CreditCard, Download, CheckCircle2
+  CreditCard, Download, CheckCircle2, Smartphone, Landmark, FileText
 } from 'lucide-react'
+
+const PAYMENT_METHODS = [
+  { method: 'UPI', desc: 'Google Pay, PhonePe, Paytm', Icon: Smartphone },
+  { method: 'Net Banking', desc: 'All major banks supported', Icon: Landmark },
+  { method: 'Debit/Credit Card', desc: 'Visa, Mastercard, RuPay', Icon: CreditCard },
+  { method: 'Demand Draft', desc: 'In favor of the college', Icon: FileText },
+]
 
 export default function PaymentPage() {
   return (
     <AppShell>
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Fee Payment</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">View and pay your admission fees</p>
+        <h1 className="text-2xl font-bold text-foreground">Fee Payment</h1>
+        <p className="text-sm text-muted-foreground">View and pay your admission fees</p>
       </div>
 
       <div className="grid gap-6 md:grid-cols-3">
@@ -35,14 +42,14 @@ export default function PaymentPage() {
                   { label: 'Student Welfare Fund', amount: '₹2,000' },
                   { label: 'Caution Deposit (Refundable)', amount: '₹10,000' },
                 ].map((item) => (
-                  <div key={item.label} className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-0">
-                    <span className="text-sm text-slate-700 dark:text-slate-300">{item.label}</span>
-                    <span className="text-sm font-semibold text-slate-900 dark:text-white">{item.amount}</span>
+                  <div key={item.label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
+                    <span className="text-sm text-foreground">{item.label}</span>
+                    <span className="text-sm font-semibold text-foreground">{item.amount}</span>
                   </div>
                 ))}
-                <div className="flex items-center justify-between pt-3 border-t-2 border-slate-200 dark:border-slate-700">
-                  <span className="text-base font-bold text-slate-900 dark:text-white">Total</span>
-                  <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400">₹1,21,000</span>
+                <div className="flex items-center justify-between pt-3 border-t-2 border-border">
+                  <span className="text-base font-bold text-foreground">Total</span>
+                  <span className="text-lg font-bold text-primary">₹1,21,000</span>
                 </div>
               </div>
             </CardContent>
@@ -55,18 +62,15 @@ export default function PaymentPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {[
-                  { method: 'UPI', desc: 'Google Pay, PhonePe, Paytm', icon: '📱' },
-                  { method: 'Net Banking', desc: 'All major banks supported', icon: '🏦' },
-                  { method: 'Debit/Credit Card', desc: 'Visa, Mastercard, RuPay', icon: '💳' },
-                  { method: 'Demand Draft', desc: 'In favor of the college', icon: '📄' },
-                ].map((p) => (
-                  <div key={p.method} className="flex items-center justify-between p-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors">
+                {PAYMENT_METHODS.map(({ method, desc, Icon }) => (
+                  <div key={method} className="flex items-center justify-between p-4 rounded-lg bg-accent hover:bg-accent/80 cursor-pointer transition-colors">
                     <div className="flex items-center gap-3">
-                      <span className="text-xl">{p.icon}</span>
+                      <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                        <Icon className="w-4 h-4 text-primary" />
+                      </div>
                       <div>
-                        <p className="text-sm font-medium text-slate-900 dark:text-white">{p.method}</p>
-                        <p className="text-xs text-slate-500">{p.desc}</p>
+                        <p className="text-sm font-medium text-foreground">{method}</p>
+                        <p className="text-xs text-muted-foreground">{desc}</p>
                       </div>
                     </div>
                     <Button size="sm">Pay Now</Button>
@@ -83,22 +87,22 @@ export default function PaymentPage() {
               <CardTitle>Payment Summary</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="p-4 rounded-lg bg-indigo-50 dark:bg-indigo-900/20 text-center">
-                <p className="text-xs text-indigo-600 dark:text-indigo-400 font-medium">Total Due</p>
-                <p className="text-2xl font-bold text-indigo-700 dark:text-indigo-300">₹1,21,000</p>
+              <div className="p-4 rounded-lg bg-primary/10 text-center">
+                <p className="text-xs text-primary font-medium">Total Due</p>
+                <p className="text-2xl font-bold text-primary">₹1,21,000</p>
               </div>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Paid</span>
-                  <span className="font-medium text-emerald-600">₹0</span>
+                  <span className="text-muted-foreground">Paid</span>
+                  <span className="font-medium text-success">₹0</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Due Date</span>
-                  <span className="font-medium text-slate-900 dark:text-white">Jun 30, 2026</span>
+                  <span className="text-muted-foreground">Due Date</span>
+                  <span className="font-medium text-foreground">Jun 30, 2026</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500">Installments</span>
-                  <span className="font-medium text-slate-900 dark:text-white">2 available</span>
+                  <span className="text-muted-foreground">Installments</span>
+                  <span className="font-medium text-foreground">2 available</span>
                 </div>
               </div>
               <Button className="w-full">
@@ -119,11 +123,11 @@ export default function PaymentPage() {
               <CardTitle className="text-sm">Scholarship Status</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="flex items-center gap-2 text-sm text-emerald-600 dark:text-emerald-400">
+              <div className="flex items-center gap-2 text-sm text-success">
                 <CheckCircle2 className="w-4 h-4" />
                 Eligible for Post-Matric Scholarship
               </div>
-              <p className="text-xs text-slate-500 mt-2">Apply through the scholarship portal within the first month.</p>
+              <p className="text-xs text-muted-foreground mt-2">Apply through the scholarship portal within the first month.</p>
             </CardContent>
           </Card>
         </div>

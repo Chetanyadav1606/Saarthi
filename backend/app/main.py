@@ -23,9 +23,15 @@ from app.routers import auth, users, tasks, documents, tickets, chat, knowledge,
 settings = get_settings()
 
 logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO),
+    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.DEBUG if settings.DEBUG else logging.INFO),
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
 )
+
+# Enable Uvicorn debug logging
+for _name in ("uvicorn", "uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
+    logging.getLogger(_name).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
+logging.getLogger("saarthi.access").setLevel(logging.DEBUG)
+logging.getLogger(__name__).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
 
 
 @asynccontextmanager
@@ -37,10 +43,10 @@ async def lifespan(app: FastAPI):
         print("Database tables created/verified")
         try:
             from app.database import async_session
-            from app.services.knowledge_service import knowledge_service
+            from app.services.knowledge.knowledge_service import knowledge_service
             # Reset vector store if empty (handles embedding function changes / data loss)
             try:
-                from app.services.vector_store import vector_store
+                from app.services.knowledge.vector_store import vector_store
                 stats = vector_store.get_collection_stats()
                 doc_count = stats.get("document_count", 0)
                 if doc_count == 0:
@@ -96,16 +102,68 @@ app = FastAPI(
 )
 
 
+# ─── Global Exception Handlers ────────────────────────────────────
+# These must be registered AFTER router includes so they take precedence
+# over default Starlette/FastAPI handlers. Each handler uses
+# logger.exception() to guarantee a traceback in the logs at the point
+# of failure regardless of where the exception originates.
+
+_logger = logging.getLogger("saarthi.error")
+
+from fastapi.exceptions import ResponseValidationError, RequestValidationError
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+
+@app.exception_handler(ResponseValidationError)
+async def response_validation_handler(request: Request, exc: ResponseValidationError):
+    _logger.exception(
+        "ResponseValidationError on %s %s: body=%s",
+        request.method, request.url.path, exc.body,
+    )
+    try:
+        return JSONResponse(
+            status_code=500,
+            content={
+                "detail": f"Response validation failed: {exc.errors()}",
+                "stage": "response_serialization",
+                "error_type": "ResponseValidationError",
+            },
+        )
+    except Exception:
+        _logger.exception("ResponseValidationError handler itself failed")
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_handler(request: Request, exc: RequestValidationError):
+    _logger.exception(
+        "RequestValidationError on %s %s: body=%s errors=%s",
+        request.method, request.url.path, exc.body, exc.errors(),
+    )
+    return JSONResponse(
+        status_code=422,
+        content={"detail": exc.errors(), "body": exc.body},
+    )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def starlette_http_handler(request: Request, exc: StarletteHTTPException):
+    if exc.status_code >= 500:
+        _logger.exception("HTTP %d on %s %s", exc.status_code, request.method, request.url.path)
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    import traceback
-    tb = traceback.format_exc()
-    logging.error(f"Unhandled error on {request.method} {request.url.path}: {exc}\n{tb}")
-    detail = str(exc) if settings.APP_ENV == "development" else "Internal server error. Please try again later."
-    return JSONResponse(
-        status_code=500,
-        content={"detail": detail},
+    _logger.exception(
+        "Unhandled exception on %s %s: %s", request.method, request.url.path, exc,
     )
+    try:
+        detail = str(exc) if settings.APP_ENV == "development" else "Internal server error. Please try again later."
+        return JSONResponse(status_code=500, content={"detail": detail, "error_type": type(exc).__name__})
+    except Exception:
+        _logger.exception("global_exception_handler itself failed")
+        return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 app.add_middleware(
@@ -164,8 +222,8 @@ async def root():
 async def health_check():
     from app.database import engine
     from sqlalchemy import text
-    from app.services.ollama_service import ollama_service
-    from app.services.vector_store import vector_store
+    from app.services.knowledge.ollama_service import ollama_service
+    from app.services.knowledge.vector_store import vector_store
 
     try:
         async with engine.connect() as conn:

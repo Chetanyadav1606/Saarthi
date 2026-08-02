@@ -12,7 +12,7 @@ from app.schemas.task import (
     OnboardingTaskCreate, OnboardingTaskRead, OnboardingTaskUpdate,
     UserTaskRead, UserTaskUpdate, UserTaskWithDetails,
 )
-from app.services.task_service import (
+from app.services.core.task_service import (
     create_onboarding_task,
     get_all_onboarding_tasks,
     get_onboarding_task_by_id,

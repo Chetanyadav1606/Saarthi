@@ -7,10 +7,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
-from app.services.auth_service import decode_access_token, get_user_by_id
+from app.services.auth.auth_service import decode_access_token, get_user_by_id
 from app.models.user import User, UserRole
 from app.models.role import Permission, RolePermission, UserRoleLink, Role
-from app.services.rbac_service import get_user_permissions
+from app.services.auth.rbac_service import get_user_permissions
 
 security_scheme = HTTPBearer()
 

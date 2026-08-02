@@ -14,9 +14,9 @@ from sqlmodel import select
 from app.agents.state import AgentState
 from app.database import async_session
 from app.models.user import User
-from app.services.admission_assistant_service import process_admission_turn
-from app.services.input_sanitizer import sanitize_message
-from app.services.admission_questions import (
+from app.services.admission.admission_assistant_service import process_admission_turn
+from app.services.conversation.input_sanitizer import sanitize_message
+from app.services.admission.admission_questions import (
     QUESTIONS,
     get_category_labels,
     get_question_by_id,

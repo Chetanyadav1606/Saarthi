@@ -134,6 +134,7 @@ class DocumentExtractor:
             "gender": {"value": None, "confidence": 0.0},
             "address": {"value": None, "confidence": 0.0},
             "dob": {"value": None, "confidence": 0.0},
+            "masked_aadhaar": {"value": None, "confidence": 0.0},
         }
 
         # ---- Name ----
@@ -209,6 +210,12 @@ class DocumentExtractor:
             m_date = re.search(r"\b(\d{2}[/-]\d{2}[/-]\d{4})\b", text)
             if m_date:
                 result["dob"] = {"value": m_date.group(1), "confidence": 0.80}
+
+        # ---- Masked Aadhaar ----
+        m_aadhaar = re.search(r"\b(\d{4})\s?(\d{4})\s?(\d{4})\b", text)
+        if m_aadhaar:
+            masked = f"XXXX XXXX {m_aadhaar.group(3)}"
+            result["masked_aadhaar"] = {"value": masked, "confidence": 0.95}
 
         # ---- Address Splitting ----
         result["city"] = {"value": None, "confidence": 0.0}

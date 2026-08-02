@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
 import { api } from '@/lib/api'
@@ -101,12 +101,8 @@ function MessageBubble({ message }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       className={`flex items-start gap-3 ${isUser ? 'flex-row-reverse' : ''}`}
     >
-      <div className={`flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center ${
-        isUser
-          ? 'bg-gradient-to-br from-indigo-500 to-purple-600'
-          : 'bg-gradient-to-br from-emerald-400 to-teal-500'
-      } shadow-sm`}>
-        {isUser ? <User className="w-4 h-4 text-white" /> : <Bot className="w-4 h-4 text-white" />}
+      <div className={`flex-shrink-0 w-8 h-8 rounded-xl flex items-center justify-center bg-primary shadow-sm`}>
+        {isUser ? <User className="w-4 h-4 text-primary-foreground" /> : <Bot className="w-4 h-4 text-primary-foreground" />}
       </div>
       <div className={`max-w-[80%] ${isUser ? 'text-right' : ''}`}>
         <div className={`inline-block px-4 py-2.5 rounded-2xl text-sm leading-relaxed ${
@@ -142,8 +138,8 @@ function TypingIndicator() {
       animate={{ opacity: 1, y: 0 }}
       className="flex items-start gap-3"
     >
-      <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-sm">
-        <Bot className="w-4 h-4 text-white" />
+      <div className="flex-shrink-0 w-8 h-8 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+        <Bot className="w-4 h-4 text-primary-foreground" />
       </div>
       <div className="bg-accent px-4 py-3 rounded-2xl rounded-tl-md shadow-sm">
         <div className="flex gap-1">
@@ -157,7 +153,7 @@ function TypingIndicator() {
 }
 
 export default function ChatPage() {
-  return <AppShell><ChatContent /></AppShell>
+  return <AppShell><Suspense fallback={null}><ChatContent /></Suspense></AppShell>
 }
 
 function ChatContent() {
@@ -243,8 +239,8 @@ function ChatContent() {
         <div className="flex-shrink-0 px-4 sm:px-6 lg:px-8 py-3 border-b border-border bg-background/80 backdrop-blur-sm">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center shadow-sm">
-                <Bot className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
+                <Bot className="w-5 h-5 text-primary-foreground" />
               </div>
               <div>
                 <h2 className="text-lg font-semibold text-foreground">Ask Saarthi</h2>
@@ -464,7 +460,7 @@ function ChatContent() {
                 )}
               </div>
             ) : (
-              <div className="p-3 rounded-xl bg-gradient-card dark:bg-gradient-card-dark border border-indigo-200/50 dark:border-indigo-800/50">
+              <div className="p-3 rounded-xl bg-accent border border-indigo-200/50 dark:border-indigo-800/50">
                 <Award className="w-4 h-4 text-indigo-500 mb-2" />
                 <p className="text-xs text-muted-foreground leading-relaxed">
                   Upload documents in the Documents section to see your checklist status here.

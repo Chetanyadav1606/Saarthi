@@ -4,7 +4,7 @@ from PIL import Image
 import fitz
 
 sys.path.insert(0, ".")
-from app.services.extraction_schemas import format_vlm_prompt
+from app.services.extraction.extraction_schemas import format_vlm_prompt
 
 # Convert PDF to image
 doc = fitz.open(r"test pdf\SSC_LC.pdf")

@@ -16,13 +16,13 @@ import {
 } from 'lucide-react'
 
 const STATUS_CONFIG = {
-  not_applied: { label: 'Not Applied', color: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400', dot: 'bg-slate-400' },
+  not_applied: { label: 'Not Applied', color: 'bg-accent text-muted-foreground', dot: 'bg-muted-foreground' },
   applied: { label: 'Applied', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400', dot: 'bg-blue-500' },
   documents_uploaded: { label: 'Docs Uploaded', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
   documents_verified: { label: 'Verified', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400', dot: 'bg-indigo-500' },
   approved: { label: 'Approved', color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500' },
-  rejected: { label: 'Rejected', color: 'bg-red-100 dark:bg-red-500/10 text-red-700 dark:text-red-400', dot: 'bg-red-500' },
-  enrolled: { label: 'Enrolled', color: 'bg-purple-100 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400', dot: 'bg-purple-500' },
+  rejected: { label: 'Rejected', color: 'bg-accent text-destructive', dot: 'bg-destructive' },
+  enrolled: { label: 'Enrolled', color: 'bg-purple-100 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400', dot: 'bg-purple-700' },
 }
 
 const container = {
@@ -147,86 +147,116 @@ function AdminApplicationsContent() {
           <p className="text-sm text-muted-foreground">No applications match your current filters</p>
         </motion.div>
       ) : (
-        <motion.div variants={fadeUp}>
-          <Card>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-accent/30">
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Student</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden md:table-cell">Program</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Status</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden sm:table-cell">Progress</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Docs</th>
-                      <th className="text-right py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((app, idx) => {
-                      const status = STATUS_CONFIG[app.admission_status] || STATUS_CONFIG.not_applied
-                      return (
-                        <motion.tr
-                          key={app.id}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ delay: idx * 0.03 }}
-                          className="border-b border-border/50 hover:bg-accent/30 transition-colors cursor-pointer"
-                          onClick={() => router.push(`/admin/applications/${app.id}`)}
-                        >
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
-                                {(app.full_name || '?')[0].toUpperCase()}
+        <>
+          {/* Mobile card list */}
+          <motion.div variants={fadeUp} className="md:hidden space-y-3">
+            {filtered.map((app) => {
+              const status = STATUS_CONFIG[app.admission_status] || STATUS_CONFIG.not_applied
+              return (
+                <Card key={app.id} className="cursor-pointer hover:bg-accent/30 transition-colors" onClick={() => router.push(`/admin/applications/${app.id}`)}>
+                  <CardContent className="p-4">
+                    <div className="flex items-center gap-3 mb-3">
+                      <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0">
+                        {(app.full_name || '?')[0].toUpperCase()}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium text-foreground truncate">{app.full_name || 'Unknown'}</p>
+                        <p className="text-xs text-muted-foreground truncate">{app.email}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
+                    </div>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${status.color}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
+                        {status.label}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <div className="w-12 h-1.5 rounded-full bg-muted overflow-hidden">
+                          <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${app.pipeline_percent || 0}%` }} />
+                        </div>
+                        <span className="text-muted-foreground">{app.pipeline_percent || 0}%</span>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              )
+            })}
+          </motion.div>
+
+          {/* Desktop table */}
+          <motion.div variants={fadeUp} className="hidden md:block">
+            <Card>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-accent/30">
+                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Student</th>
+                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Program</th>
+                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Status</th>
+                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Progress</th>
+                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Docs</th>
+                        <th className="text-right py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.map((app, idx) => {
+                        const status = STATUS_CONFIG[app.admission_status] || STATUS_CONFIG.not_applied
+                        return (
+                          <motion.tr
+                            key={app.id}
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            transition={{ delay: idx * 0.03 }}
+                            className="border-b border-border/50 hover:bg-accent/30 transition-colors cursor-pointer"
+                            onClick={() => router.push(`/admin/applications/${app.id}`)}
+                          >
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0">
+                                  {(app.full_name || '?')[0].toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-sm font-medium text-foreground truncate">{app.full_name || 'Unknown'}</p>
+                                  <p className="text-xs text-muted-foreground truncate">{app.email}</p>
+                                </div>
                               </div>
-                              <div className="min-w-0">
-                                <p className="text-sm font-medium text-foreground truncate">{app.full_name || 'Unknown'}</p>
-                                <p className="text-xs text-muted-foreground truncate">{app.email}</p>
+                            </td>
+                            <td className="py-3 px-4 hidden lg:table-cell">
+                              <span className="text-sm text-foreground">{app.program_choice || '—'}</span>
+                            </td>
+                            <td className="py-3 px-4">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${status.color}`}>
+                                <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
+                                {status.label}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4">
+                              <div className="flex items-center gap-2">
+                                <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
+                                  <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${app.pipeline_percent || 0}%` }} />
+                                </div>
+                                <span className="text-xs text-muted-foreground">{app.pipeline_percent || 0}%</span>
                               </div>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 hidden md:table-cell">
-                            <span className="text-sm text-foreground">{app.program_choice || '—'}</span>
-                          </td>
-                          <td className="py-3 px-4">
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${status.color}`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
-                              {status.label}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 hidden sm:table-cell">
-                            <div className="flex items-center gap-2">
-                              <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
-                                <div
-                                  className="h-full rounded-full bg-primary transition-all"
-                                  style={{ width: `${app.pipeline_percent || 0}%` }}
-                                />
-                              </div>
-                              <span className="text-xs text-muted-foreground">{app.pipeline_percent || 0}%</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 hidden lg:table-cell">
-                            <span className="text-sm text-muted-foreground">{app.document_count || 0}</span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="gap-1.5"
-                              onClick={(e) => { e.stopPropagation(); router.push(`/admin/applications/${app.id}`) }}
-                            >
-                              <Eye className="w-3.5 h-3.5" /> Review
-                            </Button>
-                          </td>
-                        </motion.tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+                            </td>
+                            <td className="py-3 px-4 hidden lg:table-cell">
+                              <span className="text-sm text-muted-foreground">{app.document_count || 0}</span>
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <Button variant="ghost" size="sm" className="gap-1.5" onClick={(e) => { e.stopPropagation(); router.push(`/admin/applications/${app.id}`) }}>
+                                <Eye className="w-3.5 h-3.5" /> Review
+                              </Button>
+                            </td>
+                          </motion.tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          </motion.div>
+        </>
       )}
     </motion.div>
   )
