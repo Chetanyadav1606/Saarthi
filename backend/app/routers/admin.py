@@ -904,7 +904,7 @@ async def board_result_lookup(
                     "id": str(student.id) if student else None,
                     "full_name": student.full_name if student else fields.get("student_name"),
                     "email": student.email if student else None,
-                    "admission_status": student.admission_status.value if student else None,
+                    "admission_status": (student.admission_status.value if hasattr(student.admission_status, "value") else str(student.admission_status)) if student else None,
                 },
                 "board_data": {
                     "seat_number": fields.get("seat_number") or fields.get("roll_number", seat_number),
@@ -942,7 +942,7 @@ async def board_result_lookup(
                     "id": str(student.id) if student else None,
                     "full_name": student.full_name if student else app.full_name,
                     "email": student.email if student else app.email,
-                    "admission_status": student.admission_status.value if student else None,
+                    "admission_status": (student.admission_status.value if hasattr(student.admission_status, "value") else str(student.admission_status)) if student else None,
                 },
                 "board_data": {
                     "seat_number": seat_number,

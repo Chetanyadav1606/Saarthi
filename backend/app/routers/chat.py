@@ -29,7 +29,7 @@ from app.services.knowledge.rag_service import rag_service
 from app.services.knowledge.ollama_service import ollama_service
 from app.services.conversation.conversation_service import conversation_service
 from app.middleware.auth import get_current_user
-from app.models.user import User
+from app.models.user import User, AdmissionStatus
 
 router = APIRouter(prefix="/chat", tags=["Chat / Multi-Agent"])
 
@@ -138,10 +138,20 @@ async def chat_with_agent(
         conversation_id=str(conv.id),
         turn_count=conv.turn_count,
         user_role=current_user.role.value,
-        user_admission_status=current_user.admission_status.value,
+        user_admission_status=_admission_status_text(current_user.admission_status),
         user_onboarding_stage=current_user.stage.value,
         suggested_next_steps=suggested_steps,
     )
+
+
+def _admission_status_text(status) -> str:
+    """Normalize admission_status to a plain string.
+
+    The column uses `sa_type=AutoString` (models/user.py), so SQLAlchemy
+    returns a raw str at runtime even though the field is typed as the
+    AdmissionStatus enum — calling `.value` on it raises AttributeError.
+    """
+    return status.value if hasattr(status, "value") else str(status)
 
 
 def _get_suggested_next_steps(user: User) -> list:
@@ -167,42 +177,43 @@ def _get_suggested_next_steps(user: User) -> list:
             "Communicate with applicants needing documents",
         ]
 
-    # Student-specific steps based on admission status
+    # Student-specific steps based on admission status.
+    # Keys are the AdmissionStatus enum values (uppercase) as stored in the DB.
     stage_map = {
-        "not_applied": [
+        AdmissionStatus.NOT_APPLIED.value: [
             "Complete your admission application in the AI Admission section",
             "Upload required documents (marksheets, certificates, photo)",
             "Check eligibility requirements for your preferred branch",
         ],
-        "applied": [
+        AdmissionStatus.APPLIED.value: [
             "Upload remaining documents for verification",
             "Check your application status regularly",
             "Prepare for the next admission steps",
         ],
-        "documents_uploaded": [
+        AdmissionStatus.DOCUMENTS_UPLOADED.value: [
             "Wait for document verification by the admin team",
             "Check notification for verification updates",
             "Prepare original documents for physical verification",
         ],
-        "documents_verified": [
+        AdmissionStatus.DOCUMENTS_VERIFIED.value: [
             "Your documents are verified — awaiting admission decision",
             "Check application status in AI Admission section",
             "Prepare for admission confirmation steps",
         ],
-        "approved": [
+        AdmissionStatus.APPROVED.value: [
             "Download your admission letter from the portal",
             "Pay the admission fee to confirm your seat",
             "Apply for hostel accommodation if needed",
             "Complete your onboarding tasks in the My Tasks section",
         ],
-        "enrolled": [
+        AdmissionStatus.ENROLLED.value: [
             "Complete all remaining onboarding tasks",
             "Access your LMS portal for course materials",
             "Attend the orientation program",
             "Connect with your assigned faculty mentor",
         ],
     }
-    return stage_map.get(user.admission_status.value, [
+    return stage_map.get(_admission_status_text(user.admission_status), [
         "Visit the AI Admission section to start your application",
         "Ask Saarthi if you have any questions about the process",
     ])
