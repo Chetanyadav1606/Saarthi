@@ -9,6 +9,7 @@ import Sidebar from '@/components/Sidebar'
 import TopNavbar from '@/components/TopNavbar'
 import { cn } from '@/lib/utils'
 import { motion, AnimatePresence } from 'framer-motion'
+import ForbiddenPage from '@/components/ForbiddenPage'
 
 const PUBLIC_PATHS = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
 
@@ -41,12 +42,14 @@ function ShellContent({ children }) {
       }
     }
   }, [user, loading, router, pathname, getDashboard])
+  const unauthorized = user && !PUBLIC_PATHS.includes(pathname) && !isRouteAuthorized(user.role, pathname);
 
   useEffect(() => { closeMobile() }, [pathname])
   useEffect(() => {
     return () => { document.body.style.overflow = '' }
   }, [])
 
+  if (unauthorized) return <ForbiddenPage />;
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-background">

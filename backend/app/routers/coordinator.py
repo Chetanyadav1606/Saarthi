@@ -33,7 +33,7 @@ async def coordinator_dashboard(
     pending_review = (
         await session.execute(
             select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED,
+                User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value,
                 User.role == UserRole.STUDENT,
             )
         )
@@ -42,7 +42,7 @@ async def coordinator_dashboard(
     approved = (
         await session.execute(
             select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.APPROVED,
+                User.admission_status == AdmissionStatus.APPROVED.value,
                 User.role == UserRole.STUDENT,
             )
         )
@@ -51,7 +51,7 @@ async def coordinator_dashboard(
     enrolled = (
         await session.execute(
             select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.ENROLLED,
+                User.admission_status == AdmissionStatus.ENROLLED.value,
                 User.role == UserRole.STUDENT,
             )
         )

@@ -4,7 +4,7 @@ Support tickets router — create, list, update, and manage helpdesk tickets.
 
 import uuid
 from typing import List, Optional
-from datetime import datetime, timezone
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -39,6 +39,27 @@ async def create_ticket(
     )
     session.add(new_ticket)
     await session.flush()
+
+    # Notify all admins a new ticket needs attention (persist → commit → emit).
+    from app.models.user import UserRole
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    admin_ids = await notification_service.get_user_ids_for_role(session, UserRole.ADMIN)
+    if admin_ids:
+        admin_notices = await notification_service.create_many(
+            session,
+            recipient_ids=admin_ids,
+            sender_id=current_user.id,
+            n_type="system_alert",
+            title="New support ticket",
+            body=f"[{ticket.priority.value if hasattr(ticket.priority, 'value') else ticket.priority}] {ticket.subject}",
+            payload={"route": "/admin/tickets", "ticket_id": str(new_ticket.id)},
+        )
+        await session.commit()
+        for n in admin_notices:
+            await emit_notification(str(n.recipient_id), _serialize_notification(n))
+
     return SupportTicketRead.model_validate(new_ticket)
 
 
@@ -126,6 +147,24 @@ async def update_ticket(
     ticket.updated_at = datetime.utcnow()
     session.add(ticket)
     await session.flush()
+
+    # Notify the requester when a ticket is resolved/closed.
+    if update_data.get("status") in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+        from app.services.notification.notification_service import notification_service
+        from app.socket.manager import emit_notification, _serialize_notification
+
+        status_label = update_data.get("status")
+        notice = await notification_service.create(
+            session,
+            recipient_id=ticket.user_id,
+            sender_id=_staff.id,
+            n_type="system_alert",
+            title="Ticket resolved",
+            body=f"Your support ticket '{ticket.subject}' was marked {status_label}.",
+            payload={"route": "/tickets", "ticket_id": str(ticket.id)},
+        )
+        await session.commit()
+        await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
 
     return SupportTicketRead.model_validate(ticket)
 

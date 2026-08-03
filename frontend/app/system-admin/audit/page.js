@@ -1,18 +1,59 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Search, Shield } from 'lucide-react'
+import { Search, Shield, Loader2 } from 'lucide-react'
+import AppShell from '@/components/AppShell'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function SysAdminAudit() {
-  const logs = [
-    { user: 'admin@college.ac.in', action: 'User Login', resource: 'Auth', details: 'Successful login from 192.168.1.1', time: '2026-05-14 14:32:00', status: 'success' },
-    { user: 'system', action: 'Role Update', resource: 'RBAC', details: 'Permission updated for admin role', time: '2026-05-14 13:15:00', status: 'success' },
-    { user: 'coordinator@college.ac.in', action: 'Document Verify', resource: 'Documents', details: 'Document #1024 verified', time: '2026-05-14 12:00:00', status: 'success' },
-    { user: 'unknown', action: 'Failed Login', resource: 'Auth', details: 'Invalid credentials for admin@college.ac.in', time: '2026-05-14 11:45:00', status: 'error' },
-  ]
+  return <AppShell><SysAdminAuditContent /></AppShell>
+}
+
+function SysAdminAuditContent() {
+  const [logs, setLogs] = useState([])
+  const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [search, setSearch] = useState('')
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const token = localStorage.getItem('token')
+        const res = await fetch(`${API_BASE}/sysadmin/audit`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+        if (res.ok) {
+          const data = await res.json()
+          setLogs(data.logs || [])
+          setMessage(data.message || '')
+        }
+      } catch (e) {
+        console.error('Failed to load audit logs', e)
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [])
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-[50vh]">
+        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+        <span className="ml-2 text-muted-foreground">Loading audit logs...</span>
+      </div>
+    )
+  }
+
+  const filtered = logs.filter(log =>
+    (log.user || '').toLowerCase().includes(search.toLowerCase()) ||
+    (log.action || '').toLowerCase().includes(search.toLowerCase()) ||
+    (log.resource || '').toLowerCase().includes(search.toLowerCase())
+  )
 
   return (
     <div className="space-y-6">
@@ -26,7 +67,7 @@ export default function SysAdminAudit() {
 
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <Input placeholder="Search audit logs..." className="pl-9" />
+        <Input placeholder="Search audit logs..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
       </div>
 
       <Card>
@@ -44,7 +85,7 @@ export default function SysAdminAudit() {
                 </tr>
               </thead>
               <tbody>
-                {logs.map((log, i) => (
+                {filtered.map((log, i) => (
                   <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
                     <td className="py-3 px-4 text-slate-900 dark:text-white">{log.user}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{log.action}</td>
@@ -56,6 +97,14 @@ export default function SysAdminAudit() {
                     </td>
                   </tr>
                 ))}
+                {filtered.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
+                      <p>No audit logs found.</p>
+                      {message && <p className="text-xs mt-1 text-slate-400">({message})</p>}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

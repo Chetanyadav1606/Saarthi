@@ -32,7 +32,11 @@ const fadeUp = {
 }
 
 export default function MentorDashboard() {
-  return <AppShell><MentorContent /></AppShell>
+  return (
+    <AppShell>
+      <MentorContent />
+    </AppShell>
+  )
 }
 
 function MentorContent() {
@@ -42,17 +46,29 @@ function MentorContent() {
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
+useEffect(() => {
     async function load() {
       try {
         const token = localStorage.getItem('token')
         const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [statsRes, studentsRes] = await Promise.all([
+        const [statsRes, studentsRes, notesRes] = await Promise.all([
           fetch(`${API_BASE}/mentor/stats`, { headers }),
           fetch(`${API_BASE}/mentor/students`, { headers }),
+          fetch(`${API_BASE}/mentor/notes`, { headers }),
         ])
         if (statsRes.ok) setStats(await statsRes.json())
         if (studentsRes.ok) setStudents(await studentsRes.json())
+        if (notesRes.ok) {
+          const notes = await notesRes.json()
+          if (notes.length > 0) {
+            const uniqueStudents = notes.slice(0, 5).map(n => ({
+              id: n.student_id,
+              full_name: n.student_name || 'Unknown',
+              email: n.student_email || '',
+            }))
+            setStudents(uniqueStudents)
+          }
+        }
       } catch (e) {
         console.error('Failed to load mentor data', e)
       } finally {

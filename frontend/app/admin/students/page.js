@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Search, Users, FileText, Eye, Loader2, ArrowLeft, Download, AlertCircle, ChevronRight } from 'lucide-react'
+import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
@@ -133,6 +134,10 @@ function StudentCard({ s, onViewDocs }) {
 }
 
 export default function AdminStudents() {
+  return <AppShell><AdminStudentsContent /></AppShell>
+}
+
+function AdminStudentsContent() {
   const router = useRouter()
   const [students, setStudents] = useState([])
   const [search, setSearch] = useState('')

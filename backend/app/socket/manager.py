@@ -1,6 +1,8 @@
+import uuid
 import logging
 import socketio
 from app.services.auth.auth_service import decode_access_token
+from app.database import async_session
 
 logger = logging.getLogger(__name__)
 
@@ -24,11 +26,14 @@ async def connect(sid, environ, auth):
     try:
         payload = decode_access_token(token)
         user_id = payload.get("sub")
+        role = payload.get("role")
         if not user_id:
             raise ValueError("No user ID in token")
-        await sio.save_session(sid, {"user_id": user_id})
+        await sio.save_session(sid, {"user_id": user_id, "role": role})
         await sio.enter_room(sid, f"user:{user_id}")
-        logger.info(f"User {user_id} connected via socket (sid={sid})")
+        if role:
+            await sio.enter_room(sid, f"role:{role}")
+        logger.info(f"User {user_id} connected via socket (sid={sid}, role={role})")
     except Exception as e:
         logger.warning(f"Socket connection {sid} rejected: {e}")
         raise socketio.exceptions.ConnectionRefusedError("Invalid token")
@@ -46,6 +51,7 @@ async def join_conversation(sid, data):
     conversation_id = data.get("conversation_id")
     if conversation_id:
         await sio.enter_room(sid, f"conversation:{conversation_id}")
+
 
 @sio.event
 async def typing_start(sid, data):
@@ -74,6 +80,8 @@ async def typing_stop(sid, data):
             skip_sid=sid,
         )
 
+
+# ─── Chat helpers (existing) ──────────────────────────────────────
 
 async def notify_new_message(conversation_id: str, message_data: dict, sender_id: str, receiver_id: str):
     await sio.emit(
@@ -106,4 +114,93 @@ async def notify_messages_read(conversation_id: str, read_by_user_id: str, other
     )
 
 
+# ─── Notification emit helpers ────────────────────────────────────
+# All DB persistence happens BEFORE these helpers are called. Emits are a
+# live-delivery optimization, never the source of truth.
 
+async def emit_to_user(user_id, event: str, payload: dict):
+    await sio.emit(event, payload, room=f"user:{user_id}")
+
+
+async def emit_to_role(role: str, event: str, payload: dict):
+    await sio.emit(event, payload, room=f"role:{role}")
+
+
+async def emit_notification(user_id, notification: dict):
+    await emit_to_user(user_id, "notification:new", notification)
+
+
+async def emit_unread_count(user_id):
+    from app.services.notification.notification_service import notification_service
+    async with async_session() as session:
+        total = await notification_service.get_unread_count(session, user_id)
+    await emit_to_user(user_id, "notification:unread_count", {"total_unread": total})
+
+
+async def emit_notification_read(user_id, notification_id: str):
+    await emit_to_user(user_id, "notification:read", {"id": notification_id})
+
+
+def _serialize_notification(n) -> dict:
+    return {
+        "id": str(n.id),
+        "recipient_id": str(n.recipient_id),
+        "sender_id": str(n.sender_id) if n.sender_id else None,
+        "type": n.type,
+        "title": n.title,
+        "body": n.body,
+        "payload": n.payload,
+        "is_read": n.is_read,
+        "created_at": n.created_at.isoformat() if n.created_at else None,
+    }
+
+
+# ─── Client → server notification events ──────────────────────────
+# DB update first (atomic in its own session+commit), then emit back.
+
+@sio.on("notification:mark_read")
+async def notification_mark_read(sid, data):
+    session = await sio.get_session(sid)
+    user_id = session.get("user_id")
+    notification_id = (data or {}).get("id")
+    if not user_id or not notification_id:
+        return
+    try:
+        nid = uuid.UUID(str(notification_id))
+    except (ValueError, TypeError):
+        logger.warning(f"Invalid notification id in mark_read: {notification_id}")
+        return
+
+    from app.models.notification import Notification
+    from sqlmodel import select
+
+    async with async_session() as db:
+        stmt = select(Notification).where(Notification.id == nid)
+        result = await db.execute(stmt)
+        n = result.scalar_one_or_none()
+        if n and str(n.recipient_id) == user_id and not n.is_read:
+            n.is_read = True
+            db.add(n)
+            await db.commit()
+            await emit_to_user(user_id, "notification:read", {"id": str(n.id)})
+            await emit_unread_count(user_id)
+
+
+@sio.on("notification:mark_all_read")
+async def notification_mark_all_read(sid, data=None):
+    session = await sio.get_session(sid)
+    user_id = session.get("user_id")
+    if not user_id:
+        return
+
+    from app.models.notification import Notification
+    from sqlmodel import update
+
+    async with async_session() as db:
+        await db.execute(
+            update(Notification)
+            .where(Notification.recipient_id == uuid.UUID(user_id), Notification.is_read == False)  # noqa: E712
+            .values(is_read=True)
+        )
+        await db.commit()
+        await emit_unread_count(user_id)

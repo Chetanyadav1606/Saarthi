@@ -1,3 +1,4 @@
+@import '@/app/design_tokens.css';
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
@@ -8,51 +9,51 @@
   :root {
     --font-sans: 'Inter', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', monospace;
-    --radius: 0.625rem;
+    --radius: 0.5rem;
 
-    --background: 0 0% 98%;
-    --foreground: 222 47% 11%;
+    --background: 0 0% 100%;
+    --foreground: 224 71.4% 4.1%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
+    --card-foreground: 224 71.4% 4.1%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 224 71.4% 4.1%;
 
-    --primary: 239 84% 67%;
+    --primary: 239 84% 55%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 210 40% 96%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 220 14.3% 95.9%;
+    --secondary-foreground: 220.9 39.3% 11%;
 
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    --muted: 220 14.3% 95.9%;
+    --muted-foreground: 220 8.9% 46.1%;
 
-    --accent: 239 84% 95%;
-    --accent-foreground: 239 84% 40%;
+    --accent: 239 50% 92%;
+    --accent-foreground: 239 84% 55%;
 
-    --destructive: 0 84% 60%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 0 0% 98%;
 
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 239 84% 67%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 239 84% 55%;
 
-    --sidebar: 0 0% 100%;
-    --sidebar-foreground: 222 47% 11%;
-    --sidebar-muted: 210 40% 96%;
-    --sidebar-accent: 239 84% 95%;
-    --sidebar-border: 214 32% 91%;
+    --sidebar: 222 47% 98%;
+    --sidebar-foreground: 222 47% 10%;
+    --sidebar-muted: 220 14.3% 95.9%;
+    --sidebar-accent: 239 50% 92%;
+    --sidebar-border: 214.3 31.8% 91.4%;
 
     --success: 142 71% 45%;
     --warning: 38 92% 50%;
     --info: 217 91% 60%;
 
-    --chart-1: 239 84% 67%;
-    --chart-2: 142 71% 45%;
-    --chart-3: 38 92% 50%;
-    --chart-4: 0 84% 60%;
-    --chart-5: 262 83% 58%;
+    --chart-1: 239 84% 60%;
+    --chart-2: 142 71% 40%;
+    --chart-3: 38 92% 45%;
+    --chart-4: 0 63% 45%;
+    --chart-5: 262 83% 52%;
   }
 
   .dark {
@@ -122,14 +123,14 @@
 
 @layer components {
   .glass {
-    @apply bg-white/80 backdrop-blur-xl border border-white/20 shadow-lg;
+    @apply bg-white/85 backdrop-blur-lg border border-white/20 shadow-lg;
   }
   .dark .glass {
     @apply bg-slate-900/80 backdrop-blur-xl border border-slate-800/50 shadow-lg;
   }
 
   .glass-card {
-    @apply bg-white/60 backdrop-blur-xl border border-white/20 shadow-soft;
+    @apply bg-white/65 backdrop-blur-lg border border-white/20 shadow-soft;
   }
   .dark .glass-card {
     @apply bg-slate-900/60 backdrop-blur-xl border border-slate-800/30 shadow-soft;

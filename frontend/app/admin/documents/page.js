@@ -123,7 +123,7 @@ function AdminDocumentsContent() {
     </div>
   )
 
-  const pending = allDocs.filter(d => d.status === 'uploaded' || d.status === 'processing')
+  const pending = allDocs.filter(d => d.status === 'uploaded' || d.status === 'processing' || d.status === 'extraction_completed')
   const verified = allDocs.filter(d => d.status === 'verified')
   const rejected = allDocs.filter(d => d.status === 'rejected')
 

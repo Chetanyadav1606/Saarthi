@@ -1,28 +1,38 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
-import { Search, MessageCircle, Trash2, Lock, Send } from 'lucide-react'
+import { Search, MessageCircle, Trash2, Lock, Send, Megaphone } from 'lucide-react'
 import BackButton from '@/components/BackButton'
 import AppShell from '@/components/AppShell'
 import { api, messages as messagesApi } from '@/lib/api'
 
 export default function MentorStudents() {
+  const router = useRouter()
   const [students, setStudents] = useState([])
+  const [stats, setStats] = useState(null)
   const [search, setSearch] = useState('')
   const [messageModalOpen, setMessageModalOpen] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState(null)
   const [message, setMessage] = useState('')
+  const [broadcastModalOpen, setBroadcastModalOpen] = useState(false)
+  const [broadcastMessage, setBroadcastMessage] = useState('')
+  const [broadcastError, setBroadcastError] = useState(null)
+  const [broadcasting, setBroadcasting] = useState(false)
+  const [broadcastResult, setBroadcastResult] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
         const data = await api.get('/mentor/students')
         setStudents(data || [])
+        const stats = await api.get('/mentor/stats')
+        setStats(stats || {})
       } catch (e) { console.error(e) }
     }
     load()
@@ -61,6 +71,23 @@ export default function MentorStudents() {
     }
   }
 
+  const handleBroadcast = async () => {
+    if (!broadcastMessage.trim() || broadcasting || students.length === 0) return
+    setBroadcasting(true)
+    setBroadcastError(null)
+    setBroadcastResult(null)
+    try {
+      const res = await messagesApi.sendBatch(broadcastMessage)
+      setBroadcastResult(res)
+      setBroadcastMessage('')
+    } catch (e) {
+      console.error(e)
+      setBroadcastError(e.message || 'Failed to send broadcast')
+    } finally {
+      setBroadcasting(false)
+    }
+  }
+
   return (
     <AppShell>
     <div className="space-y-6">
@@ -72,6 +99,11 @@ export default function MentorStudents() {
             <p className="text-sm text-slate-500 dark:text-slate-400">View and manage your assigned students</p>
           </div>
         </div>
+        {students.length > 0 && (
+          <Button onClick={() => { setBroadcastModalOpen(true); setBroadcastResult(null); setBroadcastError(null); }}>
+            <Megaphone className="w-4 h-4 mr-1" /> Message All ({students.length})
+          </Button>
+        )}
       </div>
 
       <div className="relative max-w-sm">
@@ -98,6 +130,9 @@ export default function MentorStudents() {
               <div className="mt-4 flex items-center justify-between text-sm pt-4 border-t border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">{s.department || 'No department'}</span>
                 <div className="flex gap-2">
+                  <Button variant="outline" size="sm" onClick={() => router.push(`/mentor/students/${s.id}`)}>
+                    View
+                  </Button>
                   <Button variant="ghost" size="sm" onClick={() => handleRemove(s.id)} className="text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
                     <Trash2 className="w-4 h-4 mr-1" /> Remove
                   </Button>
@@ -152,6 +187,56 @@ export default function MentorStudents() {
               {sending ? 'Sending...' : 'Send Securely'}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={broadcastModalOpen} onOpenChange={(open) => { setBroadcastModalOpen(open); if (!open) setBroadcastResult(null); }}>
+        <DialogContent aria-describedby={undefined} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Megaphone className="w-5 h-5 text-indigo-500" />
+              Message All Students
+            </DialogTitle>
+            <DialogDescription className="sr-only">
+              Send a broadcast message to all {students.length} assigned students
+            </DialogDescription>
+          </DialogHeader>
+          {broadcastResult ? (
+            <div className="py-6 text-center">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-900/30 flex items-center justify-center mx-auto mb-3">
+                <Send className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+              </div>
+              <p className="font-medium text-slate-900 dark:text-white">Broadcast sent</p>
+              <p className="text-xs text-slate-500 mt-1">
+                Your message was delivered to {broadcastResult.sent_count || 0} student(s).
+              </p>
+              <Button className="mt-4" onClick={() => setBroadcastModalOpen(false)}>Done</Button>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-4">
+                <p className="text-xs text-slate-500">
+                  This will send a message to all {students.length} student(s) assigned to you. Each student receives a private copy in their own conversation.
+                </p>
+                <textarea
+                  className="flex min-h-[120px] w-full rounded-md border border-slate-200 bg-transparent px-3 py-2 text-sm shadow-sm placeholder:text-slate-500 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-800 dark:placeholder:text-slate-400"
+                  placeholder="Type your broadcast message here..."
+                  value={broadcastMessage}
+                  onChange={(e) => setBroadcastMessage(e.target.value)}
+                />
+              </div>
+              {broadcastError && (
+                <p className="text-xs text-red-500 px-1 -mt-2">{broadcastError}</p>
+              )}
+              <DialogFooter className="sm:justify-end">
+                <Button variant="outline" onClick={() => { setBroadcastModalOpen(false); setBroadcastError(null) }}>Cancel</Button>
+                <Button onClick={handleBroadcast} disabled={broadcasting || !broadcastMessage.trim()} className="bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-50">
+                  <Send className="w-4 h-4 mr-2" />
+                  {broadcasting ? 'Sending...' : `Send to ${students.length} Student(s)`}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </div>

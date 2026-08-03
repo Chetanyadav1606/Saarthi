@@ -8,17 +8,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, require_mentor
 from app.models.user import User
 from app.models.conversation_participant import ConversationParticipant
 from app.services.conversation.message_service import message_service
+from app.services.conversation.mentor_message_service import mentor_message_service
 from app.schemas.message import (
     MessageSend,
+    BatchMessageSend,
     MessageResponse,
     UnreadCountResponse,
     ContactResponse,
 )
-from app.socket.manager import notify_new_message, notify_messages_read
+from app.socket.manager import notify_messages_read
 
 router = APIRouter(prefix="/messages", tags=["Messages"])
 
@@ -64,11 +66,24 @@ async def send_message(
         message = await message_service.send_message(
             session, current_user, msg.receiver_id, msg.content
         )
-        await session.commit()
-        await session.refresh(message)
 
         from app.models.message_conversation import MessageConversation
         conv = await session.get(MessageConversation, message.conversation_id)
+
+        # Persist notification in the SAME transaction as the message (single commit).
+        from app.services.notification.notification_service import notification_service
+        notification = await notification_service.create(
+            session,
+            recipient_id=msg.receiver_id,
+            sender_id=current_user.id,
+            n_type="message",
+            title=f"New message from {current_user.full_name}",
+            body=msg.content[:500],
+            payload={"route": "/messages", "conversation_id": str(conv.id)},
+        )
+
+        await session.commit()
+        await session.refresh(message)
 
         from app.schemas.message import MessageResponse as MR
         message_data = MR.model_validate(message).model_dump(mode="json")
@@ -78,18 +93,75 @@ async def send_message(
             "last_message_at": conv.last_message_at.isoformat() if conv.last_message_at else None,
         }
 
+        from app.socket.manager import notify_new_message, emit_notification, _serialize_notification
         await notify_new_message(
             conversation_id=str(message.conversation_id),
             message_data=message_data,
             sender_id=str(current_user.id),
             receiver_id=str(msg.receiver_id),
         )
+        # Live delivery only — the notification row is already committed above.
+        await emit_notification(str(msg.receiver_id), _serialize_notification(notification))
 
         return message
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
+
+
+@router.post("/mentor/batch")
+async def mentor_batch_message(
+    msg: BatchMessageSend,
+    session: AsyncSession = Depends(get_session),
+    mentor: User = Depends(require_mentor),
+):
+    """Mentor broadcasts a message to all (or a subset of) assigned students."""
+    try:
+        result = await mentor_message_service.send_to_students(
+            session, mentor, msg.content, msg.student_ids
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
+
+    await session.commit()
+
+    from app.schemas.message import MessageResponse as MR
+    from app.socket.manager import (
+        notify_new_message,
+        emit_notification,
+        _serialize_notification,
+    )
+
+    sent = []
+    for message, student in result["messages"]:
+        message_data = MR.model_validate(message).model_dump(mode="json")
+        message_data["conversation"] = {
+            "id": str(message.conversation_id),
+            "type": "direct",
+        }
+        await notify_new_message(
+            conversation_id=str(message.conversation_id),
+            message_data=message_data,
+            sender_id=str(mentor.id),
+            receiver_id=str(student.id),
+        )
+        sent.append({
+            "student_id": str(student.id),
+            "conversation_id": str(message.conversation_id),
+            "message_id": str(message.id),
+        })
+
+    for notice in result["notifications"]:
+        await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
+    return {
+        "message": f"Message sent to {len(sent)} student(s)",
+        "sent_count": len(sent),
+        "recipients": sent,
+    }
 
 
 @router.patch("/conversations/{conversation_id}/read")

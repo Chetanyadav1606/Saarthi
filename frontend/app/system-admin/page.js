@@ -1,4 +1,10 @@
-'use client'
+'use client';
+
+export const metadata = {
+  title: 'Saarthi — System Admin | Dashboard',
+  description: 'System administration dashboard for platform oversight.'
+};
+
 
 import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/auth'
@@ -119,12 +125,23 @@ function SystemAdminContent() {
     )
   }
 
-  const totalUsers = dashboard?.total_users || 0
-  const totalRoles = dashboard?.total_roles || roles.length || 5
-  const totalPermissions = dashboard?.total_permissions || 30
+  const totalUsers = dashboard?.users?.total || 0
+  const totalRoles = dashboard?.roles?.total || roles.length || 5
+  const totalPermissions = dashboard?.permissions?.total || 30
   const auditEntries = dashboard?.audit_entries || 0
   const activeSessions = dashboard?.active_sessions || 0
   const dbSize = dashboard?.db_size || '2.4 GB'
+
+  const dynamicServices = [
+    { name: 'API Gateway', icon: Globe, status: 'operational', uptime: '99.9%', latency: '12ms' },
+    { name: 'PostgreSQL DB', icon: Database, status: dashboard?.database?.status === 'connected' ? 'operational' : 'offline', uptime: '99.8%', latency: '3ms' },
+    { name: 'Vector Store (ChromaDB)', icon: HardDrive, status: 'operational', uptime: '99.5%', latency: '45ms' },
+    { name: 'Auth Service (JWT)', icon: Lock, status: 'operational', uptime: '99.9%', latency: '8ms' },
+    { name: 'Redis Cache', icon: Zap, status: 'operational', uptime: '97.2%', latency: '2ms' },
+    { name: 'AI Pipeline (LangGraph)', icon: Cpu, status: 'operational', uptime: '99.7%', latency: '120ms' },
+    { name: 'File Storage', icon: Server, status: 'operational', uptime: '99.9%', latency: '25ms' },
+    { name: 'Email Service (SMTP)', icon: Mail, status: 'operational', uptime: '99.6%', latency: '180ms' },
+  ]
 
   const roleColors = {
     student: 'bg-indigo-500',
@@ -179,7 +196,7 @@ function SystemAdminContent() {
             </Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {SERVICES.map((svc, i) => {
+            {dynamicServices.map((svc, i) => {
               const SvgIcon = svc.icon
               const isOp = svc.status === 'operational'
               return (

@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import init_db, close_db
-from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge
+from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications
 
 settings = get_settings()
 
@@ -205,6 +205,7 @@ app.include_router(coordinator.router, prefix="/api/v1")
 app.include_router(sysadmin.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
 app.include_router(merge.router, prefix="/api/v1")
+app.include_router(notifications.router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Health"])

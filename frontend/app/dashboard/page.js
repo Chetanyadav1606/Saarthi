@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { motion, AnimatePresence } from 'framer-motion'
+import { useToast } from '@/components/ui/Toast'
+import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import {
   Send, Loader2, Sparkles, CheckCircle2, Bot, User,
   ChevronRight, ArrowRight, School, FileText, GraduationCap,
@@ -51,6 +53,7 @@ export default function StudentDashboard() {
 function StudentDashboardContent() {
   const { user } = useAuth()
   const router = useRouter()
+  const { addToast } = useToast()
   const [application, setApplication] = useState(null)
   const [loading, setLoading] = useState(true)
   const [messages, setMessages] = useState([])
@@ -156,7 +159,25 @@ function StudentDashboardContent() {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSend() }
   }
 
-  const handleSubmit = async () => { router.push('/dashboard') }
+  const handleSubmit = async () => {
+    try {
+      setSending(true)
+      const cleanedData = { ...application }
+      delete cleanedData.id
+      delete cleanedData.user_id
+      delete cleanedData.pipeline_percent
+      delete cleanedData.updated_at
+
+      await admissionApi.patchApplication(cleanedData)
+      addToast('Application submitted successfully!', 'success')
+      router.push('/admission?step=3')
+    } catch (err) {
+      console.error('Error submitting application:', err)
+      addToast('Submission failed: ' + err.message, 'error')
+    } finally {
+      setSending(false)
+    }
+  }
 
   if (loading) {
     return (
@@ -263,7 +284,7 @@ function StudentDashboardContent() {
                           : 'bg-accent text-foreground rounded-tl-sm border border-border/50'
                   }`}>
                     <div className="prose prose-sm dark:prose-invert max-w-none [&_strong]:font-semibold">
-                      {msg.content}
+                      <MarkdownRenderer content={msg.content} />
                     </div>
                   </div>
                 </motion.div>

@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useEffect, useState, useRef } from 'react'
-import { useRouter } from 'next/navigation'
+import { useCallback, useEffect, useState, useRef, Suspense } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
 import { admission as admissionApi, documents as docsApi } from '@/lib/api'
@@ -11,6 +11,7 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Card, CardContent } from '@/components/ui/card'
 import { useToast } from '@/components/ui/Toast'
+import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Send, Loader2, Sparkles, CheckCircle2, Bot, User,
@@ -72,16 +73,33 @@ const FORM_SECTIONS = [
 ]
 
 export default function AdmissionPage() {
-  return <AppShell><AdmissionContent /></AppShell>
+  return (
+    <AppShell>
+      <Suspense fallback={null}>
+        <AdmissionContent />
+      </Suspense>
+    </AppShell>
+  )
 }
 
 function AdmissionContent() {
   const { user } = useAuth()
   const router = useRouter()
   const { addToast } = useToast()
+  const searchParams = useSearchParams()
+  const stepParam = searchParams.get('step')
   
   // Steps: 1 = Upload, 2 = Verify & Edit, 3 = Submitted
   const [currentStep, setCurrentStep] = useState(1)
+
+  useEffect(() => {
+    if (stepParam) {
+      const parsedStep = parseInt(stepParam)
+      if (!isNaN(parsedStep)) {
+        setCurrentStep(parsedStep)
+      }
+    }
+  }, [stepParam])
   const [loading, setLoading] = useState(true)
   const [formData, setFormData] = useState({})
   
@@ -1007,7 +1025,7 @@ function AdmissionContent() {
                             ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-200/50 dark:border-emerald-800/50 rounded-tl-none'
                             : 'bg-accent text-foreground rounded-tl-none border border-border/40'
                       }`}>
-                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                        <MarkdownRenderer content={msg.content} />
                       </div>
                     </div>
                   ))}

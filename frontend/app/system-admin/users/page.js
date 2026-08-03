@@ -9,12 +9,17 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Search, Shield, Pencil, Trash2, UserCog, Loader2 } from 'lucide-react'
+import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 const ROLES = ['student', 'admin', 'mentor', 'system_admin', 'department_coordinator']
 
 export default function SysAdminUsers() {
+  return <AppShell><SysAdminUsersContent /></AppShell>
+}
+
+function SysAdminUsersContent() {
   const [users, setUsers] = useState([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)

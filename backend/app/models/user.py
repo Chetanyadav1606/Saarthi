@@ -2,7 +2,7 @@ import uuid
 import enum
 from datetime import datetime, timezone
 from typing import Optional, List, TYPE_CHECKING
-from sqlmodel import SQLModel, Field, Relationship
+from sqlmodel import SQLModel, Field, Relationship, AutoString
 
 if TYPE_CHECKING:
     from app.models.task import UserTask
@@ -58,7 +58,7 @@ class User(SQLModel, table=True):
     admission_id: Optional[str] = Field(default=None, max_length=50, index=True)
 
     # Admission flow
-    admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED)
+    admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED, sa_type=AutoString)
 
     # Mentor assignment (FK to another user)
     mentor_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id", index=True)

@@ -8,10 +8,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Users, Plus, Loader2, UserPlus } from 'lucide-react'
 import BackButton from '@/components/BackButton'
+import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function AdminMentors() {
+  return <AppShell><AdminMentorsContent /></AppShell>
+}
+
+function AdminMentorsContent() {
   const [mentors, setMentors] = useState([])
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)

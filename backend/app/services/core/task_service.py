@@ -160,3 +160,72 @@ async def get_onboarding_progress(
         "in_progress": total - completed - pending - overdue,
         "percentage": round((completed / total) * 100, 1),
     }
+
+
+async def auto_update_user_tasks(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """
+    Scan user's documents and status to auto-complete onboarding tasks.
+    """
+    # 1. Fetch user tasks with templates
+    user_tasks = await get_user_tasks(session, user_id)
+    if not user_tasks:
+        return
+
+    # 2. Fetch user's documents
+    from app.models.document import Document, DocumentStatus
+    doc_statement = select(Document).where(Document.user_id == user_id)
+    doc_result = await session.execute(doc_statement)
+    documents = doc_result.scalars().all()
+
+    # Check uploaded/verified/extraction_completed document types
+    uploaded_types = {
+        d.document_type for d in documents
+        if d.status in (DocumentStatus.UPLOADED, DocumentStatus.VERIFIED, DocumentStatus.EXTRACTION_COMPLETED)
+    }
+
+    # 3. Fetch user details for checking fees and stages
+    from app.models.user import User, AdmissionStatus
+    user_statement = select(User).where(User.id == user_id)
+    user_result = await session.execute(user_statement)
+    user = user_result.scalar_one_or_none()
+
+    has_updates = False
+
+    # Map task titles to completion check functions/conditions
+    for ut in user_tasks:
+        if ut.status == TaskStatus.COMPLETED or not ut.task:
+            continue
+
+        title = ut.task.title
+        should_complete = False
+
+        # --- Document Task Criteria ---
+        if title == "Upload 10th Marksheet" and "ssc_marksheet" in uploaded_types:
+            should_complete = True
+        elif title == "Upload 12th Marksheet" and "hsc_marksheet" in uploaded_types:
+            should_complete = True
+        elif title == "Upload Entrance Exam Scorecard" and any(t in uploaded_types for t in ("jee_scorecard", "mht_cet_scorecard")):
+            should_complete = True
+        elif title == "Upload Aadhaar Card" and "aadhaar" in uploaded_types:
+            should_complete = True
+        elif title == "Upload Passport-Size Photo" and "photograph" in uploaded_types:
+            should_complete = True
+        elif title == "Upload Caste Certificate" and any(t in uploaded_types for t in ("caste_certificate", "ews_certificate")):
+            should_complete = True
+
+        # --- Fee / Stage Criteria ---
+        elif user:
+            if title == "Pay Admission Fee" and user.admission_status == AdmissionStatus.ENROLLED:
+                should_complete = True
+            elif title == "Setup College Email & LMS Account" and user.admission_status == AdmissionStatus.ENROLLED:
+                should_complete = True
+
+        if should_complete:
+            ut.status = TaskStatus.COMPLETED
+            ut.completed_at = datetime.utcnow()
+            ut.updated_at = datetime.utcnow()
+            session.add(ut)
+            has_updates = True
+
+    if has_updates:
+        await session.flush()

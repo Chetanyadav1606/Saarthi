@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from sqlmodel import select, func
+from sqlmodel import select, func, or_
 
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
@@ -63,21 +63,39 @@ async def admin_dashboard(
         await session.execute(
             select(func.count(User.id)).where(
                 User.admission_status.in_([
-                    AdmissionStatus.APPLIED,
-                    AdmissionStatus.DOCUMENTS_UPLOADED,
-                    AdmissionStatus.DOCUMENTS_VERIFIED,
+                    AdmissionStatus.APPLIED.value,
+                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
                 ])
             )
         )
     ).scalar() or 0
     approved_count = (
         await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED)
+            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value)
         )
     ).scalar() or 0
     enrolled_count = (
         await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED)
+            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value)
+        )
+    ).scalar() or 0
+
+    docs_uploaded_count = (
+        await session.execute(
+            select(func.count(User.id)).where(
+                User.admission_status.in_([
+                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
+                ])
+            )
+        )
+    ).scalar() or 0
+    verified_count = (
+        await session.execute(
+            select(func.count(User.id)).where(
+                User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value
+            )
         )
     ).scalar() or 0
 
@@ -129,6 +147,8 @@ async def admin_dashboard(
         },
         "admissions": {
             "applied": applied_count,
+            "documents_uploaded": docs_uploaded_count,
+            "verified": verified_count,
             "approved": approved_count,
             "enrolled": enrolled_count,
         },
@@ -184,6 +204,13 @@ async def list_applications(
     )
     if status:
         statement = statement.where(User.admission_status == status)
+    if search:
+        statement = statement.where(
+            or_(
+                User.full_name.ilike(f"%{search}%"),
+                User.email.ilike(f"%{search}%")
+            )
+        )
     result = await session.execute(statement.offset(skip).limit(limit))
     students = result.scalars().all()
 
@@ -202,13 +229,7 @@ async def list_applications(
         )
         doc_count = (await session.execute(doc_stmt)).scalar() or 0
 
-        # Filter by search
-        if search:
-            s = search.lower()
-            name = (student.full_name or "").lower()
-            email = (student.email or "").lower()
-            if s not in name and s not in email:
-                continue
+        # Filter by search done on DB level
 
         applications.append({
             "id": str(student.id),
@@ -344,7 +365,22 @@ async def approve_application(
     student.admission_status = AdmissionStatus.APPROVED
     student.updated_at = datetime.utcnow()
     session.add(student)
+    
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+    
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=admin.id,
+        n_type="system_alert",
+        title="Application Approved",
+        body="Your admission application has been approved by the admissions team.",
+        payload={"route": "/dashboard"},
+    )
     await session.commit()
+    await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+    
     return {"message": "Application approved", "student_id": str(user_id)}
 
 
@@ -361,7 +397,22 @@ async def reject_application(
     student.admission_status = AdmissionStatus.REJECTED
     student.updated_at = datetime.utcnow()
     session.add(student)
+    
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+    
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=admin.id,
+        n_type="system_alert",
+        title="Application Rejected",
+        body="Your admission application has been rejected by the admissions team.",
+        payload={"route": "/dashboard"},
+    )
     await session.commit()
+    await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+    
     return {"message": "Application rejected", "student_id": str(user_id)}
 
 
@@ -378,7 +429,22 @@ async def request_reupload(
     student.admission_status = AdmissionStatus.DOCUMENTS_UPLOADED
     student.updated_at = datetime.utcnow()
     session.add(student)
+    
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+    
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=admin.id,
+        n_type="system_alert",
+        title="Document Re-upload Requested",
+        body="The admissions team has requested you to re-upload some documents. Please check your verification status.",
+        payload={"route": "/documents"},
+    )
     await session.commit()
+    await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+    
     return {"message": "Re-upload requested", "student_id": str(user_id)}
 
 
@@ -520,9 +586,9 @@ async def admin_assign_mentor(
     user_id: uuid.UUID,
     mentor_id: uuid.UUID,
     session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
+    admin: User = Depends(require_admin),
 ):
-    """Assign a faculty mentor to a student."""
+    """Assign a faculty mentor to a student. Notifies both mentor and student."""
     student = await session.get(User, user_id)
     if not student or student.role != UserRole.STUDENT:
         raise HTTPException(status_code=404, detail="Student not found")
@@ -531,15 +597,34 @@ async def admin_assign_mentor(
     if not mentor or mentor.role != UserRole.MENTOR:
         raise HTTPException(status_code=400, detail="Invalid mentor")
 
-    student.mentor_id = mentor_id
-    student.updated_at = datetime.utcnow()
-    session.add(student)
-    await session.commit()
-    await session.refresh(student)
+    changed = student.mentor_id != mentor_id
+    if changed:
+        student.mentor_id = mentor_id
+        student.updated_at = datetime.utcnow()
+        session.add(student)
+
+        from app.services.notification.notification_service import notification_service
+        from app.socket.manager import emit_notification, _serialize_notification
+
+        notices = await notification_service.create_assignment_notifications(
+            session,
+            mentor=mentor,
+            student=student,
+            sender_id=admin.id,
+        )
+        await session.commit()
+        await session.refresh(student)
+
+        for notice in notices:
+            await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+    else:
+        await session.commit()
+
     return {
         "message": "Mentor assigned successfully",
         "student": UserRead.model_validate(student),
         "mentor_id": str(mentor_id),
+        "notified": [str(n.recipient_id) for n in notices] if changed else [],
     }
 
 
@@ -665,9 +750,9 @@ async def admin_analytics(
         await session.execute(
             select(func.count(User.id)).where(
                 User.admission_status.in_([
-                    AdmissionStatus.APPLIED,
-                    AdmissionStatus.DOCUMENTS_UPLOADED,
-                    AdmissionStatus.DOCUMENTS_VERIFIED,
+                    AdmissionStatus.APPLIED.value,
+                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
                 ])
             )
         )
@@ -676,8 +761,8 @@ async def admin_analytics(
         await session.execute(
             select(func.count(User.id)).where(
                 User.admission_status.in_([
-                    AdmissionStatus.DOCUMENTS_UPLOADED,
-                    AdmissionStatus.DOCUMENTS_VERIFIED,
+                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
                 ])
             )
         )
@@ -685,18 +770,18 @@ async def admin_analytics(
     verified_count = (
         await session.execute(
             select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED
+                User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value
             )
         )
     ).scalar() or 0
     approved_count = (
         await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED)
+            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value)
         )
     ).scalar() or 0
     enrolled_count = (
         await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED)
+            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value)
         )
     ).scalar() or 0
 

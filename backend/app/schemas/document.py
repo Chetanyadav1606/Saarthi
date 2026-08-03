@@ -40,6 +40,14 @@ class DocumentVerify(BaseModel):
     rejection_reason: Optional[str] = None
 
 
+class MentorDocumentVerify(BaseModel):
+    """Mentor action to accept/reject an assigned student's document with guidance."""
+    status: DocumentStatus
+    rejection_reason: Optional[str] = None
+    fix_guidance: Optional[str] = None
+    request_resubmission: bool = True
+
+
 class DocumentChecklistItem(BaseModel):
     """Single item in the document checklist."""
     type: str

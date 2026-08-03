@@ -10,11 +10,10 @@ Key business rules:
 
 import os
 import uuid
-import json
 import asyncio
 import logging
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,11 +33,10 @@ from app.schemas.document import (
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User, AdmissionStatus
 from app.models.document import Document, DocumentStatus
-from app.services.ocr.ocr_service import ocr_service
 from app.services.extraction.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
 from app.services.ocr.image_quality import check_image_quality
 from app.services.extraction.extraction_pipeline import extraction_pipeline
-from app.services.extraction.extraction_schemas import is_compatible_type, SCHEMA_ALIASES
+from app.services.extraction.extraction_schemas import is_compatible_type
 
 logger = logging.getLogger(__name__)
 
@@ -203,7 +201,6 @@ async def start_extraction(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    import traceback as _tb
     _stage = "entry"
     _sid = str(getattr(current_user, 'id', '?'))
     logger.info("[START_EX] stage=%s user=%s", _stage, _sid)
@@ -780,6 +777,28 @@ async def verify_document(
 
     session.add(document)
     await session.flush()
+
+    # Notify the document owner (persist → commit → emit).
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    status_label = "verified" if verification.status == DocumentStatus.VERIFIED else "rejected"
+    rejection_note = (
+        f" Reason: {document.rejection_reason}" if verification.status == DocumentStatus.REJECTED and document.rejection_reason else ""
+    )
+    notice = await notification_service.create(
+        session,
+        recipient_id=document.user_id,
+        sender_id=admin.id,
+        n_type="system_alert",
+        title=f"Document {status_label}",
+        body=f"Your document '{document.original_filename}' was {status_label} by the admissions team.{rejection_note}",
+        payload={"route": "/documents"},
+    )
+
+    await session.commit()
+    await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
     return DocumentRead.model_validate(document)
 
 
@@ -788,7 +807,9 @@ async def diag_engines(
     current_user: User = Depends(get_current_user),
 ):
     """Diagnostic endpoint — test each engine independently. Returns timing for each step."""
-    import time, io, base64
+    import time
+    import io
+    import base64
     from PIL import Image as PILImage
 
     results = {}
@@ -950,7 +971,6 @@ async def process_document_ocr(
     current_user: User = Depends(get_current_user),
 ):
     """Trigger AI OCR + classification + extraction on a single document."""
-    import traceback as _tb
     _stage = "request_received"
     logger.info("[OCR_FLOW] stage=%s doc_id=%s user=%s", _stage, doc_id, current_user.id)
 

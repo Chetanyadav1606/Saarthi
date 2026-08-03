@@ -5,10 +5,15 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { BarChart3, TrendingUp, Users, FileText, RefreshCw, Loader2 } from 'lucide-react'
+import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function AdminAnalytics() {
+  return <AppShell><AdminAnalyticsContent /></AppShell>
+}
+
+function AdminAnalyticsContent() {
   const [analytics, setAnalytics] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)

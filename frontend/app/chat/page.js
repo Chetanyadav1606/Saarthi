@@ -3,7 +3,8 @@
 import { useState, useRef, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
-import { api } from '@/lib/api'
+import { chat } from '@/lib/api'
+import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
@@ -76,22 +77,6 @@ I can help you with:
 *Just type your question below and I'll guide you through every step of your admission journey!*`,
 }
 
-function renderMarkdown(text) {
-  if (!text) return null
-  // Split by lines, render bold + line breaks
-  return text.split('\n').map((line, i) => {
-    const parts = line.split(/\*\*(.+?)\*\*/g)
-    const rendered = parts.map((part, j) =>
-      j % 2 === 1 ? <strong key={j}>{part}</strong> : part
-    )
-    return (
-      <span key={i}>
-        {rendered}
-        {i < text.split('\n').length - 1 && <br />}
-      </span>
-    )
-  })
-}
 
 function MessageBubble({ message }) {
   const isUser = message.role === 'user'
@@ -110,8 +95,8 @@ function MessageBubble({ message }) {
             ? 'bg-primary text-primary-foreground rounded-tr-md shadow-sm'
             : 'bg-accent text-foreground rounded-tl-md shadow-sm'
         }`}>
-          <div className="text-sm leading-relaxed whitespace-pre-wrap">
-            {renderMarkdown(message.content)}
+          <div className="text-sm leading-relaxed">
+            <MarkdownRenderer content={message.content} />
           </div>
         </div>
         {message.sources && message.sources.length > 0 && (
@@ -182,7 +167,7 @@ function ChatContent() {
     setLoading(true)
 
     try {
-      const response = await api.chat.send(query, category !== 'all' ? category : null, null)
+      const response = await chat.send(query, category !== 'all' ? category : null, null)
       const assistantMsg = {
         role: 'assistant',
         content: response.answer || "I couldn't find an answer to that. Please try rephrasing or contact the admin.",

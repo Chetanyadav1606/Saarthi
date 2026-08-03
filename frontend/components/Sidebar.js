@@ -12,9 +12,10 @@ import {
   ClipboardList, Calendar, TrendingUp, Bell,
   Terminal, Key, Activity, Database, FileCheck,
   ChevronLeft, ChevronRight, GraduationCap, School, Settings, MessageSquare,
+  MoreVertical,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 const NAV_CONFIG = {
   student: {
@@ -118,6 +119,18 @@ export default function Sidebar() {
   const { collapsed, mobileOpen, toggleCollapsed, closeMobile } = useSidebar()
   const [hoveredItem, setHoveredItem] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const profileMenuRef = useRef(null)
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   useEffect(() => {
     if (!user) return
@@ -147,10 +160,14 @@ export default function Sidebar() {
     closeMobile()
   }
 
-  const isActiveRoute = (href) => {
+  const isRouteMatch = (href) => {
     if (href === '/') return pathname === '/'
-    return pathname.startsWith(href)
+    return pathname === href || pathname.startsWith(href + '/')
   }
+
+  const activeHref = config.items
+    .filter((item) => isRouteMatch(item.href))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null
 
   return (
     <aside
@@ -221,7 +238,7 @@ export default function Sidebar() {
         <div className="space-y-0.5">
           {config.items.map((item, idx) => {
             const Icon = item.icon
-            const isActive = isActiveRoute(item.href)
+            const isActive = item.href === activeHref
             const isMessages = item.key === 'messages'
             const badgeValue = isMessages && unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : item.badge
 
@@ -266,52 +283,94 @@ export default function Sidebar() {
 
       {/* User section */}
       <div className="border-t border-sidebar-border">
-        <div className={cn('transition-all duration-300', collapsed ? 'p-2' : 'p-3')}>
-          <Tooltip content="Profile" collapsed={collapsed}>
-            <div className={cn(
-              'flex items-center rounded-lg transition-all',
-              collapsed ? 'justify-center p-1' : 'gap-3 px-3 py-2 bg-sidebar-accent/50 mb-2'
-            )}>
-              <div className={cn(
-                'rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold flex-shrink-0 shadow-sm',
-                collapsed ? 'w-8 h-8 text-xs' : 'w-8 h-8 text-xs'
-              )}>
-                {user?.full_name?.[0] || user?.email?.[0] || '?'}
-              </div>
-              {!collapsed && (
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-sidebar-foreground truncate leading-tight">{user?.full_name || 'User'}</p>
-                  <p className="text-[10px] text-muted-foreground truncate">{user?.email || ''}</p>
+        <div className={cn('transition-all duration-300', collapsed ? 'p-2' : 'p-3')} ref={profileMenuRef}>
+          <Tooltip content="Profile Options" collapsed={collapsed}>
+            <div className="relative">
+              <div
+                onClick={() => collapsed && setProfileMenuOpen(!profileMenuOpen)}
+                className={cn(
+                  'flex items-center rounded-lg transition-all',
+                  collapsed ? 'justify-center p-1 cursor-pointer hover:bg-sidebar-accent/50' : 'gap-3 px-3 py-2 bg-sidebar-accent/50 mb-2'
+                )}
+              >
+                <div className={cn(
+                  'rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold flex-shrink-0 shadow-sm',
+                  collapsed ? 'w-8 h-8 text-xs' : 'w-8 h-8 text-xs'
+                )}>
+                  {user?.full_name?.[0] || user?.email?.[0] || '?'}
                 </div>
-              )}
+                {!collapsed && (
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-sidebar-foreground truncate leading-tight">{user?.full_name || 'User'}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{user?.email || ''}</p>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setProfileMenuOpen(!profileMenuOpen)
+                      }}
+                      className="p-1 rounded-md hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
+                      aria-label="User actions"
+                      aria-expanded={profileMenuOpen}
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Dropdown Menu */}
+              <AnimatePresence>
+                {profileMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
+                    className={cn(
+                      "absolute bg-popover text-popover-foreground border border-border rounded-xl shadow-elevated p-1.5 z-50 min-w-[200px]",
+                      collapsed ? "left-full bottom-2 ml-2 origin-left" : "bottom-full left-0 mb-2 w-full origin-bottom-left"
+                    )}
+                  >
+                    <div className="px-2.5 py-1.5 border-b border-border/60">
+                      <p className="text-xs font-semibold text-foreground truncate">{user?.full_name || 'User'}</p>
+                      <p className="text-[10px] text-muted-foreground truncate capitalize">{user?.role?.replace(/_/g, ' ') || 'Student'}</p>
+                    </div>
+                    <div className="h-1" />
+                    <Link
+                      href="/settings"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                    >
+                      <Settings className="w-4 h-4" />
+                      <span>Account Settings</span>
+                    </Link>
+                    <Link
+                      href="/chat"
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        closeMobile()
+                      }}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                    >
+                      <HelpCircle className="w-4 h-4" />
+                      <span>Help & Support</span>
+                    </Link>
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        handleLogout()
+                      }}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-all text-left"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          </Tooltip>
-          <Tooltip content="Help & Support" collapsed={collapsed}>
-            <Link
-              href="/chat"
-              onClick={closeMobile}
-              className={cn(
-                'flex items-center gap-3 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-all duration-200 mb-1',
-                collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
-              )}
-              aria-label="Help & Support"
-            >
-              <HelpCircle className="w-4 h-4 flex-shrink-0" />
-              {!collapsed && <span className="text-sm">Help & Support</span>}
-            </Link>
-          </Tooltip>
-          <Tooltip content="Sign Out" collapsed={collapsed}>
-            <button
-              onClick={handleLogout}
-              className={cn(
-                'flex items-center gap-3 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all duration-200 w-full',
-                collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
-              )}
-              aria-label="Sign Out"
-            >
-              <LogOut className="w-4 h-4 flex-shrink-0" />
-              {!collapsed && <span className="text-sm">Sign Out</span>}
-            </button>
           </Tooltip>
         </div>
       </div>

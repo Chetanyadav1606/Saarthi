@@ -1,15 +1,13 @@
 import uuid
-from typing import Optional, Callable, List
+from typing import Callable
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
 
 from app.database import get_session
 from app.services.auth.auth_service import decode_access_token, get_user_by_id
 from app.models.user import User, UserRole
-from app.models.role import Permission, RolePermission, UserRoleLink, Role
 from app.services.auth.rbac_service import get_user_permissions
 
 security_scheme = HTTPBearer()
@@ -93,6 +91,18 @@ async def require_mentor(
     return current_user
 
 
+async def require_mentor_only(
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    if current_user.role != UserRole.MENTOR:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Mentor access required",
+        )
+    return current_user
+
+
 async def require_coordinator(
     current_user: User = Depends(get_current_user),
 ) -> User:
@@ -119,7 +129,7 @@ async def require_role(*roles: UserRole) -> Callable:
 
 # --- Permission-based guard ---
 
-async def require_permission(permission_code: str) -> Callable:
+def require_permission(permission_code: str) -> Callable:
     async def _permission_checker(
         current_user: User = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),

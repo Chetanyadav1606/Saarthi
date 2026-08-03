@@ -12,6 +12,7 @@ from app.models.audit_log import AuditLog
 from app.models.message import Message
 from app.models.message_conversation import MessageConversation
 from app.models.conversation_participant import ConversationParticipant
+from app.models.notification import Notification
 
 __all__ = [
     "User", "UserRole", "OnboardingStage", "AdmissionStatus",
@@ -28,4 +29,5 @@ __all__ = [
     "Message",
     "MessageConversation",
     "ConversationParticipant",
+    "Notification",
 ]

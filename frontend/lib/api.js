@@ -251,7 +251,36 @@ export const messages = {
   getConversation: (conversationId, page = 1, pageSize = 50) =>
     api.get(`/messages/conversations/${conversationId}?page=${page}&page_size=${pageSize}`),
   send: (receiverId, content) => api.post('/messages/', { receiver_id: receiverId, content }),
+  sendBatch: (content) => api.post('/messages/mentor/batch', { content }),
   markRead: (conversationId) => api.patch(`/messages/conversations/${conversationId}/read`),
   getUnreadCount: () => api.get('/messages/unread-count'),
   getContacts: () => api.get('/messages/contacts'),
+}
+
+export const mentor = {
+  students: () => api.get('/mentor/students'),
+  studentDetail: (studentId) => api.get(`/mentor/students/${studentId}`),
+  studentDocuments: (studentId) => api.get(`/mentor/students/${studentId}/documents`),
+  studentApplication: (studentId) => api.get(`/mentor/students/${studentId}/application`),
+  verifyDocument: (studentId, docId, body) =>
+    api.patch(`/mentor/students/${studentId}/documents/${docId}/verify`, body),
+  viewStudentDocument: (studentId, docId) =>
+    `${API_BASE}/mentor/students/${studentId}/documents/${docId}/file`,
+  addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, { note }),
+  studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+}
+
+export const notifications = {
+  list: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.page) q.set('page', params.page)
+    if (params.pageSize) q.set('page_size', params.pageSize)
+    if (params.unread !== undefined) q.set('unread', params.unread)
+    const qs = q.toString()
+    return api.get(`/notifications${qs ? `?${qs}` : ''}`)
+  },
+  unreadCount: () => api.get('/notifications/unread-count'),
+  markRead: (id) => api.post(`/notifications/${id}/read`),
+  markAllRead: () => api.post('/notifications/read-all'),
+  announce: (body) => api.post('/notifications/announce', body),
 }

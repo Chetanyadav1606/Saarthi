@@ -7,11 +7,12 @@ import { useSidebar } from '@/lib/sidebar-context'
 import { cn } from '@/lib/utils'
 import { ROLE_LABELS, ROLE_COLORS } from '@/lib/roles'
 import {
-  PanelLeft, Search, Bell, Sun, Moon, ChevronRight, Home,
+  PanelLeft, Search, Sun, Moon, ChevronRight, Home,
   ChevronDown, LogOut, User, Settings, ArrowLeft
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import NotificationDropdown from '@/components/NotificationDropdown'
 
 const PAGE_TITLES = {
   '/dashboard': 'Dashboard',
@@ -92,22 +93,6 @@ function Breadcrumbs() {
         </span>
       ))}
     </nav>
-  )
-}
-
-function NotificationBell() {
-  const NOTIFICATION_COUNT = 3
-  return (
-    <button className="relative p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200" aria-label={`${NOTIFICATION_COUNT} unread notifications`}>
-      <Bell className="w-5 h-5" />
-      <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full animate-ping-subtle" />
-      {NOTIFICATION_COUNT > 0 && (
-        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 flex items-center justify-center px-1 rounded-full bg-red-500 text-[9px] font-bold text-white leading-none">
-          {NOTIFICATION_COUNT}
-        </span>
-      )}
-      <span className="sr-only">{NOTIFICATION_COUNT} unread notifications</span>
-    </button>
   )
 }
 
@@ -265,7 +250,7 @@ export default function TopNavbar() {
             <span className="text-xs font-medium text-muted-foreground">{ROLE_LABELS[role] || role}</span>
           </div>
 
-          <NotificationBell />
+          <NotificationDropdown />
 
           <button
             onClick={toggleTheme}

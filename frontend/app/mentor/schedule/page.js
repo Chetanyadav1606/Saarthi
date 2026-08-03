@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Calendar, Clock, Plus, Users } from 'lucide-react'
+import AppShell from '@/components/AppShell'
 import BackButton from '@/components/BackButton'
 
 export default function MentorSchedule() {
@@ -14,7 +15,8 @@ export default function MentorSchedule() {
   ]
 
   return (
-    <div className="space-y-6">
+    <AppShell>
+      <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <BackButton />
@@ -56,5 +58,6 @@ export default function MentorSchedule() {
         </CardContent>
       </Card>
     </div>
+    </AppShell>
   )
 }
