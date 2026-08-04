@@ -258,7 +258,7 @@ function CoordinatorContent() {
               {[
                 { label: 'Generate Reports', desc: 'Admission & department reports', href: '/coordinator/reports', icon: BarChart3, color: 'emerald' },
                 { label: 'Browse All Students', desc: 'View all department students', href: '/coordinator/students', icon: Users, color: 'emerald' },
-                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/applications', icon: Calendar, color: 'emerald' },
+                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/interviews', icon: Calendar, color: 'emerald' },
                 { label: 'Send Communication', desc: 'Email or notify applicants', href: '/coordinator/students', icon: Mail, color: 'emerald' },
               ].map((action) => {
                 const Icon = action.icon

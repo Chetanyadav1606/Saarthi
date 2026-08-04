@@ -1,19 +1,39 @@
 'use client'
 
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { BarChart3, Download } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Skeleton } from '@/components/ui/skeleton'
+import AppShell from '@/components/AppShell'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function CoordinatorReports() {
+  const [data, setData] = useState(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    async function load() {
+      try {
+        const token = localStorage.getItem('token')
+        const res = await fetch(`${API_BASE}/coordinator/dashboard`, { headers: { Authorization: `Bearer ${token}` } })
+        if (res.ok) setData(await res.json())
+      } catch (e) { console.error(e) } finally { setLoading(false) }
+    }
+    load()
+  }, [])
+
   const stats = [
-    { label: 'Total Applications', value: '156' },
-    { label: 'Pending Review', value: '23' },
-    { label: 'Approved', value: '89' },
-    { label: 'Enrolled', value: '44' },
+    { label: 'Total Applications', value: data?.total_applicants || 0 },
+    { label: 'Pending Review', value: data?.pending_review || 0 },
+    { label: 'Approved', value: data?.approved || 0 },
+    { label: 'Enrolled', value: data?.enrolled || 0 },
   ]
 
   return (
-    <div className="space-y-6">
+    <AppShell>
+      <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Reports</h1>
@@ -23,7 +43,7 @@ export default function CoordinatorReports() {
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {stats.map((s) => (
+        {loading ? [...Array(4)].map((_, i) => <Skeleton key={i} className="h-[104px] rounded-xl" />) : stats.map((s) => (
           <Card key={s.label}>
             <CardContent className="p-6 text-center">
               <p className="text-3xl font-bold text-slate-900 dark:text-white">{s.value}</p>
@@ -46,5 +66,6 @@ export default function CoordinatorReports() {
         </CardContent>
       </Card>
     </div>
+    </AppShell>
   )
 }

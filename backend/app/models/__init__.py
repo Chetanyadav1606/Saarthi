@@ -14,6 +14,7 @@ from app.models.message_conversation import MessageConversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.notification import Notification
 from app.models.payment import Payment, PaymentStatus
+from app.models.interview import Interview
 
 __all__ = [
     "User", "UserRole", "OnboardingStage", "AdmissionStatus",
@@ -32,4 +33,5 @@ __all__ = [
     "ConversationParticipant",
     "Notification",
     "Payment", "PaymentStatus",
+    "Interview",
 ]
