@@ -155,6 +155,7 @@ Welcome to Saarthi! This index helps you find the right documentation for your n
 | **IMPLEMENTATION_GUIDE.md** | 1,500 words | Developers | 30 min |
 | **IMPLEMENTATION_GAP_ANALYSIS.md** | 1,500 words | Developers | 30 min |
 | **DOCUMENTATION_INDEX.md** | 500 words | Everyone | 10 min |
+| **MULTI_TENANT_ISOLATION.md** | 2,000 words | Backend Dev | 30 min |
 
 **Total:** ~20,000+ words of comprehensive documentation
 
@@ -341,6 +342,12 @@ FILE_STRUCTURE.md
     ├── Change indicators
     ├── Statistics
     └── Accomplishments
+
+MULTI_TENANT_ISOLATION.md
+    ├── Isolation Architecture
+    ├── FastAPI + Postgres Implementation
+    ├── ID Scheme Design
+    └── JWT Scoping Rules
 ```
 
 ---
@@ -380,8 +387,9 @@ You now have:
 | FULL_PROJECT_AUDIT_REPORT.md | 1.0 | Jul 2026 |
 | INSTITUTIONAL_ROLLOUT_PLAN.md | 1.0 | Jul 2026 |
 | IMPLEMENTATION_GUIDE.md | 1.0 | Jul 2026 |
-| IMPLEMENTATION_GAP_ANALYSIS.md | 1.0 | Jul 2026 |
-| DOCUMENTATION_INDEX.md | 2.0 | Jul 2026 |
+| IMPLEMENTATION_GAP_ANALYSIS.md | 2.0 | Aug 2026 |
+| DOCUMENTATION_INDEX.md | 2.0 | Aug 2026 |
+| MULTI_TENANT_ISOLATION.md | 1.0 | Aug 2026 |
 
 ---
 

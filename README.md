@@ -138,3 +138,8 @@ npm run dev
 | OCR | PaddleOCR |
 | Real-time | python-socketio |
 | Container | Docker + Docker Compose |
+| Testing | Playwright (Frontend) + Pytest (Backend) |
+
+## Documentation
+- **Architecture & Agents:** Read `AGENTS.md` in the root and `frontend/` directory.
+- **Future Roadmap:** See `docs/MULTI_TENANT_ISOLATION.md` for our proposed Multi-Tenant PostgreSQL RLS strategy.

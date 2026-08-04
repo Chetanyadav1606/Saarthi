@@ -20,14 +20,20 @@ Admin: `admin@saarthi.dev` / `admin123`. Student: `student@saarthi.dev` / `stude
 
 ## Testing
 
-**Backend** — standalone scripts in `backend/` root (no `tests/` dir, no fixtures/conftest). They are NOT pytest suites:
+**Backend** — standalone scripts and pytest suites:
 ```powershell
 cd backend
-python test_agents.py -v   # agent + sanitizer tests (run_sync()/run_async())
+python test_agents.py -v   # legacy agent + sanitizer tests (run_sync()/run_async())
+uv run pytest test_admin_router.py test_sysadmin_router.py -v # Fastapi pytest suites
 ```
-- `test_agents.py` functions are prefixed `_test_`, so `pytest test_agents.py` collects **0 tests** — pytest is the wrong runner; use `python test_agents.py`.
-- `test_api.py` is a stub (`print("Testing...")`), not an integration suite.
+- `test_agents.py` is legacy and not a pytest suite.
 - Scripts require a reachable PostgreSQL (see `app/config.py` `DATABASE_URL`).
+
+**Frontend** — Playwright E2E tests:
+```powershell
+cd frontend
+npx playwright test
+```
 
 **Lint**
 - Backend: `ruff check <files you changed>` — the repo baseline is NOT clean (`ruff check .` reports ~170 errors, mostly `app/services/ocr/paddle_regex_extractor.py` + old test scripts). Don't run full-repo ruff as a gate.
@@ -42,7 +48,7 @@ python test_agents.py -v   # agent + sanitizer tests (run_sync()/run_async())
 - **No LLM in agents** — all deterministic (keyword/regex/DB queries). Ollama used only for embeddings (nomic-embed-text) + vision OCR.
 - **Socket.IO** (`/ws`, wired in `main.py` as `socketio.ASGIApp`): token-based auth, rooms per user (`user:{id}`).
 - **Document states**: `UPLOADED` → `PROCESSING` → `EXTRACTION_COMPLETED` / `FAILED` → `VERIFIED` / `REJECTED`.
-- **Rate limiter**: in-memory `RateLimitMiddleware` 200 req/60s (`main.py`), resets on restart.
+- **Middlewares**: `RateLimitMiddleware` (200 req/60s), `CSRFMiddleware` (double-submit cookies), `AdminAuditMiddleware` (logs sysadmin/admin actions).
 - **Global exception handler** (`main.py`): logs traceback, returns 500 with detail only when `APP_ENV=development`.
 - **Image quality gate** (`app/services/ocr/image_quality.py`): enforced on image upload; thresholds marked `TODO_CALIBRATE` — currently rejects many real scans.
 - **Merge endpoint** `POST /api/v1/merge`: stateless, takes per-doc extraction JSONs, returns unified profile.

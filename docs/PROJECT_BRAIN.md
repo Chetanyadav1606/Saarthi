@@ -766,7 +766,12 @@ No pytest config file (`pytest.ini`, `pyproject.toml` section, or `conftest.py`)
 
 ### Frontend
 
-No test files or test runner configured in `frontend/package.json` (no Jest, no Playwright, no Vitest). Testing is backend-only for now.
+Playwright is configured for End-to-End testing of critical user flows. Tests live in `frontend/tests/`.
+
+```bash
+cd frontend
+npx playwright test
+```
 
 ### Linting
 
