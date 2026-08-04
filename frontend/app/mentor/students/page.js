@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -13,6 +13,7 @@ import { api, messages as messagesApi } from '@/lib/api'
 
 export default function MentorStudents() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [students, setStudents] = useState([])
   const [stats, setStats] = useState(null)
   const [search, setSearch] = useState('')
@@ -37,9 +38,13 @@ export default function MentorStudents() {
     load()
   }, [])
 
-  const filtered = students.filter(s =>
-    (s.full_name || '').toLowerCase().includes(search.toLowerCase())
-  )
+  const statusFilter = searchParams.get('status')
+
+  const filtered = students.filter(s => {
+    const matchesSearch = (s.full_name || '').toLowerCase().includes(search.toLowerCase())
+    const matchesStatus = statusFilter ? s.status === statusFilter : true
+    return matchesSearch && matchesStatus
+  })
 
   const handleRemove = async (studentId) => {
     if (!confirm('Are you sure you want to remove this student from your assigned list?')) return

@@ -109,12 +109,16 @@ function CoordinatorContent() {
       {/* Department Metrics */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Total Applicants', value: total, icon: Users, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Pending Review', value: pending, icon: Clock, bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-muted text-muted-foreground' },
-          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600' },
+          { label: 'Total Applicants', value: total, icon: Users, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students' },
+          { label: 'Pending Review', value: pending, icon: Clock, bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-muted text-muted-foreground', href: '/coordinator/applications' },
+          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students?status=approved' },
+          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/coordinator/students?status=enrolled' },
         ].map((stat) => (
-          <div key={stat.label} className="stats-card">
+          <div 
+            key={stat.label} 
+            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            onClick={() => router.push(stat.href)}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>

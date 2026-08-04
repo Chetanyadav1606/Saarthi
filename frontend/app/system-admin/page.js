@@ -52,7 +52,7 @@ function Mail(props) {
   )
 }
 
-function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0 }) {
+function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0, onClick }) {
   const colors = {
     indigo: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
     purple: 'bg-purple-100 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400',
@@ -60,8 +60,11 @@ function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay 
     emerald: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
     rose: 'bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400',
   }
+  
+  const interactiveStyles = onClick ? 'cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200' : ''
+  
   return (
-    <motion.div variants={fadeUp} className="stats-card">
+    <motion.div variants={fadeUp} className={`stats-card ${interactiveStyles}`} onClick={onClick}>
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
@@ -178,10 +181,10 @@ function SystemAdminContent() {
 
       {/* Platform Metrics */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard label="Total Users" value={totalUsers} icon={Users} color="indigo" change="Across all roles" />
-        <MetricCard label="System Roles" value={totalRoles} icon={Key} color="purple" change={`${totalPermissions} permissions`} />
+        <MetricCard label="Total Users" value={totalUsers} icon={Users} color="indigo" change="Across all roles" onClick={() => router.push('/system-admin/users')} />
+        <MetricCard label="System Roles" value={totalRoles} icon={Key} color="purple" change={`${totalPermissions} permissions`} onClick={() => router.push('/system-admin/roles')} />
         <MetricCard label="Active Sessions" value={activeSessions} icon={Activity} color="emerald" change="Currently online" />
-        <MetricCard label="Audit Entries" value={auditEntries} icon={FileText} color="blue" change="Total logged actions" />
+        <MetricCard label="Audit Entries" value={auditEntries} icon={FileText} color="blue" change="Total logged actions" onClick={() => router.push('/system-admin/audit')} />
       </motion.div>
 
       {/* Infrastructure Grid */}

@@ -149,9 +149,9 @@ function AdminDashboardContent() {
 
       {/* Key Metrics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard label="Total Students" value={totalStudents} icon={Users} change={12} color="indigo" />
-        <MetricCard label="Pending Documents" value={pendingDocs} icon={FileText} change={-5} color="amber" />
-        <MetricCard label="Active Tickets" value={activeTickets} icon={Ticket} change={3} color="rose" />
+        <MetricCard label="Total Students" value={totalStudents} icon={Users} change={12} color="indigo" onClick={() => router.push('/admin/students')} />
+        <MetricCard label="Pending Documents" value={pendingDocs} icon={FileText} change={-5} color="amber" onClick={() => router.push('/admin/documents')} />
+        <MetricCard label="Active Tickets" value={activeTickets} icon={Ticket} change={3} color="rose" onClick={() => router.push('/admin/tickets')} />
         <MetricCard label="Completion Rate" value={`${completionRate}%`} icon={TrendingUp} change={8} color="emerald" />
       </div>
 
@@ -168,13 +168,17 @@ function AdminDashboardContent() {
             <CardContent className="p-5">
               <div className="grid gap-4 sm:grid-cols-5">
                 {[
-                  { label: 'Applied', value: stats?.admissions?.applied || 0, color: 'bg-blue-500', pct: 35, icon: FileText },
-                  { label: 'Docs Uploaded', value: stats?.admissions?.documents_uploaded || 0, color: 'bg-amber-500', pct: 28, icon: FileText },
-                  { label: 'Verified', value: stats?.admissions?.verified || 0, color: 'bg-indigo-500', pct: 20, icon: ClipboardCheck },
-                  { label: 'Approved', value: stats?.admissions?.approved || 0, color: 'bg-emerald-500', pct: 12, icon: CheckCircle2 },
-                  { label: 'Enrolled', value: enrolledCount, color: 'bg-purple-500', pct: 8, icon: GraduationCap },
+                  { label: 'Applied', value: stats?.admissions?.applied || 0, color: 'bg-blue-500', pct: 35, icon: FileText, href: '/admin/applications?status=applied' },
+                  { label: 'Docs Uploaded', value: stats?.admissions?.documents_uploaded || 0, color: 'bg-amber-500', pct: 28, icon: FileText, href: '/admin/applications?status=documents_uploaded' },
+                  { label: 'Verified', value: stats?.admissions?.verified || 0, color: 'bg-indigo-500', pct: 20, icon: ClipboardCheck, href: '/admin/applications?status=documents_verified' },
+                  { label: 'Approved', value: stats?.admissions?.approved || 0, color: 'bg-emerald-500', pct: 12, icon: CheckCircle2, href: '/admin/applications?status=approved' },
+                  { label: 'Enrolled', value: enrolledCount, color: 'bg-purple-500', pct: 8, icon: GraduationCap, href: '/admin/applications?status=enrolled' },
                 ].map((stage) => (
-                  <div key={stage.label} className="text-center p-3 rounded-xl bg-accent/30 hover:bg-accent/50 transition-colors">
+                  <div 
+                    key={stage.label} 
+                    className="text-center p-3 rounded-xl bg-accent/30 hover:bg-accent/50 transition-colors cursor-pointer"
+                    onClick={() => router.push(stage.href)}
+                  >
                     <div className={`h-1.5 w-full rounded-full mb-3 ${stage.color} opacity-50`} style={{ width: `${stage.pct}%` }} />
                     <p className="text-xl font-bold text-foreground">{stage.value}</p>
                     <p className="text-xs text-muted-foreground mt-0.5">{stage.label}</p>

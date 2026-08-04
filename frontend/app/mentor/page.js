@@ -123,12 +123,16 @@ useEffect(() => {
       {/* Mentorship Stats */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Assigned Students', value: totalStudents, icon: Users, trend: '+2 this month', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600' },
-          { label: 'Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Avg. Progress', value: `${avgProgress}%`, icon: TrendingUp, trend: '+5% this week', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600' },
-          { label: 'Meetings', value: meetingsScheduled, icon: Calendar, trend: 'This month', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' },
+          { label: 'Assigned Students', value: totalStudents, icon: Users, trend: '+2 this month', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600', href: '/mentor/students' },
+          { label: 'Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/mentor/students?status=enrolled' },
+          { label: 'Avg. Progress', value: `${avgProgress}%`, icon: TrendingUp, trend: '+5% this week', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/mentor/students' },
+          { label: 'Meetings', value: meetingsScheduled, icon: Calendar, trend: 'This month', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600', href: '/mentor/schedule' },
         ].map((stat) => (
-          <div key={stat.label} className="stats-card">
+          <div 
+            key={stat.label} 
+            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            onClick={() => router.push(stat.href)}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>

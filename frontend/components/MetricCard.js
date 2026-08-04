@@ -1,7 +1,7 @@
 // components/MetricCard.js
 import { motion } from 'framer-motion';
 
-export function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0 }) {
+export function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0, onClick }) {
   const colors = {
     indigo: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
     purple: 'bg-purple-100 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400',
@@ -20,8 +20,10 @@ export function MetricCard({ label, value, icon: Icon, color = 'indigo', change,
     show: { opacity: 1, y: 0 },
   };
 
+  const interactiveStyles = onClick ? 'cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200' : '';
+
   return (
-    <motion.div variants={container} className="stats-card">
+    <motion.div variants={container} className={`stats-card ${interactiveStyles}`} onClick={onClick}>
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>

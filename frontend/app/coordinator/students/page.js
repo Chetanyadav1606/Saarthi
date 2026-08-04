@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -9,6 +10,7 @@ import AppShell from '@/components/AppShell'
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function CoordinatorStudents() {
+  const searchParams = useSearchParams()
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
@@ -17,7 +19,12 @@ export default function CoordinatorStudents() {
     async function load() {
       try {
         const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/coordinator/students`, { headers: { Authorization: `Bearer ${token}` } })
+        const statusFilter = searchParams.get('status')
+        const url = new URL(`${API_BASE}/coordinator/students`)
+        if (statusFilter) {
+          url.searchParams.append('status', statusFilter)
+        }
+        const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } })
         if (res.ok) {
           setStudents(await res.json())
         } else {
@@ -31,7 +38,7 @@ export default function CoordinatorStudents() {
       }
     }
     load()
-  }, [])
+  }, [searchParams])
 
   const statusMap = { pending: 'warning', approved: 'success', rejected: 'destructive', enrolled: 'info' }
 

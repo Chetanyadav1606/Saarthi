@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { admin as adminApi } from '@/lib/api'
 import AppShell from '@/components/AppShell'
 import { Card, CardContent } from '@/components/ui/card'
@@ -40,10 +40,14 @@ export default function AdminApplicationsPage() {
 
 function AdminApplicationsContent() {
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('')
+  
+  // Initialize from searchParams
+  const initialStatus = searchParams.get('status') || ''
+  const [statusFilter, setStatusFilter] = useState(initialStatus)
 
   const load = async () => {
     setLoading(true)
