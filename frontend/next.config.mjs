@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  skipTrailingSlashRedirect: true,
   devIndicators: false,
   experimental: {
     clientRouterFilter: true,

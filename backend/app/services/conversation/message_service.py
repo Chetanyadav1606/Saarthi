@@ -59,7 +59,7 @@ class MessageService:
         if not receiver:
             raise ValueError("Receiver not found")
 
-        if not authorization_service.can_send_message(sender, receiver):
+        if not await authorization_service.can_send_message(session, sender, receiver):
             raise PermissionError("You are not allowed to message this user")
 
         conversation = await self.create_or_get_conversation(
@@ -336,13 +336,17 @@ class MessageService:
             return students + admins
 
         if user.role == UserRole.ADMIN:
-            mentors_stmt = select(User).where(User.role == UserRole.MENTOR)
-            result = await session.execute(mentors_stmt)
+            staff_stmt = select(User).where(
+                User.role.in_([UserRole.MENTOR, UserRole.SYSTEM_ADMIN])
+            )
+            result = await session.execute(staff_stmt)
             return list(result.scalars().all())
 
         if user.role == UserRole.SYSTEM_ADMIN:
-            all_stmt = select(User)
-            result = await session.execute(all_stmt)
+            staff_stmt = select(User).where(
+                User.role.in_([UserRole.ADMIN, UserRole.MENTOR])
+            )
+            result = await session.execute(staff_stmt)
             return list(result.scalars().all())
 
         return []

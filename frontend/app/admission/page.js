@@ -15,7 +15,7 @@ import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Send, Loader2, Sparkles, CheckCircle2, Bot, User,
-  ChevronRight, ArrowRight, ArrowLeft, School, FileText, GraduationCap,
+  ChevronRight, ArrowRight, School, FileText, GraduationCap,
   AlertCircle, HelpCircle, Lightbulb, Zap, Target, BookOpen,
   MessageSquare, ClipboardList, Building2, Calendar, Phone,
   Mail, MapPin, Globe, Users, Upload, RefreshCw, X, Check, ShieldAlert
@@ -879,10 +879,6 @@ function AdmissionContent() {
                       <span>Ask AI Copilot</span>
                     </Button>
                   )}
-                  <Button variant="ghost" size="sm" className="gap-1 text-xs h-9 text-muted-foreground" onClick={() => setCurrentStep(1)}>
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Back to upload</span>
-                  </Button>
                 </div>
               </div>
 

@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { motion } from 'framer-motion'
 import {
   Search, Filter, Users, Eye, CheckCircle2, XCircle, Clock,
-  FileText, ChevronRight, ArrowLeft, GraduationCap, AlertCircle,
+  FileText, ChevronRight, GraduationCap, AlertCircle,
   TrendingUp, Shield, RefreshCw
 } from 'lucide-react'
 
@@ -76,9 +76,6 @@ function AdminApplicationsContent() {
       {/* Header */}
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <button onClick={() => router.push('/admin')} className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors">
-            <ArrowLeft className="w-5 h-5 text-muted-foreground" />
-          </button>
           <div>
             <h1 className="text-2xl font-bold text-foreground">Applications</h1>
             <p className="text-sm text-muted-foreground">Review and manage student admission applications</p>

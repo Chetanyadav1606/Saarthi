@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import {
-  ArrowLeft, User, Mail, Phone, Calendar, MapPin, GraduationCap,
+  User, Mail, Phone, Calendar, MapPin, GraduationCap,
   BookOpen, Target, FileText, CheckCircle2, XCircle, Clock, Eye,
   Download, Globe, Building2, AlertTriangle, TrendingUp, ShieldCheck, Send
 } from 'lucide-react'
@@ -193,9 +193,6 @@ function MentorStudentDetailContent() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button onClick={() => router.push('/mentor/students')} className="p-2 -ml-2 mt-0.5 rounded-lg hover:bg-accent transition-colors">
-            <ArrowLeft className="w-5 h-5 text-muted-foreground" />
-          </button>
           <div>
             <div className="flex items-center gap-3 mb-1">
               <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground text-lg font-bold shadow-lg shadow-primary/20">

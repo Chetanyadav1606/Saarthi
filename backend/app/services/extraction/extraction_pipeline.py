@@ -81,6 +81,14 @@ def normalize_field(value: Any, field_name: str) -> Any:
         return None
     field_lower = field_name.lower()
 
+    if "name" in field_lower:
+        # Clean leading prefixes like "M. ", "M ", "Mrs. ", "Mrs ", "Mata "
+        s = re.sub(r"^\s*(?:M\.\s*|M\s+|Mrs\.\s*|Mrs\s+|Mata\s+)", "", s, flags=re.IGNORECASE).strip()
+        # Clean CamelCase leading M prefix like "MPranita"
+        m_camel = re.match(r"^M([A-Z][a-z]+.*)$", s)
+        if m_camel:
+            s = m_camel.group(1)
+
     if any(kw in field_lower for kw in ["date", "dob", "birth"]):
         for pattern, repl in DATE_PATTERNS:
             match = pattern.fullmatch(s) if not pattern.search(s) else pattern.search(s)
@@ -346,7 +354,12 @@ class ExtractionPipeline:
 
         try:
             # 1. OCR + regex extraction
-            ocr_result = ocr_service.process_document(file_path, filename)
+            ocr_result = ocr_service.process_document(file_path, filename, expected_type)
+            if ocr_result.get("status") == "error":
+                err_msg = ocr_result.get("error", "OCR processing failed")
+                if "detected as" not in err_msg and "verify this document" not in err_msg:
+                    err_msg = "Couldn't verify this document, please upload a clearer copy."
+                raise ValueError(err_msg)
             doc_type = ocr_result.get("document_type", "unknown")
             extracted_fields = ocr_result.get("extracted_fields", {})
             raw_text = ocr_result.get("full_text", "")
@@ -423,6 +436,8 @@ class ExtractionPipeline:
             )
 
         except Exception as e:
+            if isinstance(e, ValueError) and ("detected as" in str(e) or "verify this document" in str(e)):
+                raise
             logger.error("[PIPELINE] error: %s", e, exc_info=True)
             return self._make_result(
                 "unknown", {},

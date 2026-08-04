@@ -11,8 +11,8 @@ import AppShell from '@/components/AppShell'
 import {
   FileText, CheckCircle2, XCircle, Eye, Download, User,
   RefreshCw, Loader2, Clock, Bot, AlertCircle, CheckCheck,
-  Search, GraduationCap, Shield, AlertTriangle, FileCheck,
-  Scan, ChevronRight, ExternalLink
+  Search, GraduationCap, AlertTriangle, FileCheck,
+  Users, X
 } from 'lucide-react'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
@@ -29,17 +29,101 @@ const STATUS_BADGE = {
   processing: 'secondary',
 }
 
+function DocumentReviewCard({ doc, remarks, setRemarks, verifying, onVerify, onView, onDownload }) {
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <CardTitle className="text-sm flex items-center gap-2">
+              <User className="w-4 h-4" /> {doc.student?.full_name || 'Unknown Student'}
+            </CardTitle>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="sm" onClick={() => onView(doc.id)}>
+                <Eye className="w-3.5 h-3.5 mr-1.5" /> View
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => onDownload(doc.id, doc.original_filename)}>
+                <Download className="w-3.5 h-3.5 mr-1.5" /> Download
+              </Button>
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2 text-xs">
+            {[
+              ['Type', doc.document_type_display || doc.document_type?.replace(/_/g, '  ') || '—'],
+              ['File', doc.original_filename],
+              ['Student Email', doc.student?.email || '—'],
+              ['OCR Confidence', doc.ocr_confidence != null ? `${Math.round(doc.ocr_confidence * 100)}%` : '—'],
+              ['AI Confidence', doc.classification_confidence != null ? `${Math.round(doc.classification_confidence * 100)}%` : '—'],
+              ['Uploaded', doc.created_at ? new Date(doc.created_at).toLocaleDateString() : '—'],
+            ].map(([k, v]) => (
+              <div key={k} className="p-2 rounded-lg bg-accent/30">
+                <p className="text-muted-foreground">{k}</p>
+                <p className="font-medium text-foreground truncate">{v}</p>
+              </div>
+            ))}
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Rejection Reason (if rejecting)</label>
+            <textarea value={remarks} onChange={e => setRemarks(e.target.value)}
+              placeholder="Optional reason for rejection..."
+              className="w-full h-16 px-3 py-2 text-sm rounded-lg border border-input bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring/30" />
+          </div>
+
+          <div className="flex gap-2">
+            <Button className="flex-1 gap-1.5" onClick={() => onVerify(doc.id, 'verified')} disabled={!!verifying}>
+              {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}
+              Approve & Verify
+            </Button>
+            <Button variant="outline" className="flex-1 gap-1.5 text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-500/10"
+              onClick={() => onVerify(doc.id, 'rejected')} disabled={!!verifying}>
+              <XCircle className="w-4 h-4" /> Reject
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+    </motion.div>
+  )
+}
+
+function DocListItem({ doc, active, onClick }) {
+  return (
+    <button onClick={onClick}
+      className={`w-full text-left p-3 rounded-lg border transition-all ${active ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-500/5' : 'border-border hover:border-indigo-200 bg-card'}`}>
+      <div className="flex items-center gap-3">
+        <div className="h-9 w-9 rounded-lg bg-indigo-100 dark:bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
+          <FileText className="w-4 h-4 text-indigo-600" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-foreground truncate">{doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || 'Document'}</p>
+          <p className="text-[10px] text-muted-foreground truncate">{doc.original_filename}</p>
+        </div>
+        <Badge variant={STATUS_BADGE[doc.status] || 'secondary'} className="text-[10px] capitalize flex-shrink-0">{doc.status}</Badge>
+      </div>
+    </button>
+  )
+}
+
 export default function AdminDocumentsPage() {
   return <AppShell><AdminDocumentsContent /></AppShell>
 }
 
 function AdminDocumentsContent() {
   const [allDocs, setAllDocs] = useState([])
+  const [summary, setSummary] = useState([])
   const [loading, setLoading] = useState(true)
+  const [tab, setTab] = useState('students')
+
+  // Student list / detail state
+  const [search, setSearch] = useState('')
+  const [selectedStudent, setSelectedStudent] = useState(null)
+  const [studentDocs, setStudentDocs] = useState([])
+  const [studentLoading, setStudentLoading] = useState(false)
   const [selectedDoc, setSelectedDoc] = useState(null)
   const [verifying, setVerifying] = useState(null)
   const [remarks, setRemarks] = useState('')
-  const [tab, setTab] = useState('queue')
 
   // Board result lookup state
   const [seatNumber, setSeatNumber] = useState('')
@@ -47,16 +131,28 @@ function AdminDocumentsContent() {
   const [lookupLoading, setLookupLoading] = useState(false)
   const [lookupResult, setLookupResult] = useState(null)
 
+  const loadSummary = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/students/document-summary`, { headers: authHeader() })
+      if (res.ok) setSummary(await res.json())
+    } catch (e) { console.error(e) }
+  }, [])
+
   const loadDocs = useCallback(async () => {
-    setLoading(true)
     try {
       const res = await fetch(`${API_BASE}/admin/all-documents`, { headers: authHeader() })
       if (res.ok) setAllDocs(await res.json())
     } catch (e) { console.error(e) }
-    finally { setLoading(false) }
   }, [])
 
-  useEffect(() => { loadDocs() }, [loadDocs]) // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => {
+    Promise.all([loadSummary(), loadDocs()]).finally(() => setLoading(false)) // eslint-disable-line react-hooks/set-state-in-effect
+  }, [loadSummary, loadDocs])
+
+  const handleRefresh = () => {
+    setLoading(true)
+    Promise.all([loadSummary(), loadDocs()]).finally(() => setLoading(false))
+  }
 
   const handleVerify = async (docId, status) => {
     setVerifying(docId)
@@ -69,30 +165,35 @@ function AdminDocumentsContent() {
       if (res.ok) {
         const updated = await res.json()
         setAllDocs(prev => prev.map(d => d.id === docId ? { ...d, status: updated.status } : d))
+        setStudentDocs(prev => prev.map(d => d.id === docId ? { ...d, status: updated.status } : d))
         setSelectedDoc(null)
         setRemarks('')
+        loadSummary()
       }
     } catch (e) { console.error(e) }
     finally { setVerifying(null) }
   }
 
-  const handleBoardLookup = async () => {
-    if (!seatNumber.trim() || !motherName.trim()) return
-    setLookupLoading(true)
-    setLookupResult(null)
+  const openStudent = async (student) => {
+    setSelectedStudent(student)
+    setSelectedDoc(null)
+    setRemarks('')
+    setStudentLoading(true)
     try {
-      const res = await fetch(`${API_BASE}/admin/board-result/lookup`, {
-        method: 'POST',
-        headers: { ...authHeader(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seat_number: seatNumber, mother_name: motherName }),
-      })
-      if (res.ok) setLookupResult(await res.json())
-    } catch (e) { console.error(e) }
-    finally { setLookupLoading(false) }
+      const res = await fetch(`${API_BASE}/admin/users/${student.id}/documents`, { headers: authHeader() })
+      if (res.ok) setStudentDocs(await res.json())
+    } catch (e) { console.error(e); setStudentDocs([]) }
+    finally { setStudentLoading(false) }
+  }
+
+  const closeStudent = () => {
+    setSelectedStudent(null)
+    setStudentDocs([])
+    setSelectedDoc(null)
+    setRemarks('')
   }
 
   const handleViewDoc = (docId) => {
-    // Open file with auth — fetch and create object URL
     fetch(`${API_BASE}/admin/documents/${docId}/file`, { headers: authHeader() })
       .then(r => r.blob())
       .then(blob => {
@@ -116,16 +217,41 @@ function AdminDocumentsContent() {
     URL.revokeObjectURL(url)
   }
 
+  const handleBoardLookup = async () => {
+    if (!seatNumber.trim() || !motherName.trim()) return
+    setLookupLoading(true)
+    setLookupResult(null)
+    try {
+      const res = await fetch(`${API_BASE}/admin/board-result/lookup`, {
+        method: 'POST',
+        headers: { ...authHeader(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seat_number: seatNumber, mother_name: motherName }),
+      })
+      if (res.ok) setLookupResult(await res.json())
+    } catch (e) { console.error(e) }
+    finally { setLookupLoading(false) }
+  }
+
+  const pending = allDocs.filter(d => d.status === 'uploaded' || d.status === 'processing' || d.status === 'extraction_completed')
+
+  const stats = {
+    pending: summary.reduce((acc, s) => acc + (s.documents_pending || 0), 0),
+    verified: summary.reduce((acc, s) => acc + (s.documents_verified || 0), 0),
+    rejected: summary.reduce((acc, s) => acc + (s.documents_rejected || 0), 0),
+  }
+
+  const filteredStudents = summary.filter(s =>
+    (s.full_name || '').toLowerCase().includes(search.toLowerCase()) ||
+    (s.email || '').toLowerCase().includes(search.toLowerCase()) ||
+    (s.admission_id || '').toLowerCase().includes(search.toLowerCase())
+  )
+
   if (loading) return (
     <div className="space-y-6">
       <Skeleton className="h-8 w-64" />
       <div className="grid gap-4 md:grid-cols-3">{[...Array(3)].map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}</div>
     </div>
   )
-
-  const pending = allDocs.filter(d => d.status === 'uploaded' || d.status === 'processing' || d.status === 'extraction_completed')
-  const verified = allDocs.filter(d => d.status === 'verified')
-  const rejected = allDocs.filter(d => d.status === 'rejected')
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
@@ -138,9 +264,9 @@ function AdminDocumentsContent() {
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Document Verification</h1>
           </div>
-          <p className="text-muted-foreground">View, download and verify student documents</p>
+          <p className="text-muted-foreground">Review student documents — verify or reject per student</p>
         </div>
-        <Button variant="outline" size="sm" onClick={loadDocs}>
+        <Button variant="outline" size="sm" onClick={handleRefresh}>
           <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
         </Button>
       </div>
@@ -148,9 +274,9 @@ function AdminDocumentsContent() {
       {/* Stats */}
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: 'Pending Review', value: pending.length, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-500/10', Icon: Clock },
-          { label: 'Verified', value: verified.length, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10', Icon: CheckCircle2 },
-          { label: 'Rejected', value: rejected.length, color: 'text-rose-600', bg: 'bg-rose-100 dark:bg-rose-500/10', Icon: XCircle },
+          { label: 'Pending Review', value: stats.pending, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-500/10', Icon: Clock },
+          { label: 'Verified', value: stats.verified, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10', Icon: CheckCircle2 },
+          { label: 'Rejected', value: stats.rejected, color: 'text-rose-600', bg: 'bg-rose-100 dark:bg-rose-500/10', Icon: XCircle },
         ].map(({ label, value, color, bg, Icon }) => (
           <div key={label} className="rounded-xl border border-border bg-card p-4 flex items-center gap-3">
             <div className={`h-10 w-10 rounded-xl ${bg} flex items-center justify-center`}>
@@ -166,17 +292,167 @@ function AdminDocumentsContent() {
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
+          <TabsTrigger value="students" className="gap-1.5">
+            <Users className="w-3.5 h-3.5" /> Students
+          </TabsTrigger>
           <TabsTrigger value="queue" className="gap-1.5">
             <Clock className="w-3.5 h-3.5" /> Pending Queue
             {pending.length > 0 && <Badge variant="warning" className="ml-1 text-[10px]">{pending.length}</Badge>}
-          </TabsTrigger>
-          <TabsTrigger value="all" className="gap-1.5">
-            <FileText className="w-3.5 h-3.5" /> All Documents
           </TabsTrigger>
           <TabsTrigger value="board" className="gap-1.5">
             <Search className="w-3.5 h-3.5" /> Board Result Lookup
           </TabsTrigger>
         </TabsList>
+
+        {/* STUDENTS TAB */}
+        <TabsContent value="students" className="mt-4">
+          {selectedStudent ? (
+            <div className="space-y-4">
+              <Card>
+                <CardHeader className="pb-3">
+                  <div className="flex items-start justify-between flex-wrap gap-2">
+                    <div>
+                      <CardTitle className="text-lg flex items-center gap-2">
+                        <User className="w-4 h-4" /> {selectedStudent.full_name}
+                      </CardTitle>
+                      <CardDescription className="mt-1">
+                        {selectedStudent.email}
+                        {selectedStudent.admission_id ? ` · ${selectedStudent.admission_id}` : ''}
+                      </CardDescription>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <Badge variant="info" className="text-[10px] capitalize">{selectedStudent.admission_status || 'pending'}</Badge>
+                      <Badge variant="secondary" className="text-[10px]">
+                        {selectedStudent.documents_verified}/{selectedStudent.documents_total} verified
+                      </Badge>
+                      {selectedStudent.documents_pending > 0 && (
+                        <Badge variant="warning" className="text-[10px]">{selectedStudent.documents_pending} pending</Badge>
+                      )}
+                      {selectedStudent.documents_rejected > 0 && (
+                        <Badge variant="destructive" className="text-[10px]">{selectedStudent.documents_rejected} rejected</Badge>
+                      )}
+                      <button onClick={closeStudent} className="p-1.5 -mr-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors" aria-label="Close student view">
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+
+              {studentLoading ? (
+                <div className="space-y-2">
+                  {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-16 rounded-lg" />)}
+                </div>
+              ) : studentDocs.length === 0 ? (
+                <div className="h-64 flex items-center justify-center border border-dashed border-border rounded-xl">
+                  <div className="text-center">
+                    <FileText className="w-10 h-10 text-muted-foreground/30 mx-auto mb-2" />
+                    <p className="text-sm text-muted-foreground">No documents uploaded yet</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-6 lg:grid-cols-3">
+                  <div className="lg:col-span-1 space-y-2">
+                    <h2 className="text-sm font-semibold text-foreground mb-2">Documents ({studentDocs.length})</h2>
+                    {studentDocs.map(doc => (
+                      <DocListItem key={doc.id} doc={doc} active={selectedDoc?.id === doc.id} onClick={() => setSelectedDoc(doc)} />
+                    ))}
+                  </div>
+
+                  <div className="lg:col-span-2">
+                    {selectedDoc ? (
+                      <DocumentReviewCard
+                        doc={{ ...selectedDoc, student: selectedStudent }}
+                        remarks={remarks}
+                        setRemarks={setRemarks}
+                        verifying={verifying}
+                        onVerify={handleVerify}
+                        onView={handleViewDoc}
+                        onDownload={handleDownloadDoc}
+                      />
+                    ) : (
+                      <div className="h-64 flex items-center justify-center border border-dashed border-border rounded-xl">
+                        <div className="text-center">
+                          <Eye className="w-10 h-10 text-muted-foreground/30 mx-auto mb-2" />
+                          <p className="text-sm text-muted-foreground">Select a document to review</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <Card>
+              <CardHeader>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <CardTitle>Students</CardTitle>
+                    <CardDescription>{summary.length} students with document uploads</CardDescription>
+                  </div>
+                  <div className="relative w-full sm:w-72">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <input value={search} onChange={e => setSearch(e.target.value)}
+                      placeholder="Search by name, email, admission ID..."
+                      className="w-full h-10 pl-9 pr-3 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring/30" />
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/50">
+                        {['Student', 'Email', 'Admission ID', 'Documents', 'Status', ''].map(h => (
+                          <th key={h} className="text-left py-3 px-4 font-medium text-muted-foreground whitespace-nowrap">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStudents.map(s => (
+                        <tr key={s.id} onClick={() => openStudent(s)}
+                          className="border-b border-border hover:bg-accent/30 transition-colors cursor-pointer">
+                          <td className="py-3 px-4">
+                            <p className="font-medium text-foreground">{s.full_name}</p>
+                          </td>
+                          <td className="py-3 px-4 text-muted-foreground">{s.email}</td>
+                          <td className="py-3 px-4 text-muted-foreground">{s.admission_id || '—'}</td>
+                          <td className="py-3 px-4">
+                            {s.documents_total === 0 ? (
+                              <span className="text-xs text-muted-foreground">No documents</span>
+                            ) : (
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-xs text-muted-foreground whitespace-nowrap">{s.documents_verified}/{s.documents_total} verified</span>
+                                {s.documents_pending > 0 && <Badge variant="warning" className="text-[10px]">{s.documents_pending} pending</Badge>}
+                                {s.documents_rejected > 0 && <Badge variant="destructive" className="text-[10px]">{s.documents_rejected} rejected</Badge>}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <Badge variant="info" className="text-[10px] capitalize">{s.admission_status || 'pending'}</Badge>
+                          </td>
+                          <td className="py-3 px-4">
+                            <Button variant="ghost" size="sm" onClick={(e) => { e.stopPropagation(); openStudent(s) }}>
+                              Review
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                      {filteredStudents.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center">
+                            <Users className="w-12 h-12 text-muted-foreground/40 mx-auto mb-3" />
+                            <p className="text-muted-foreground">No students found</p>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </TabsContent>
 
         {/* PENDING QUEUE TAB */}
         <TabsContent value="queue" className="mt-4">
@@ -208,60 +484,15 @@ function AdminDocumentsContent() {
 
             <div className="lg:col-span-2">
               {selectedDoc ? (
-                <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-                  <Card>
-                    <CardHeader className="pb-3">
-                      <div className="flex items-center justify-between flex-wrap gap-2">
-                        <CardTitle className="text-sm flex items-center gap-2">
-                          <User className="w-4 h-4" /> {selectedDoc.student?.full_name || 'Unknown Student'}
-                        </CardTitle>
-                        <div className="flex items-center gap-2">
-                          <Button variant="outline" size="sm" onClick={() => handleViewDoc(selectedDoc.id)}>
-                            <Eye className="w-3.5 h-3.5 mr-1.5" /> View
-                          </Button>
-                          <Button variant="outline" size="sm" onClick={() => handleDownloadDoc(selectedDoc.id, selectedDoc.original_filename)}>
-                            <Download className="w-3.5 h-3.5 mr-1.5" /> Download
-                          </Button>
-                        </div>
-                      </div>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                        {[
-                          ['Type', selectedDoc.document_type_display || selectedDoc.document_type?.replace(/_/g,'  ') || '—'],
-                          ['File', selectedDoc.original_filename],
-                          ['Student Email', selectedDoc.student?.email || '—'],
-                          ['OCR Confidence', selectedDoc.ocr_confidence != null ? `${Math.round(selectedDoc.ocr_confidence * 100)}%` : '—'],
-                          ['AI Confidence', selectedDoc.classification_confidence != null ? `${Math.round(selectedDoc.classification_confidence * 100)}%` : '—'],
-                          ['Uploaded', selectedDoc.created_at ? new Date(selectedDoc.created_at).toLocaleDateString() : '—'],
-                        ].map(([k, v]) => (
-                          <div key={k} className="p-2 rounded-lg bg-accent/30">
-                            <p className="text-muted-foreground">{k}</p>
-                            <p className="font-medium text-foreground truncate">{v}</p>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div>
-                        <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Rejection Reason (if rejecting)</label>
-                        <textarea value={remarks} onChange={e => setRemarks(e.target.value)}
-                          placeholder="Optional reason for rejection..."
-                          className="w-full h-16 px-3 py-2 text-sm rounded-lg border border-input bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring/30" />
-                      </div>
-
-                      <div className="flex gap-2">
-                        <Button className="flex-1 gap-1.5" onClick={() => handleVerify(selectedDoc.id, 'verified')} disabled={!!verifying}>
-                          {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}
-                          Approve & Verify
-                        </Button>
-                        <Button variant="outline" className="flex-1 gap-1.5 text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-500/10"
-                          onClick={() => handleVerify(selectedDoc.id, 'rejected')} disabled={!!verifying}>
-                          <XCircle className="w-4 h-4" /> Reject
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </motion.div>
+                <DocumentReviewCard
+                  doc={selectedDoc}
+                  remarks={remarks}
+                  setRemarks={setRemarks}
+                  verifying={verifying}
+                  onVerify={handleVerify}
+                  onView={handleViewDoc}
+                  onDownload={handleDownloadDoc}
+                />
               ) : (
                 <div className="h-64 flex items-center justify-center border border-dashed border-border rounded-xl">
                   <div className="text-center">
@@ -272,72 +503,6 @@ function AdminDocumentsContent() {
               )}
             </div>
           </div>
-        </TabsContent>
-
-        {/* ALL DOCUMENTS TAB */}
-        <TabsContent value="all" className="mt-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>All Student Documents</CardTitle>
-              <CardDescription>{allDocs.length} total documents</CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      {['Student', 'Document Type', 'File', 'Status', 'Confidence', 'Actions'].map(h => (
-                        <th key={h} className="text-left py-3 px-4 font-medium text-muted-foreground whitespace-nowrap">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allDocs.map(doc => (
-                      <tr key={doc.id} className="border-b border-border hover:bg-accent/30 transition-colors">
-                        <td className="py-3 px-4">
-                          <p className="font-medium text-foreground">{doc.student?.full_name || '—'}</p>
-                          <p className="text-xs text-muted-foreground">{doc.student?.email}</p>
-                        </td>
-                        <td className="py-3 px-4 capitalize text-foreground">{doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || '—'}</td>
-                        <td className="py-3 px-4 text-muted-foreground text-xs max-w-[160px] truncate">{doc.original_filename}</td>
-                        <td className="py-3 px-4">
-                          <Badge variant={STATUS_BADGE[doc.status] || 'secondary'} className="capitalize">{doc.status}</Badge>
-                        </td>
-                        <td className="py-3 px-4">
-                          {doc.ocr_confidence != null ? (
-                            <div className="flex items-center gap-2">
-                              <div className="w-16 h-1.5 rounded-full bg-accent overflow-hidden">
-                                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.round(doc.ocr_confidence * 100)}%` }} />
-                              </div>
-                              <span className="text-xs text-muted-foreground">{Math.round(doc.ocr_confidence * 100)}%</span>
-                            </div>
-                          ) : '—'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-1">
-                            <Button variant="ghost" size="sm" onClick={() => handleViewDoc(doc.id)} title="View">
-                              <Eye className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleDownloadDoc(doc.id, doc.original_filename)} title="Download">
-                              <Download className="w-3.5 h-3.5" />
-                            </Button>
-                            {(doc.status === 'uploaded' || doc.status === 'processing') && (
-                              <Button variant="ghost" size="sm" onClick={() => { setSelectedDoc(doc); setTab('queue') }}>
-                                Review
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                    {allDocs.length === 0 && (
-                      <tr><td colSpan={6} className="py-10 text-center text-muted-foreground">No documents found</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
         </TabsContent>
 
         {/* BOARD RESULT LOOKUP TAB */}
@@ -378,7 +543,7 @@ function AdminDocumentsContent() {
                   <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
                     {lookupResult.found ? (
                       <div className="space-y-3">
-                        <div className={`flex items-center gap-2 p-3 rounded-lg ${lookupResult.verification_status === 'matched' ? 'bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50' : 'bg-amber-50 dark:bg-amber-500/10 border border-amber-200/50'}`}>
+                        <div className={`flex items-center gap-3 p-3 rounded-lg ${lookupResult.verification_status === 'matched' ? 'bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50' : 'bg-amber-50 dark:bg-amber-500/10 border border-amber-200/50'}`}>
                           {lookupResult.verification_status === 'matched'
                             ? <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
                             : <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />}

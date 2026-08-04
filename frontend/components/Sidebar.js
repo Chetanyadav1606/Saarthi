@@ -28,6 +28,7 @@ const NAV_CONFIG = {
       { key: 'chat', href: '/chat', label: 'AI Assistant', icon: MessageCircle },
       { key: 'tasks', href: '/tasks', label: 'My Tasks', icon: CheckSquare },
       { key: 'payment', href: '/payment', label: 'Payments', icon: CreditCard },
+      { key: 'tickets', href: '/tickets', label: 'Support Tickets', icon: Bell },
       { key: 'messages', href: '/messages', label: 'Messages', icon: MessageCircle },
     ],
   },
@@ -38,7 +39,7 @@ const NAV_CONFIG = {
       { key: 'dashboard', href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'applications', href: '/admin/applications', label: 'Applications', icon: Inbox },
       { key: 'students', href: '/admin/students', label: 'Student Management', icon: Users },
-      { key: 'documents', href: '/admin/documents', label: 'Verification Queue', icon: FileCheck, badge: '12' },
+      { key: 'documents', href: '/admin/documents', label: 'Verification Queue', icon: FileCheck, badgeKey: 'verificationQueue' },
       { key: 'analytics', href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
       { key: 'knowledge', href: '/admin/knowledge', label: 'Knowledge Base', icon: BookOpen },
       { key: 'tickets', href: '/admin/tickets', label: 'Support Tickets', icon: Bell },
@@ -65,6 +66,7 @@ const NAV_CONFIG = {
       { key: 'students', href: '/mentor/students', label: 'Assigned Students', icon: Users },
       { key: 'schedule', href: '/mentor/schedule', label: 'Meetings', icon: Calendar },
       { key: 'notes', href: '/mentor/notes', label: 'Mentor Notes', icon: FileText },
+      { key: 'tickets', href: '/mentor/tickets', label: 'Active Tickets', icon: Bell },
       { key: 'messages', href: '/messages', label: 'Messages', icon: MessageSquare },
     ],
   },
@@ -119,6 +121,7 @@ export default function Sidebar() {
   const { collapsed, mobileOpen, toggleCollapsed, closeMobile } = useSidebar()
   const [hoveredItem, setHoveredItem] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [queueCount, setQueueCount] = useState(0)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
   const profileMenuRef = useRef(null)
 
@@ -143,6 +146,20 @@ export default function Sidebar() {
     }
     fetchUnread()
     const interval = setInterval(fetchUnread, 15000)
+    return () => clearInterval(interval)
+  }, [user])
+
+  useEffect(() => {
+    if (!user || user.role !== 'admin') return
+    const fetchQueue = async () => {
+      try {
+        const { admin } = await import('@/lib/api')
+        const data = await admin.verificationQueueCount()
+        setQueueCount(data.count || 0)
+      } catch {}
+    }
+    fetchQueue()
+    const interval = setInterval(fetchQueue, 15000)
     return () => clearInterval(interval)
   }, [user])
 
@@ -193,7 +210,7 @@ export default function Sidebar() {
             >
               <div className="min-w-0">
                 <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
-                <p className="text-[10px] text-muted-foreground truncate">Admission Platform</p>
+                <p className="text-[10px] text-muted-foreground truncate">Onboarding Platform</p>
               </div>
               <button
                 onClick={toggleCollapsed}
@@ -240,7 +257,11 @@ export default function Sidebar() {
             const Icon = item.icon
             const isActive = item.href === activeHref
             const isMessages = item.key === 'messages'
-            const badgeValue = isMessages && unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : item.badge
+            const badgeValue = isMessages && unreadCount > 0
+              ? (unreadCount > 99 ? '99+' : String(unreadCount))
+              : item.badgeKey === 'verificationQueue' && queueCount > 0
+                ? String(queueCount)
+                : item.badge
 
             return (
               <Tooltip key={item.key} content={item.label} collapsed={collapsed}>

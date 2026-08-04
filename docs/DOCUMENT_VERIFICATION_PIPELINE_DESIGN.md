@@ -44,17 +44,20 @@ backend/app/services/
 
 ```
 ocr_service.process_document(file_path)
-  ├── Fast Path (PDF): extract_text_fast() → if success, skip OCR
+  ├── Fast Path (PDF): extract_text_fast() → if success:
+  │     ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
+  │     └── skip OCR
   ├── Convert PDF pages / images → PIL Images
   ├── PaddleOCR.run() → lines with text + confidence + bbox
   ├── sort_lines_reading_order() → top-to-bottom, left-to-right
+  ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
   ├── clean_ocr_lines() → remove chrome/overlay text per doc type
   ├── classify_from_lines() → determine doc type from OCR text
   ├── doc-type-specific denoise + extract() → structured fields
   └── return dict with pages, text, fields, confidence, engine
 
 extraction_pipeline.process_document(file_path)
-  ├── ocr_service.process_document() → raw OCR result
+  ├── ocr_service.process_document() → raw OCR result (propagates validation failures)
   ├── normalize_field() → date formats, aadhaar spacing, case, trim
   ├── validate_field() → 3-stage: Identity → Schema → Business rules
   ├── compute_confidence() → 0-100 deterministic score
@@ -87,6 +90,27 @@ Runs on uploaded images before any OCR processing. Rejects unreadable documents.
 Classifies documents by OCR text and filename into **35 Indian engineering admission document types** across 5 groups (academic, entrance exam, identity, category, other).
 
 Includes **per-category required-doc lists** for 6 admission categories: `general`, `obc`, `sc_st`, `ews`, `lateral`, `nri`.
+
+### Stage 2.5: Pre-Extraction Document-Type Validation Gate (Implemented)
+
+**File**: `app/services/extraction/document_classifier.py`
+
+To prevent extraction failures and maintain data integrity, a pre-extraction validation gate runs immediately after raw text extraction (both fast-path PDF text and full OCR text) but before any field extraction begins.
+
+- **Objective**: Ensure the uploaded document matches the target upload slot.
+- **Scoring**: Computes match points against the four canonical slots (`aadhaar`, `lc`, `ssc_result`, `hsc_result`) based on signature keywords and patterns (such as Aadhaar format patterns and result discriminators).
+- **Tie-Breaking**: If there is a score tie, the expected canonical slot takes priority.
+- **Rejection**:
+  - If a mismatch is detected, it raises a `ValueError` naming both the detected and expected types.
+  - If no type clears the minimum confidence threshold, it raises a generic unreadable scan error.
+  - Validation failures bubble up to fail the document upload/processing job with a clear rejection reason.
+
+> [!IMPORTANT]
+> **Developer Guideline for Future Extensions**:
+> Whenever a new document upload option or document type is added to the system:
+> 1. Add the document keywords and pattern rules to the classifier in `document_classifier.py:DOCUMENT_TYPES` and `DOCUMENT_TYPES` mappings.
+> 2. Update the `EXPECTED_TO_CANONICAL` mapping to include the new option's canonical target if it requires pre-extraction validation.
+> 3. Update the `CANONICAL_DISPLAY_NAMES`, `MIN_THRESHOLDS`, and `score_ocr_text` signature sets with distinct keyword/pattern scoring rules for the new type.
 
 ### Stage 3: OCR (PaddleOCR only — Implemented)
 

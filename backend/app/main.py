@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import init_db, close_db
-from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications
+from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications, payments
 
 settings = get_settings()
 
@@ -86,7 +86,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title=f"{settings.APP_NAME} API",
     description=(
-        "Enterprise-grade Agentic AI Engineering Admission Platform. "
+        "Enterprise-grade Agentic AI Institute Onboarding Platform. "
         "Provides admission management, document verification with AI-assisted OCR, "
         "RAG-powered knowledge base, role-based access control, "
         "and intelligent student onboarding workflows."
@@ -100,6 +100,10 @@ app = FastAPI(
         "email": "admin@saarthi.edu",
     },
 )
+
+# Keep a stable reference to the FastAPI instance; `app` is rebound to the
+# Socket.IO ASGI wrapper at module bottom and must not be used in middleware.
+_fastapi_app = app
 
 
 # ─── Global Exception Handlers ────────────────────────────────────
@@ -190,6 +194,23 @@ from app.middleware.ratelimit import RateLimitMiddleware
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
 
+
+@app.middleware("http")
+async def normalize_trailing_slash(request: Request, call_next):
+    """Internally append the trailing slash when the no-slash form of a registered
+    route is requested. Prevents Starlette's 307 redirects, which browsers follow
+    cross-origin while stripping the Authorization header, breaking the Next.js proxy."""
+    path = request.scope.get("path", "")
+    if path != "/" and not path.endswith("/"):
+        candidate = path + "/"
+        for route in _fastapi_app.routes:
+            regex = getattr(route, "path_regex", None)
+            if regex is not None and regex.fullmatch(candidate):
+                request.scope["path"] = candidate
+                request.scope["raw_path"] = candidate.encode("utf-8")
+                break
+    return await call_next(request)
+
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
 app.include_router(tasks.router, prefix="/api/v1")
@@ -206,6 +227,7 @@ app.include_router(sysadmin.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
 app.include_router(merge.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
+app.include_router(payments.router, prefix="/api/v1")
 
 
 @app.get("/", tags=["Health"])
@@ -215,7 +237,7 @@ async def root():
         "status": "healthy",
         "version": "2.0.0",
         "environment": settings.APP_ENV,
-        "description": "Agentic AI Engineering Admission Platform",
+        "description": "Agentic AI Institute Onboarding Platform",
     }
 
 

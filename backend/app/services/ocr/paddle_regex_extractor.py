@@ -176,10 +176,10 @@ def merge_continuations(lines, y_band=12, x_gap_ratio=0.5):
 
 LABEL_PATTERNS = {
     "candidate_full_name": re.compile(
-        r"^\s*candidate['s]?\s+full\s+name[:\-]?\s*", re.IGNORECASE,
+        r"^\s*candidate(?:'s)?\s+full\s+name[:\-]?\s*", re.IGNORECASE,
     ),
     "candidate_mother_name": re.compile(
-        r"^\s*candidate['s]?\s+mother(?:'s?)?\s+name[:\-]?\s*", re.IGNORECASE,
+        r"^\s*candidate(?:'s)?\s+mother(?:'s?)?\s+name[:\-]?\s*", re.IGNORECASE,
     ),
     "pupil_name": re.compile(
         r"^\s*name\s+of\s+the\s+pupil\s+in\s+full[:\-]?\s*", re.IGNORECASE,
@@ -228,6 +228,17 @@ _SORTED_FIELDS = [
 
 
 def strip_labels(text):
+    # Clean leading OCR noise like "3AGARIT 3TS/" or "3AGRTf 3TS /"
+    cleaned = re.sub(r"^[0-9A-Za-z\s]{2,15}/\s*", "", text).strip()
+    for field in _SORTED_FIELDS:
+        m = LABEL_PATTERNS[field].match(cleaned)
+        if m:
+            value = cleaned[m.end():].strip()
+            value = re.sub(r"^[\s:|\-\.]+", "", value).strip()
+            normalized = FIELD_ALIASES.get(field, field)
+            return value, normalized
+    
+    # Fallback to original text if cleaned didn't match
     for field in _SORTED_FIELDS:
         m = LABEL_PATTERNS[field].match(text)
         if m:
@@ -235,6 +246,7 @@ def strip_labels(text):
             value = re.sub(r"^[\s:|\-\.]+", "", value).strip()
             normalized = FIELD_ALIASES.get(field, field)
             return value, normalized
+            
     return text, None
 
 
@@ -286,6 +298,11 @@ def _is_value_garbage(value, field=None):
     for tok in _LABEL_NOISE_TOKENS:
         if tok in v_upper and len(value) <= len(tok) + 4:
             return True
+    # Filter name instruction sub-labels
+    if field in ("student_name", "mother_name", "father_name", "candidate_name", "name") or not field:
+        if any(w in v_upper for w in ("SURNAME", "FIRST", "MIDDLE", "LAST", "NAME", "MOTHER", "FATHER")):
+            if len(value) <= 20:
+                return True
     if field in ("care_of", "address"):
         return False
     if len(re.sub(r"[\s\W]", "", value)) < 2:
@@ -314,6 +331,64 @@ def _value_length_score(value, field):
             return 0.5 + 0.5 * (n - lo) / (mid - lo) if mid > lo else 1.0
         return 1.0
     return max(0.2, 1.0 - (n - hi) / 50)
+
+
+def _normalize_subject_name(name):
+    if not name:
+        return ""
+    name_upper = name.upper().strip()
+    name_upper = re.sub(r"^[^\w\s(]+|[^\w\s)]+$", "", name_upper)
+    name_upper = re.sub(r"\s+", " ", name_upper)
+    
+    # 1. Graded / Composite / Multi-word subjects first
+    if "HEALTH" in name_upper or "PHYSICAL" in name_upper:
+        return "HEALTH & PHYSICAL EDUCATION"
+    if "SOCIAL" in name_upper:
+        return "SOCIAL SCIENCES"
+    if "ENVIRONMENTAL" in name_upper or "WATER" in name_upper or "SECURITY" in name_upper or "ENV" in name_upper:
+        return "ENV. EDU. & WATER SECURITY"
+    if "SELF DEVELOPMENT" in name_upper or "ART APPRE" in name_upper:
+        return "SELF DEVELOPMENT & ART APPRECIATION"
+        
+    # 2. Languages
+    if "ENGLISH" in name_upper:
+        if any(w in name_upper for w in ("1ST", "FIRST")):
+            return "ENGLISH (1ST LANG)"
+        return "ENGLISH"
+    if "MARATHI" in name_upper:
+        if any(w in name_upper for w in ("2/3", "SECOND", "THIRD")):
+            return "MARATHI (2/3 LANG)"
+        return "MARATHI"
+    if "HINDI" in name_upper:
+        if any(w in name_upper for w in ("2/3", "SECOND", "THIRD")):
+            return "HINDI (2/3 LANG)"
+        return "HINDI"
+        
+    # 3. Math & Science
+    if "MATHEMATICS" in name_upper or "MATHS" in name_upper:
+        if any(w in name_upper for w in ("STATISTICS", "STATS", "STAT")):
+            return "MATHEMATICS & STATISTICS"
+        return "MATHEMATICS"
+    if "SCIENCE" in name_upper:
+        if any(w in name_upper for w in ("TECHNOLOGY", "TECH")):
+            return "SCIENCE & TECHNOLOGY"
+        if "COMPUTER" in name_upper:
+            return "COMPUTER SCIENCE"
+        return "SCIENCE"
+    if "PHYSICS" in name_upper or re.search(r"\bPHY\b", name_upper) or "PHYSIC" in name_upper:
+        return "PHYSICS"
+    if "CHEMISTRY" in name_upper or "CHEM" in name_upper:
+        return "CHEMISTRY"
+    if "BIOLOGY" in name_upper or "BIO" in name_upper:
+        return "BIOLOGY"
+    if "COMPUTER" in name_upper or "COMP" in name_upper:
+        return "COMPUTER SCIENCE"
+    if "INFORMATION" in name_upper or "INFO" in name_upper or "INF.TECH" in name_upper:
+        return "INFORMATION TECHNOLOGY"
+    if "DEFENCE" in name_upper:
+        return "DEFENCE STUDIES"
+        
+    return name.upper()
 
 
 def select_best_field(candidates, field):
@@ -792,7 +867,7 @@ def extract_ssc(lines):
         for l in subject_lines:
             if not current_row:
                 current_row = [l]
-            elif abs(l["y"] - current_row[0]["y"]) <= 10:
+            elif abs(l["y"] - current_row[0]["y"]) <= 15:
                 current_row.append(l)
             else:
                 rows.append(current_row)
@@ -802,54 +877,99 @@ def extract_ssc(lines):
 
         for row in rows:
             row.sort(key=lambda x: x["x"])
-            texts = [l["text"].strip() for l in row]
-            first_text = texts[0] if texts else ""
-            if re.search(r"(marks\s+(or\s+)?grade|in\s+words|subject\s+code|resu)", first_text, re.IGNORECASE):
+            if not row:
                 continue
-            is_name = bool(re.match(r"^[A-Z][A-Za-z\s/\d()&'.-]{2,}", first_text))
-            is_code_name = bool(re.match(r"^\d{2}\s*[A-Z]", first_text))
-            is_subject = (is_code_name or is_name) and len(first_text) > 3 and not _NUMBER_WORDS_RE.match(first_text)
-            if not is_subject:
+                
+            first_entry = row[0]
+            first_text = first_entry["text"].strip()
+            
+            # Skip headers or known meta lines
+            if re.search(r"(subject\s+code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)", first_text, re.IGNORECASE):
+                continue
+                
+            # Skip if the name is a number word or contains only number words (e.g. "SEVENTYONE")
+            if len(first_text) <= 15 and any(w in first_text.upper() for w in ("ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY", "HUNDRED")):
                 continue
 
-            name = first_text
-            m_code = re.match(
-                r"^\s*(?:\d{2}|[A-Z]\d{1,2}|[A-Z](?=\s+[A-Z])|[A-Z]{2}(?=\s+[A-Z]))\s*([A-Z].*)$",
-                first_text
-            )
-            if m_code:
-                name = m_code.group(1).strip().lstrip(".").strip()
+            # Clean up subject code prefix
+            subject_name = re.sub(r"^\s*(?:\d{1,3}|[A-Z]\d{1,2}|\d[A-Z]|\bENG\b)\s*", "", first_text, flags=re.IGNORECASE)
+            subject_name = subject_name.strip().lstrip(".").strip()
+            
+            # Skip if the actual clean subject name is too short or is a number word or consists of noise symbols
+            if not subject_name or len(re.sub(r"[^A-Za-z]", "", subject_name)) < 3 or _NUMBER_WORDS_RE.match(subject_name):
+                continue
+            if re.search(r"^[^A-Za-z0-9]", subject_name) or ("/" in subject_name and not re.search(r"\b\d/\d\b", subject_name)):
+                continue
 
-            subject_entry = {
-                "subject_name": name,
-            }
-
-            for l in row:
+            max_marks = 0
+            marks_obtained = 0
+            marks_in_words = ""
+            grade = ""
+            medium = ""
+            
+            numbers_found = []
+            for l in row[1:]:
                 t = l["text"].strip()
-                x = l["x"]
-                if x <= 100:
-                    continue
-                if 200 <= x <= 235:
-                    if re.match(r"^\d{3}$", t):
-                        subject_entry["maximum_marks"] = int(t)
-                elif 235 < x <= 270:
-                    if re.match(r"^[A-Z]$", t):
-                        subject_entry["grade"] = t
-                    else:
-                        val = 0
-                        try:
-                            val = int(re.sub(r"[^\d]", "", t))
-                        except ValueError:
-                            pass
-                        if val > 0:
-                            subject_entry["marks_obtained"] = val
-                elif x > 270:
-                    if re.match(r"^[A-Z]$", t) and "grade" not in subject_entry:
-                        subject_entry["grade"] = t
-                    elif len(t) > 3:
-                        subject_entry["marks_in_words"] = t
+                t_clean = re.sub(r"\s+", " ", t)
+                t_upper = t_clean.upper()
+                
+                # Check if it is a number word
+                if any(w in t_upper for w in ("FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
+                                              "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
+                                              "NINE", "TEN", "HUNDRED")):
+                    marks_in_words = t_clean
+                # Check if it is numeric string
+                elif re.match(r"^\d+$", re.sub(r"\s", "", t_clean)):
+                    numbers_found.append(int(re.sub(r"[^\d]", "", t_clean)))
+                # Check if it is medium
+                elif t_upper in ("ENG", "MAR", "HIN", "GUJ", "URD"):
+                    medium = t_clean
+                # Check if it is a grade
+                elif re.match(r"^[A-E]$", t_upper):
+                    grade = t_upper
 
-            subjects.append(subject_entry)
+            # Assign numeric marks in order
+            if len(numbers_found) >= 2:
+                max_marks = numbers_found[0]
+                marks_obtained = numbers_found[1]
+            elif len(numbers_found) == 1:
+                num_val = numbers_found[0]
+                # Find the entry coordinates
+                num_entry = next((e for e in row[1:] if re.match(r"^\d+$", re.sub(r"\s", "", e["text"]))), None)
+                if num_entry:
+                    if num_entry["x"] > 600:
+                        marks_obtained = num_val
+                    else:
+                        max_marks = num_val
+                else:
+                    max_marks = num_val
+
+            # Infer obtained marks from words if missing
+            if marks_obtained == 0 and marks_in_words:
+                total = 0
+                for part in marks_in_words.upper().replace("-", " ").split():
+                    if part in _WORD_TO_NUM:
+                        total += _WORD_TO_NUM[part]
+                if total > 0:
+                    marks_obtained = total
+
+            # Map to final format
+            entry = {
+                "subject_name": _normalize_subject_name(subject_name),
+            }
+            if max_marks > 0:
+                entry["maximum_marks"] = max_marks
+            else:
+                entry["maximum_marks"] = 100 # Default fallback
+                
+            if marks_obtained > 0:
+                entry["marks_obtained"] = marks_obtained
+            if grade:
+                entry["grade"] = grade
+            if marks_in_words:
+                entry["marks_in_words"] = marks_in_words
+                
+            subjects.append(entry)
 
     result["subjects"] = subjects
 
@@ -884,6 +1004,29 @@ def extract_ssc(lines):
     for l in sorted_l:
         t = l["text"].strip()
         value, hint = strip_labels(t)
+        if not value:
+            # If label matched but value is empty (separated by gap), look to the right
+            if hint == "mother_name":
+                right_blocks = [
+                    l2 for l2 in sorted_l 
+                    if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]
+                ]
+                if right_blocks:
+                    right_blocks.sort(key=lambda b: b["x"])
+                    closest_val = right_blocks[0]["text"].strip()
+                    if not _is_value_garbage(closest_val, "mother_name"):
+                        value = closest_val
+            elif hint in ("student_name", "name"):
+                right_blocks = [
+                    l2 for l2 in sorted_l 
+                    if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]
+                ]
+                if right_blocks:
+                    right_blocks.sort(key=lambda b: b["x"])
+                    closest_val = right_blocks[0]["text"].strip()
+                    if not _is_value_garbage(closest_val, "student_name"):
+                        value = closest_val
+
         if not value or _is_value_garbage(value, hint):
             continue
         if hint == "student_name" or hint == "name":
@@ -1000,16 +1143,27 @@ def extract_ssc(lines):
             upper = t.upper()
             if upper in ("PASS", "FAIL", "RESULT", "TOTAL", "PERCENTAGE", "DIVISION"):
                 continue
+            if any(w in upper for w in ("BOARD", "BNARD", "STATE", "EDUCATION", "EXAMINATION",
+                                        "SECONDARY", "HIGHER", "DIVISION", "SCHOOL", "COLLEGE",
+                                        "CENTRE", "DIST", "MONTH", "YEAR", "STREAM", "SCIENCE",
+                                        "ARTS", "COMMERCE", "OF", "THE")):
+                continue
             if re.match(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$", t) and len(t) >= 3:
                 name_candidates.append(t)
         seen = []
         for n in name_candidates:
             if n not in seen:
                 seen.append(n)
-        if "candidate_name" not in result and len(seen) >= 1:
-            result["candidate_name"] = seen[0]
-        if "mother_name" not in result and len(seen) >= 2:
-            result["mother_name"] = seen[1]
+        known_cand = result.get("candidate_name")
+        if known_cand:
+            seen = [n for n in seen if _text_similarity(n, known_cand) < 0.8]
+            if "mother_name" not in result and len(seen) >= 1:
+                result["mother_name"] = seen[0]
+        else:
+            if "candidate_name" not in result and len(seen) >= 1:
+                result["candidate_name"] = seen[0]
+            if "mother_name" not in result and len(seen) >= 2:
+                result["mother_name"] = seen[1]
 
     if "total_marks_obtained" not in result or "maximum_total_marks" not in result:
         for i, l in enumerate(sorted_l):
@@ -1110,6 +1264,29 @@ def extract_hsc(lines):
     for l in sorted_l:
         t = l["text"].strip()
         value, hint = strip_labels(t)
+        if not value:
+            # If label matched but value is empty (separated by gap), look to the right
+            if hint == "mother_name":
+                right_blocks = [
+                    l2 for l2 in sorted_l 
+                    if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]
+                ]
+                if right_blocks:
+                    right_blocks.sort(key=lambda b: b["x"])
+                    closest_val = right_blocks[0]["text"].strip()
+                    if not _is_value_garbage(closest_val, "mother_name"):
+                        value = closest_val
+            elif hint in ("student_name", "name"):
+                right_blocks = [
+                    l2 for l2 in sorted_l 
+                    if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]
+                ]
+                if right_blocks:
+                    right_blocks.sort(key=lambda b: b["x"])
+                    closest_val = right_blocks[0]["text"].strip()
+                    if not _is_value_garbage(closest_val, "student_name"):
+                        value = closest_val
+
         if not value or _is_value_garbage(value, hint):
             continue
         if hint in ("student_name", "name"):
@@ -1136,12 +1313,16 @@ def extract_hsc(lines):
 
     # Subject table
     table_start_y = None
+    table_end_y = None
     for l in sorted_l:
-        if "Subject Code" in l["text"] or "Subject Name" in l["text"]:
+        t = l["text"].strip()
+        if "Subject Code" in t or "Subject Name" in t:
             table_start_y = l["y"]
+        if table_start_y and re.search(r"(total?\s*marks|percentage|result|passed|failed)", t, re.IGNORECASE):
+            table_end_y = l["y"]
             break
 
-    sorted_yx = sorted([l for l in sorted_l if l["y"] >= (table_start_y or 0) + 20],
+    sorted_yx = sorted([l for l in sorted_l if (table_start_y or 0) + 20 <= l["y"] < (table_end_y or 9999)],
                        key=lambda l: (l["y"], l["x"]))
     rows = {}
     for l in sorted_yx:
@@ -1156,7 +1337,7 @@ def extract_hsc(lines):
         y = l["y"]
         found = False
         for band_y in list(rows.keys()):
-            if abs(y - band_y) <= 8:
+            if any(abs(y - item["y"]) <= 15 for item in rows[band_y]):
                 rows[band_y].append(l)
                 found = True
                 break
@@ -1165,66 +1346,101 @@ def extract_hsc(lines):
 
     subjects = []
     for y, entries in sorted(rows.items()):
-        name_text = ""
+        # Sort row elements left-to-right
+        entries = sorted(entries, key=lambda e: e["x"])
+        if not entries:
+            continue
+            
+        first_entry = entries[0]
+        first_text = first_entry["text"].strip()
+        
+        # Skip headers or known meta lines
+        if re.search(r"(subject\s+code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)", first_text, re.IGNORECASE):
+            continue
+            
+        # Skip if the name is a number word or contains only number words (e.g. "SEVENTYONE")
+        if len(first_text) <= 15 and any(w in first_text.upper() for w in ("ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT", "NINE", "TEN", "ELEVEN", "TWELVE", "THIRTEEN", "FOURTEEN", "FIFTEEN", "SIXTEEN", "SEVENTEEN", "EIGHTEEN", "NINETEEN", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY", "HUNDRED")):
+            continue
+
+        # Clean up subject code prefix
+        subject_name = re.sub(r"^\s*(?:\d{1,3}|[A-Z]\d{1,2}|\d[A-Z]|\bENG\b)\s*", "", first_text, flags=re.IGNORECASE)
+        subject_name = subject_name.strip().lstrip(".").strip()
+        
+        # Skip if the actual clean subject name is too short or is a number word or consists of noise symbols
+        if not subject_name or len(re.sub(r"[^A-Za-z]", "", subject_name)) < 3 or _NUMBER_WORDS_RE.match(subject_name):
+            continue
+        if re.search(r"^[^A-Za-z0-9]", subject_name) or ("/" in subject_name and not re.search(r"\b\d/\d\b", subject_name)):
+            continue
+            
         max_marks = 0
         marks_obtained = 0
         marks_in_words = ""
-        has_marks = False
-
-        for l in entries:
+        grade = ""
+        medium = ""
+        
+        numbers_found = []
+        for l in entries[1:]:
             t = l["text"].strip()
-            x = l["x"]
+            t_clean = re.sub(r"\s+", " ", t)
+            t_upper = t_clean.upper()
+            
+            # Check if it is a number word
+            if any(w in t_upper for w in ("FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
+                                          "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
+                                          "NINE", "TEN", "HUNDRED")):
+                marks_in_words = t_clean
+            # Check if it is numeric string
+            elif re.match(r"^\d+$", re.sub(r"\s", "", t_clean)):
+                numbers_found.append(int(re.sub(r"[^\d]", "", t_clean)))
+            # Check if it is medium
+            elif t_upper in ("ENG", "MAR", "HIN", "GUJ", "URD"):
+                medium = t_clean
+            # Check if it is a grade
+            elif re.match(r"^[A-E]$", t_upper):
+                grade = t_upper
 
-            if 0 <= x <= 160:
-                name_text = t
-            elif 165 <= x <= 190:
-                pass
-            elif 195 <= x <= 220:
-                try:
-                    max_marks = int(re.sub(r"[^\d]", "", t))
-                except ValueError:
-                    pass
-            elif 225 <= x <= 260:
-                try:
-                    val = int(re.sub(r"[^\d]", "", t))
-                    if val > 0:
-                        marks_obtained = val
-                        has_marks = True
-                except ValueError:
-                    pass
-            elif x > 260:
-                if any(w in t for w in ("FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
-                                        "ONE", "TWO", "THREE", "FOUR", "FIVE", "SIX", "SEVEN", "EIGHT",
-                                        "NINE", "TEN", "HUNDRED")):
-                    marks_in_words = t
-                    if not has_marks:
-                        total = 0
-                        for part in t.upper().replace("-", " ").split():
-                            if part in _HSC_WORD_NUM:
-                                total += _HSC_WORD_NUM[part]
-                        if total > 0:
-                            marks_obtained = total
-                            has_marks = True
+        # Assign numeric marks in order
+        if len(numbers_found) >= 2:
+            max_marks = numbers_found[0]
+            marks_obtained = numbers_found[1]
+        elif len(numbers_found) == 1:
+            num_val = numbers_found[0]
+            # Find the entry coordinates
+            num_entry = next((e for e in entries[1:] if re.match(r"^\d+$", re.sub(r"\s", "", e["text"]))), None)
+            if num_entry:
+                if num_entry["x"] > 900:
+                    marks_obtained = num_val
+                else:
+                    max_marks = num_val
+            else:
+                max_marks = num_val
 
-        subject_name = name_text
-        if name_text:
-            m_sc = re.match(
-                r"^\s*(?:\d{1,3}|[A-Z]\d{1,2}|[A-Z][l1]\d?|[A-Z](?=\s+[A-Z])|[A-Z]{2}(?=\s+[A-Z]))\s*([A-Z].*)$",
-                name_text.strip()
-            )
-            if m_sc:
-                subject_name = m_sc.group(1).strip().lstrip(".").strip()
+        # Infer obtained marks from words if missing
+        if marks_obtained == 0 and marks_in_words:
+            total = 0
+            for part in marks_in_words.upper().replace("-", " ").split():
+                if part in _HSC_WORD_NUM:
+                    total += _HSC_WORD_NUM[part]
+            if total > 0:
+                marks_obtained = total
 
-        if name_text and max_marks > 0 and not _NUMBER_WORDS_RE.match(name_text):
-            entry = {
-                "subject_name": subject_name,
-                "maximum_marks": max_marks,
-            }
-            if marks_obtained > 0:
-                entry["marks_obtained"] = marks_obtained
-            if marks_in_words:
-                entry["marks_in_words"] = marks_in_words
-            subjects.append(entry)
+        # Map to final format
+        entry = {
+            "subject_name": _normalize_subject_name(subject_name),
+        }
+        if max_marks > 0:
+            entry["maximum_marks"] = max_marks
+        else:
+            entry["maximum_marks"] = 100 # Default fallback
+            
+        if marks_obtained > 0:
+            entry["marks_obtained"] = marks_obtained
+        if grade:
+            entry["grade"] = grade
+        if marks_in_words:
+            entry["marks_in_words"] = marks_in_words
+            
+        subjects.append(entry)
 
     result["subjects"] = subjects
 
@@ -1326,16 +1542,27 @@ def extract_hsc(lines):
             upper = t.upper()
             if upper in ("PASS", "FAIL", "RESULT", "TOTAL", "PERCENTAGE", "DIVISION"):
                 continue
+            if any(w in upper for w in ("BOARD", "BNARD", "STATE", "EDUCATION", "EXAMINATION",
+                                        "SECONDARY", "HIGHER", "DIVISION", "SCHOOL", "COLLEGE",
+                                        "CENTRE", "DIST", "MONTH", "YEAR", "STREAM", "SCIENCE",
+                                        "ARTS", "COMMERCE", "OF", "THE")):
+                continue
             if re.match(r"^[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*$", t) and len(t) >= 3:
                 name_candidates.append(t)
         seen = []
         for n in name_candidates:
             if n not in seen:
                 seen.append(n)
-        if "candidate_name" not in result and len(seen) >= 1:
-            result["candidate_name"] = seen[0]
-        if "mother_name" not in result and len(seen) >= 2:
-            result["mother_name"] = seen[1]
+        known_cand = result.get("candidate_name")
+        if known_cand:
+            seen = [n for n in seen if _text_similarity(n, known_cand) < 0.8]
+            if "mother_name" not in result and len(seen) >= 1:
+                result["mother_name"] = seen[0]
+        else:
+            if "candidate_name" not in result and len(seen) >= 1:
+                result["candidate_name"] = seen[0]
+            if "mother_name" not in result and len(seen) >= 2:
+                result["mother_name"] = seen[1]
 
     if "total_marks_obtained" not in result or "maximum_total_marks" not in result:
         for i, l in enumerate(sorted_l):

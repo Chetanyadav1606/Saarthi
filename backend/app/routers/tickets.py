@@ -16,10 +16,30 @@ from app.schemas.ticket import (
     SupportTicketUpdate,
 )
 from app.middleware.auth import get_current_user, require_admin, require_admin_or_mentor
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.models.ticket import SupportTicket, TicketStatus
 
 router = APIRouter(prefix="/tickets", tags=["Support Tickets"])
+
+
+async def _with_names(session: AsyncSession, tickets) -> list[dict]:
+    """Return tickets enriched with the assigned mentor's and requester's names."""
+    mentor_ids = {t.assigned_to for t in tickets if t.assigned_to}
+    student_ids = {t.user_id for t in tickets if t.user_id}
+    user_ids = mentor_ids | student_ids
+    users = {}
+    if user_ids:
+        result = await session.execute(select(User).where(User.id.in_(user_ids)))
+        users = {u.id: u.full_name for u in result.scalars().all()}
+    out = []
+    for t in tickets:
+        data = SupportTicketRead.model_validate(t).model_dump(mode="json")
+        data["assigned_mentor_name"] = (
+            users.get(t.assigned_to) if t.assigned_to else None
+        )
+        data["student_name"] = users.get(t.user_id)
+        out.append(data)
+    return out
 
 
 @router.post("/", response_model=SupportTicketRead, status_code=201)
@@ -76,7 +96,7 @@ async def list_my_tickets(
     )
     result = await session.execute(statement)
     tickets = result.scalars().all()
-    return [SupportTicketRead.model_validate(t) for t in tickets]
+    return await _with_names(session, tickets)
 
 
 @router.get("/", response_model=List[SupportTicketRead])
@@ -97,7 +117,23 @@ async def list_all_tickets(
     statement = statement.order_by(SupportTicket.created_at.desc())
     result = await session.execute(statement)
     tickets = result.scalars().all()
-    return [SupportTicketRead.model_validate(t) for t in tickets]
+    return await _with_names(session, tickets)
+
+
+@router.get("/assigned-to-me", response_model=List[SupportTicketRead])
+async def list_my_assigned_tickets(
+    session: AsyncSession = Depends(get_session),
+    staff: User = Depends(require_admin_or_mentor),
+):
+    """List tickets assigned to the current staff member (mentor/admin)."""
+    statement = (
+        select(SupportTicket)
+        .where(SupportTicket.assigned_to == staff.id)
+        .order_by(SupportTicket.created_at.desc())
+    )
+    result = await session.execute(statement)
+    tickets = result.scalars().all()
+    return await _with_names(session, tickets)
 
 
 @router.get("/{ticket_id}", response_model=SupportTicketRead)
@@ -118,7 +154,7 @@ async def get_ticket(
     if current_user.role == "student" and ticket.user_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    return SupportTicketRead.model_validate(ticket)
+    return (await _with_names(session, [ticket]))[0]
 
 
 @router.patch("/{ticket_id}", response_model=SupportTicketRead)
@@ -126,9 +162,10 @@ async def update_ticket(
     ticket_id: uuid.UUID,
     update: SupportTicketUpdate,
     session: AsyncSession = Depends(get_session),
-    _staff: User = Depends(require_admin_or_mentor),
+    current_user: User = Depends(get_current_user),
 ):
-    """Update a ticket (admin/mentor only) — assign, resolve, change priority, etc."""
+    """Update a ticket. Admins/mentors can assign, resolve, change priority, etc.
+    Students can only edit the content of their own open/assigned tickets."""
     statement = select(SupportTicket).where(SupportTicket.id == ticket_id)
     result = await session.execute(statement)
     ticket = result.scalar_one_or_none()
@@ -136,11 +173,29 @@ async def update_ticket(
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
 
+    if current_user.role in (UserRole.STUDENT,):
+        if ticket.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied")
+        if ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+            raise HTTPException(status_code=403, detail="This ticket can no longer be edited")
+        allowed = {"subject", "description", "priority", "department"}
+        if not set(update.model_dump(exclude_unset=True)).issubset(allowed):
+            raise HTTPException(
+                status_code=403,
+                detail="Students may only edit subject, description, priority, and department",
+            )
+    elif current_user.role not in (
+        UserRole.ADMIN,
+        UserRole.MENTOR,
+        UserRole.SYSTEM_ADMIN,
+    ):
+        raise HTTPException(status_code=403, detail="Access denied")
+
     update_data = update.model_dump(exclude_unset=True)
     for key, value in update_data.items():
         setattr(ticket, key, value)
 
-    # Auto-set resolved_at when status changes to resolved
+    # Auto-set resolved_at when status changes to resolved/closed
     if update_data.get("status") in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
         ticket.resolved_at = datetime.utcnow()
 
@@ -157,7 +212,7 @@ async def update_ticket(
         notice = await notification_service.create(
             session,
             recipient_id=ticket.user_id,
-            sender_id=_staff.id,
+            sender_id=current_user.id,
             n_type="system_alert",
             title="Ticket resolved",
             body=f"Your support ticket '{ticket.subject}' was marked {status_label}.",
@@ -166,7 +221,38 @@ async def update_ticket(
         await session.commit()
         await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
 
-    return SupportTicketRead.model_validate(ticket)
+    return (await _with_names(session, [ticket]))[0]
+
+
+@router.delete("/{ticket_id}", status_code=204)
+async def delete_ticket(
+    ticket_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """Delete a ticket. Admins/system admins can delete any ticket;
+    students can revoke their own open/assigned tickets."""
+    statement = select(SupportTicket).where(SupportTicket.id == ticket_id)
+    result = await session.execute(statement)
+    ticket = result.scalar_one_or_none()
+
+    if not ticket:
+        raise HTTPException(status_code=404, detail="Ticket not found")
+
+    if current_user.role == UserRole.STUDENT:
+        if ticket.user_id != current_user.id:
+            raise HTTPException(status_code=403, detail="Access denied")
+        if ticket.status in (TicketStatus.RESOLVED, TicketStatus.CLOSED):
+            raise HTTPException(status_code=403, detail="Resolved tickets cannot be revoked")
+    elif current_user.role not in (
+        UserRole.ADMIN,
+        UserRole.SYSTEM_ADMIN,
+    ):
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    await session.delete(ticket)
+    await session.commit()
+    return None
 
 
 @router.get("/stats/summary")

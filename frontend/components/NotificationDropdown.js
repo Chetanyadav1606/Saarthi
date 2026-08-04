@@ -5,22 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { Bell, CheckCheck, Loader2, Inbox } from 'lucide-react'
 import { useNotifications } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
-
-function formatTime(dateStr) {
-  if (!dateStr) return ''
-  const d = new Date(dateStr)
-  const now = new Date()
-  const diffMs = now - d
-  const diffMin = Math.floor(diffMs / 60000)
-  if (diffMin < 1) return 'Just now'
-  if (diffMin < 60) return `${diffMin}m ago`
-  const diffHrs = Math.floor(diffMin / 60)
-  if (diffHrs < 24) return `${diffHrs}h ago`
-  const diffDays = Math.floor(diffHrs / 24)
-  if (diffDays === 1) return 'Yesterday'
-  if (diffDays < 7) return `${diffDays}d ago`
-  return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
+import { formatRelativeTime } from '@/lib/time'
 
 function NotificationItem({ notification, onOpen }) {
   return (
@@ -49,7 +34,7 @@ function NotificationItem({ notification, onOpen }) {
           </span>
         )}
         <span className="block text-[10px] text-muted-foreground/70 mt-1">
-          {formatTime(notification.created_at)}
+          {formatRelativeTime(notification.created_at)}
         </span>
       </span>
     </button>

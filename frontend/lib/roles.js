@@ -35,9 +35,9 @@ export const ROLE_COLORS = {
 }
 
 export const ROLE_ROUTES = {
-  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages'],
+  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages', '/tickets'],
   admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets', '/messages'],
-  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule', '/messages'],
+  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule', '/mentor/tickets', '/messages'],
   department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/applications', '/coordinator/reports', '/coordinator/interviews'],
   system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/system-admin/permissions'],
 }

@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Users, Plus, Loader2, UserPlus } from 'lucide-react'
-import BackButton from '@/components/BackButton'
 import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
@@ -99,12 +98,9 @@ function AdminMentorsContent() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentors</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Manage faculty mentors</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentors</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Manage faculty mentors</p>
         </div>
         <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Assign Mentor</Button>
       </div>

@@ -16,7 +16,7 @@ import {
   FileText, Upload, CheckCircle, XCircle, Clock, Loader2,
   AlertCircle, Eye, Shield, ChevronDown, ChevronUp,
   Fingerprint, GraduationCap, Building2, Award, BookOpen,
-  Zap, ArrowRight, ArrowLeft, RotateCcw, Download,
+  Zap, ArrowRight, RotateCcw, Download,
   Sparkles, FileCheck, Send, Edit3, RefreshCw, Trash2
 } from 'lucide-react'
 
@@ -313,11 +313,6 @@ function DocumentsContent() {
           </div>
           <p className="text-muted-foreground text-sm">Upload documents, extract data, and submit your admission profile</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge variant="info" className="text-[9px] py-0.5">VLM (qwen3-vl:4b)</Badge>
-          <span className="text-xs text-muted-foreground">→</span>
-          <Badge variant="secondary" className="text-[9px] py-0.5">PaddleOCR (gemma4:e2b)</Badge>
-        </div>
       </div>
 
       {/* ── Error Banner ── */}
@@ -366,7 +361,6 @@ function DocumentsContent() {
               docs={docs}
               editedFields={editedFields}
               handleFieldChange={handleFieldChange}
-              onPrevStep={() => setCurrentStep(1)}
               onNextStep={() => { setCurrentStep(3); handleGenerateProfile() }}
             />
           </motion.div>
@@ -376,7 +370,6 @@ function DocumentsContent() {
             <SubmitStep
               profile={profile}
               profileLoading={profileLoading}
-              onPrevStep={() => setCurrentStep(2)}
               onRegenerate={handleGenerateProfile}
             />
           </motion.div>
@@ -805,7 +798,7 @@ function UploadStep({
 
 /* ────────────── STEP 2: Review & Verify ────────────── */
 
-function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextStep }) {
+function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
   const { addToast } = useToast()
   const [saving, setSaving] = useState(false)
   const [saveStatus, setSaveStatus] = useState('idle') // idle | saved | error
@@ -856,10 +849,6 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
             <AlertCircle className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
             <p className="text-sm font-medium text-foreground">No extracted data found</p>
             <p className="text-xs text-muted-foreground mt-1">Go back and run extraction first.</p>
-            <Button variant="outline" className="mt-4" onClick={onPrevStep}>
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Upload
-            </Button>
           </CardContent>
         </Card>
       ) : (
@@ -938,29 +927,63 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
                     const isStructured = typeof val === 'object' && val !== null && val.value !== undefined
                     const displayVal = isStructured ? val.value : val
                     const confidence = isStructured ? val.confidence : null
+                    const isMinorVariation = isStructured && val.minor_variation
+                    const isConflict = isStructured && val.conflict_flag
+                    const sources = isStructured ? val.sources : null
+                    const warning = isStructured ? val.warning : null
                     const editedVal = edits[key]
 
                     return (
-                      <div key={key} className="flex items-center gap-3">
-                        <label className="text-xs font-medium text-muted-foreground w-36 flex-shrink-0" title={key}>
-                          {fieldLabel(key)}
-                        </label>
-                        <div className="flex-1 relative">
-                          <input
-                            type="text"
-                            value={editedVal !== undefined ? editedVal : (displayVal != null ? String(displayVal) : '')}
-                            onChange={(e) => handleFieldChange(doc.id, key, e.target.value)}
-                            className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-                          />
+                      <div key={key} className="space-y-1">
+                        <div className="flex items-center gap-3">
+                          <label className="text-xs font-medium text-muted-foreground w-36 flex-shrink-0" title={key}>
+                            {fieldLabel(key)}
+                          </label>
+                          <div className="flex-1 relative">
+                            <input
+                              type="text"
+                              value={editedVal !== undefined ? editedVal : (displayVal != null ? String(displayVal) : '')}
+                              onChange={(e) => handleFieldChange(doc.id, key, e.target.value)}
+                              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
+                            />
+                          </div>
+                          {confidence != null && confidence > 0 && (
+                            <span className={`text-[10px] font-bold px-2 py-1 rounded-md flex-shrink-0 ${
+                              confidence >= 0.9 ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400'
+                              : confidence >= 0.7 ? 'text-amber-700 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'
+                              : 'text-red-700 bg-red-100 dark:bg-red-500/10 dark:text-red-400'
+                            }`}>
+                              {(confidence * 100).toFixed(0)}%
+                            </span>
+                          )}
                         </div>
-                        {confidence != null && confidence > 0 && (
-                          <span className={`text-[10px] font-bold px-2 py-1 rounded-md flex-shrink-0 ${
-                            confidence >= 0.9 ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400'
-                            : confidence >= 0.7 ? 'text-amber-700 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'
-                            : 'text-red-700 bg-red-100 dark:bg-red-500/10 dark:text-red-400'
-                          }`}>
-                            {(confidence * 100).toFixed(0)}%
-                          </span>
+
+                        {/* Minor spelling variation warning */}
+                        {isMinorVariation && warning && (
+                          <div className="ml-36 pl-3 text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                            ⚠ {warning}
+                          </div>
+                        )}
+
+                        {/* Real conflict with options */}
+                        {isConflict && sources && (
+                          <div className="ml-36 pl-3 space-y-1">
+                            <p className="text-[10px] text-red-500 font-medium">
+                              ❌ Mismatched values found. Click to select correct value:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {sources.map((src, sIdx) => (
+                                <button
+                                  key={sIdx}
+                                  type="button"
+                                  onClick={() => handleFieldChange(doc.id, key, src.value)}
+                                  className="text-[9px] font-medium px-2 py-1 rounded-md bg-accent hover:bg-primary hover:text-primary-foreground border border-border transition-all"
+                                >
+                                  "{src.value}" ({src.document_type_display || src.document_type})
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
                       </div>
                     )
@@ -974,10 +997,6 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
 
       {/* Navigation */}
       <div className="flex justify-between items-center p-4 rounded-2xl bg-card border border-border">
-        <Button variant="outline" onClick={onPrevStep}>
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Upload
-        </Button>
         <div className="flex gap-2">
           <Button
             variant="secondary"
@@ -1007,7 +1026,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
 
 /* ────────────── STEP 3: Submit Draft ────────────── */
 
-function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
+function SubmitStep({ profile, profileLoading, onRegenerate }) {
   const [copied, setCopied] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveResult, setSaveResult] = useState(null)
@@ -1222,10 +1241,6 @@ function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
 
       {/* Navigation */}
       <div className="flex justify-between items-center p-4 rounded-2xl bg-card border border-border">
-        <Button variant="outline" onClick={onPrevStep}>
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Review
-        </Button>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onRegenerate} disabled={profileLoading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${profileLoading ? 'animate-spin' : ''}`} />

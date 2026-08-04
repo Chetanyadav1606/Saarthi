@@ -119,7 +119,7 @@ export default function AuthLayout({ children, title, subtitle }) {
             </div>
             <div>
               <span className="text-sm font-semibold text-foreground">Saarthi</span>
-              <p className="text-[10px] text-muted-foreground leading-tight">AI-Powered Admission Platform</p>
+              <p className="text-[10px] text-muted-foreground leading-tight">AI-Powered Onboarding Platform</p>
             </div>
           </div>
         </div>

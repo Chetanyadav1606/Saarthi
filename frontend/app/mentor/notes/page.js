@@ -9,7 +9,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FileText, Plus, Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
-import BackButton from '@/components/BackButton'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
@@ -75,12 +74,9 @@ export default function MentorNotes() {
     <AppShell>
       <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
         </div>
         <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Add Note</Button>
       </div>

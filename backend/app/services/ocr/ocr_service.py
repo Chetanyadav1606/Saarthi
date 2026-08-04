@@ -99,7 +99,7 @@ class OCRService:
 
     # ── Public entry point ──────────────────────────────────────────────
 
-    def process_document(self, file_path: str, filename: str = "") -> Dict[str, Any]:
+    def process_document(self, file_path: str, filename: str = "", expected_type: str = "") -> Dict[str, Any]:
         """Process a document: OCR -> classify -> extract fields.
 
         Returns dict matching the original public interface for backward compat.
@@ -114,6 +114,14 @@ class OCRService:
                 import sys
                 print(f"[DEBUG OCR] Fast Path PyMuPDF - extracted text ({len(fast_text)} chars):")
                 print(fast_text[:500] + "..." if len(fast_text) > 500 else fast_text)
+
+                # Validation step
+                if expected_type:
+                    from app.services.extraction.document_classifier import validate_uploaded_document_type
+                    is_valid, detected_type, error_msg = validate_uploaded_document_type(fast_text, expected_type)
+                    if not is_valid:
+                        raise ValueError(error_msg)
+
                 # Run classification + regex extraction on the text so fields
                 # are populated for digital PDFs too (no line geometry available —
                 # synthesize pseudo-lines from the text).
@@ -162,6 +170,14 @@ class OCRService:
             print("[DEBUG OCR] PaddleOCR extracted lines ({} total):".format(len(lines)))
             for i, line in enumerate(lines[:30]):
                 print("  {}: [{},{}] {} (conf={:.2f})".format(i, line['x'], line['y'], line['text'], line.get('conf', 0)))
+
+            # Validation step
+            if expected_type:
+                flat_text = " ".join(l["text"] for l in sorted_l)
+                from app.services.extraction.document_classifier import validate_uploaded_document_type
+                is_valid, detected_type, error_msg = validate_uploaded_document_type(flat_text, expected_type)
+                if not is_valid:
+                    raise ValueError(error_msg)
 
             # 6. Clean/dedup lines
             lines_clean = pre.clean_ocr_lines(sorted_l, "generic")

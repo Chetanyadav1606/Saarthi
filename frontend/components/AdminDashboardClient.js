@@ -33,8 +33,7 @@ import {
   UserCheck,
   AlertTriangle,
   DollarSign,
-  BookOpen,
-  ArrowLeft
+  BookOpen
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -128,9 +127,6 @@ function AdminDashboardContent() {
       {/* Header */}
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="sm" onClick={() => router.back()}>
-            <ArrowLeft className="w-4 h-4 mr-1" /> Back
-          </Button>
           <div>
             <div className="flex items-center gap-2.5 mb-1">
               <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">

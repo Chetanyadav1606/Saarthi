@@ -382,3 +382,174 @@ class DocumentChecklist:
 
 document_classifier = DocumentClassifier()
 document_checklist = DocumentChecklist()
+
+
+# ──────────────────────────────────────────────
+# Document-Type Validation for Upload Pipeline
+# ──────────────────────────────────────────────
+
+EXPECTED_TO_CANONICAL = {
+    "aadhaar": "aadhaar",
+    "ssc_leaving_certificate": "lc",
+    "hsc_leaving_certificate": "lc",
+    "leaving_certificate": "lc",
+    "school_leaving_certificate": "lc",
+    "college_leaving_certificate": "lc",
+    "lc": "lc",
+    "ssc_marksheet": "ssc_result",
+    "ssc_result": "ssc_result",
+    "hsc_marksheet": "hsc_result",
+    "hsc_result": "hsc_result",
+}
+
+CANONICAL_DISPLAY_NAMES = {
+    "aadhaar": "Aadhaar Card",
+    "lc": "Leaving Certificate",
+    "ssc_result": "SSC Result (10th)",
+    "hsc_result": "HSC Result (12th)",
+}
+
+MIN_THRESHOLDS = {
+    "aadhaar": 2,
+    "lc": 2,
+    "ssc_result": 3,
+    "hsc_result": 3,
+}
+
+
+def score_ocr_text(ocr_text: str) -> Dict[str, int]:
+    """Compute type match scores based on signature keywords and patterns."""
+    text_lower = (ocr_text or "").lower()
+    scores = {
+        "aadhaar": 0,
+        "lc": 0,
+        "ssc_result": 0,
+        "hsc_result": 0,
+    }
+
+    # --- Aadhaar scoring ---
+    if re.search(r"\b\d{4}\s?\d{4}\s?\d{4}\b", text_lower):
+        scores["aadhaar"] += 2
+    aadhaar_keywords = [
+        "unique identification authority of india",
+        "government of india",
+        "aadhaar",
+        "aadhar",
+        "uidai",
+        "enrolment no",
+        "enrollment no"
+    ]
+    for kw in aadhaar_keywords:
+        if kw in text_lower:
+            scores["aadhaar"] += 1
+
+    # --- LC scoring ---
+    lc_keywords = [
+        "leaving certificate",
+        "school leaving",
+        "college leaving",
+        "transfer certificate",
+        "general register",
+        "g.r. no",
+        "g.r.no",
+        "bonafide",
+        "conduct",
+        "progress",
+        "reason of leaving",
+        "reason for leaving",
+        "date of admission",
+        "pupil in full",
+        "name of the pupil"
+    ]
+    for kw in lc_keywords:
+        if kw in text_lower:
+            scores["lc"] += 1
+
+    # --- SSC/HSC Result sharing keywords ---
+    board_keywords = [
+        "statement of marks",
+        "marksheet",
+        "passing certificate",
+        "seat no",
+        "seat number",
+        "centre no",
+        "centre number",
+        "marks obtained",
+        "obtained marks"
+    ]
+    for kw in board_keywords:
+        if kw in text_lower:
+            scores["ssc_result"] += 1
+            scores["hsc_result"] += 1
+
+    # --- SSC Result specific discriminators ---
+    if re.search(r"(?<!higher\s)secondary school certificate", text_lower):
+        scores["ssc_result"] += 3
+    if re.search(r"\bssc\b", text_lower) or re.search(r"s\.?\s*s\.?\s*c\.?", text_lower):
+        scores["ssc_result"] += 3
+    if re.search(r"\b(std\s*:\s*x|class\s+x|10th)\b", text_lower):
+        scores["ssc_result"] += 2
+    if re.search(r"\bmatric\b", text_lower):
+        scores["ssc_result"] += 2
+    if "year of exam (main)" in text_lower:
+        scores["ssc_result"] += 2
+    if "dist.&school no" in text_lower or "dist. & school no" in text_lower:
+        scores["ssc_result"] += 2
+
+    # --- HSC Result specific discriminators ---
+    if "higher secondary certificate" in text_lower:
+        scores["hsc_result"] += 3
+    if re.search(r"\bhsc\b", text_lower) or re.search(r"h\.?\s*s\.?\s*c\.?", text_lower):
+        scores["hsc_result"] += 3
+    if re.search(r"\b(std\s*:\s*xii|class\s+xii|12th)\b", text_lower):
+        scores["hsc_result"] += 2
+    if re.search(r"\bstream\b", text_lower):
+        scores["hsc_result"] += 2
+    if "month&year" in text_lower or "month & year" in text_lower:
+        scores["hsc_result"] += 2
+    if "dist.&hr.sec" in text_lower or "dist. & hr. sec" in text_lower:
+        scores["hsc_result"] += 2
+
+    return scores
+
+
+def validate_uploaded_document_type(ocr_text: str, expected_type: str) -> Tuple[bool, str, str]:
+    """Validate if the OCR text matches the expected section type.
+
+    Returns:
+        (is_valid, detected_type, error_message)
+    """
+    if not expected_type:
+        return True, "unknown", ""
+
+    canonical_expected = EXPECTED_TO_CANONICAL.get(expected_type)
+    if not canonical_expected:
+        # Not a document type we actively validate in the pipeline
+        return True, expected_type, ""
+
+    scores = score_ocr_text(ocr_text)
+    max_score = max(scores.values())
+
+    if max_score == 0:
+        return False, "unknown", "Couldn't verify this document, please upload a clearer copy."
+
+    best_types = [t for t, s in scores.items() if s == max_score]
+
+    # Handle ties: prefer expected type if it is among the highest scorers
+    if canonical_expected in best_types:
+        detected_type = canonical_expected
+    else:
+        detected_type = best_types[0]
+
+    # Validate against minimum threshold
+    if scores[detected_type] < MIN_THRESHOLDS[detected_type]:
+        return False, "unknown", "Couldn't verify this document, please upload a clearer copy."
+
+    # Validate correct document section mapping
+    if detected_type != canonical_expected:
+        detected_display = CANONICAL_DISPLAY_NAMES.get(detected_type, detected_type)
+        expected_display = CANONICAL_DISPLAY_NAMES.get(canonical_expected, expected_type)
+        return False, detected_type, f"Uploaded document detected as {detected_display} but expected {expected_display}. Please upload the correct document."
+
+    return True, detected_type, ""
+

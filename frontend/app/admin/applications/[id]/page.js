@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter, useParams } from 'next/navigation'
+import { useParams } from 'next/navigation'
 import { admin as adminApi, api } from '@/lib/api'
 import AppShell from '@/components/AppShell'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { motion } from 'framer-motion'
 import {
-  ArrowLeft, User, Mail, Phone, Calendar, MapPin, GraduationCap,
+  User, Mail, Phone, Calendar, MapPin, GraduationCap,
   BookOpen, Target, FileText, CheckCircle2, XCircle, AlertTriangle,
   Clock, Eye, Download, Shield, Sparkles, Building2, Users as UsersIcon,
   Globe, ClipboardCheck, AlertCircle, TrendingUp, Zap, RefreshCw
@@ -34,7 +34,6 @@ export default function ApplicationDetailPage() {
 }
 
 function ApplicationDetailContent() {
-  const router = useRouter()
   const params = useParams()
   const userId = params.id
   const [data, setData] = useState(null)
@@ -91,9 +90,6 @@ function ApplicationDetailContent() {
       <div className="flex flex-col items-center justify-center py-20">
         <AlertCircle className="w-12 h-12 text-muted-foreground mb-4" />
         <h2 className="text-lg font-semibold">Application not found</h2>
-        <Button variant="ghost" className="mt-4" onClick={() => router.push('/admin/applications')}>
-          <ArrowLeft className="w-4 h-4 mr-2" /> Back to Applications
-        </Button>
       </div>
     )
   }
@@ -120,9 +116,6 @@ function ApplicationDetailContent() {
       {/* Header */}
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
         <div className="flex items-start gap-3">
-          <button onClick={() => router.push('/admin/applications')} className="p-2 -ml-2 mt-0.5 rounded-lg hover:bg-accent transition-colors">
-            <ArrowLeft className="w-5 h-5 text-muted-foreground" />
-          </button>
           <div>
             <div className="flex items-center gap-3 mb-1">
               <div className="w-12 h-12 rounded-xl bg-primary flex items-center justify-center text-primary-foreground text-lg font-bold shadow-lg shadow-primary/20">

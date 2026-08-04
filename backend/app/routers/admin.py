@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+from sqlalchemy import case
 from sqlmodel import select, func, or_
 
 from app.database import get_session
@@ -27,7 +28,7 @@ from app.models.conversation import Conversation
 from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
-from app.schemas.document import DocumentRead
+from app.schemas.document import DocumentRead, StudentDocumentSummary
 from app.services.auth.rbac_service import assign_role_to_user
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
@@ -687,6 +688,122 @@ async def admin_list_mentors(
     return mentors_out
 
 
+@router.post("/tickets/auto-allot")
+async def admin_auto_allot_tickets(
+    session: AsyncSession = Depends(get_session),
+    admin: User = Depends(require_admin),
+):
+    """Auto-assign all unassigned open tickets to mentors using load balancing.
+
+    Each unassigned ticket (oldest first) is assigned to the mentor with the lowest
+    current open-ticket count (tie-broken by mentor ID). Runs in a single transaction
+    and notifies every mentor who receives at least one ticket.
+    """
+    from app.services.ticket_allocation import balance_assignments
+
+    active_statuses = [
+        TicketStatus.OPEN,
+        TicketStatus.ASSIGNED,
+        TicketStatus.IN_PROGRESS,
+    ]
+
+    mentors_stmt = (
+        select(User)
+        .where(User.role == UserRole.MENTOR)
+        .order_by(User.id)
+    )
+    mentors = (await session.execute(mentors_stmt)).scalars().all()
+
+    unassigned_stmt = (
+        select(SupportTicket)
+        .where(
+            SupportTicket.assigned_to.is_(None),
+            SupportTicket.status.in_(active_statuses),
+        )
+        .order_by(SupportTicket.created_at.asc())
+    )
+    unassigned = (await session.execute(unassigned_stmt)).scalars().all()
+
+    if not unassigned:
+        return {
+            "total_assigned": 0,
+            "assigned": {},
+            "message": "No unassigned tickets to auto-allot",
+        }
+
+    if not mentors:
+        raise HTTPException(
+            status_code=400,
+            detail="No mentors available to auto-allot tickets",
+        )
+
+    count_stmt = (
+        select(SupportTicket.assigned_to, func.count(SupportTicket.id))
+        .where(
+            SupportTicket.assigned_to.isnot(None),
+            SupportTicket.status.in_(active_statuses),
+        )
+        .group_by(SupportTicket.assigned_to)
+    )
+    count_rows = (await session.execute(count_stmt)).all()
+    initial_counts = {mentor_id: count for mentor_id, count in count_rows}
+
+    assignments = balance_assignments(
+        mentor_ids=[m.id for m in mentors],
+        initial_counts=initial_counts,
+        ticket_ids=[t.id for t in unassigned],
+    )
+
+    tickets_by_id = {t.id: t for t in unassigned}
+    assigned_by_mentor: Dict[str, int] = {}
+    now = datetime.utcnow()
+    for ticket_id, mentor_id in assignments:
+        ticket = tickets_by_id[ticket_id]
+        ticket.assigned_to = mentor_id
+        if ticket.status == TicketStatus.OPEN:
+            ticket.status = TicketStatus.ASSIGNED
+        ticket.updated_at = now
+        assigned_by_mentor[str(mentor_id)] = assigned_by_mentor.get(str(mentor_id), 0) + 1
+        session.add(ticket)
+
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    mentor_map = {m.id: m for m in mentors}
+    notices = []
+    for mentor_id_str, count in assigned_by_mentor.items():
+        notice = await notification_service.create(
+            session,
+            recipient_id=uuid.UUID(mentor_id_str),
+            sender_id=admin.id,
+            n_type="ticket_assignment",
+            title="New tickets auto-assigned",
+            body=f"{count} support ticket{'s' if count != 1 else ''} were auto-assigned to you.",
+            payload={"route": "/tickets"},
+        )
+        notices.append(notice)
+
+    await session.commit()
+
+    for notice in notices:
+        await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
+    return {
+        "total_assigned": len(assignments),
+        "assigned": {
+            mentor_id_str: {
+                "mentor_name": mentor_map[uuid.UUID(mentor_id_str)].full_name,
+                "count": count,
+            }
+            for mentor_id_str, count in assigned_by_mentor.items()
+        },
+        "message": (
+            f"Auto-allotted {len(assignments)} ticket(s) "
+            f"to {len(assigned_by_mentor)} mentor(s)"
+        ),
+    }
+
+
 @router.delete("/users/{user_id}", status_code=204)
 async def admin_delete_user(
     user_id: uuid.UUID,
@@ -853,6 +970,92 @@ async def admin_get_student_documents(
             for doc in documents
         ],
     }
+
+
+# ─── DOCUMENT VERIFICATION SUMMARY ─────────────────────────────────────────
+
+@router.get("/students/document-summary", response_model=list[StudentDocumentSummary])
+async def admin_student_document_summary(
+    session: AsyncSession = Depends(get_session),
+    _admin: User = Depends(require_admin),
+):
+    """Per-student document verification summary for the admin review list.
+
+    Returns one row per student (student role) with counts of verified /
+    rejected / pending documents, computed in a single grouped query so the
+    frontend never needs to fetch every document to render the list.
+    """
+    pending_statuses = [
+        DocumentStatus.UPLOADED,
+        DocumentStatus.PROCESSING,
+        DocumentStatus.EXTRACTION_COMPLETED,
+    ]
+    statement = (
+        select(
+            User.id,
+            User.full_name,
+            User.email,
+            User.admission_id,
+            User.admission_status,
+            func.coalesce(func.count(Document.id), 0),
+            func.coalesce(
+                func.sum(case((Document.status == DocumentStatus.VERIFIED, 1), else_=0)), 0
+            ),
+            func.coalesce(
+                func.sum(case((Document.status == DocumentStatus.REJECTED, 1), else_=0)), 0
+            ),
+            func.coalesce(
+                func.sum(case((Document.status.in_(pending_statuses), 1), else_=0)), 0
+            ),
+        )
+        .outerjoin(Document, Document.user_id == User.id)
+        .where(User.role == UserRole.STUDENT)
+        .group_by(User.id)
+        .order_by(User.created_at.desc())
+    )
+    result = await session.execute(statement)
+    out = []
+    for row in result.all():
+        admission_status = row[4]
+        out.append(
+            StudentDocumentSummary(
+                id=row[0],
+                full_name=row[1],
+                email=row[2],
+                admission_id=row[3],
+                admission_status=(
+                    getattr(admission_status, "value", admission_status)
+                    if admission_status is not None
+                    else None
+                ),
+                documents_total=int(row[5] or 0),
+                documents_verified=int(row[6] or 0),
+                documents_rejected=int(row[7] or 0),
+                documents_pending=int(row[8] or 0),
+            )
+        )
+    return out
+
+
+@router.get("/verification-queue-count")
+async def admin_verification_queue_count(
+    session: AsyncSession = Depends(get_session),
+    _admin: User = Depends(require_admin),
+):
+    """Count students who still have documents pending verification (admin sidebar badge)."""
+    pending_statuses = [
+        DocumentStatus.UPLOADED,
+        DocumentStatus.PROCESSING,
+        DocumentStatus.EXTRACTION_COMPLETED,
+    ]
+    count = (
+        await session.execute(
+            select(func.count(func.distinct(Document.user_id))).where(
+                Document.status.in_(pending_statuses)
+            )
+        )
+    ).scalar() or 0
+    return {"count": count}
 
 
 # ─── BOARD RESULT VERIFICATION ─────────────────────────────────────────────

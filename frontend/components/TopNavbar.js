@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils'
 import { ROLE_LABELS, ROLE_COLORS } from '@/lib/roles'
 import {
   PanelLeft, Search, Sun, Moon, ChevronRight, Home,
-  ChevronDown, LogOut, User, Settings, ArrowLeft
+  ChevronDown, LogOut, User, Settings
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
@@ -64,16 +64,6 @@ function Breadcrumbs() {
 
   return (
     <nav className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground" aria-label="Breadcrumb">
-      {/* Back button for nested pages */}
-      {segments.length > 1 && (
-        <button
-          onClick={() => router.back()}
-          className="p-1 rounded-md hover:bg-accent transition-colors mr-1"
-          aria-label="Go back"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-        </button>
-      )}
       <Home className="w-3.5 h-3.5 flex-shrink-0" />
       {crumbs.map((crumb, i) => (
         <span key={i} className="flex items-center gap-1">

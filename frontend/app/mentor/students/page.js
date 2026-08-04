@@ -8,7 +8,6 @@ import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from '@/components/ui/dialog'
 import { Search, MessageCircle, Trash2, Lock, Send, Megaphone } from 'lucide-react'
-import BackButton from '@/components/BackButton'
 import AppShell from '@/components/AppShell'
 import { api, messages as messagesApi } from '@/lib/api'
 
@@ -92,12 +91,9 @@ export default function MentorStudents() {
     <AppShell>
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Students</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">View and manage your assigned students</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">My Students</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">View and manage your assigned students</p>
         </div>
         {students.length > 0 && (
           <Button onClick={() => { setBroadcastModalOpen(true); setBroadcastResult(null); setBroadcastError(null); }}>

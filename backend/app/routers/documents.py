@@ -402,6 +402,30 @@ async def start_extraction(
                     error=str(e),
                 ))
 
+        # Cross-document validation/auto-fill step
+        _stage = "cross_document_validation"
+        try:
+            # Query all EXTRACTION_COMPLETED or VERIFIED documents of the user
+            all_valid_stmt = (
+                select(Document)
+                .where(Document.user_id == current_user.id)
+                .where(Document.status.in_([
+                    DocumentStatus.EXTRACTION_COMPLETED,
+                    DocumentStatus.VERIFIED,
+                ]))
+            )
+            all_valid_res = await session.execute(all_valid_stmt)
+            all_valid_docs = all_valid_res.scalars().all()
+            
+            if all_valid_docs:
+                from app.services.extraction.cross_doc_validator import cross_doc_validator
+                cross_doc_validator.validate_and_autofill(all_valid_docs)
+                for d in all_valid_docs:
+                    session.add(d)
+                await session.flush()
+        except Exception as cve:
+            logger.error("[START_EX] Cross-document validation failed: %s", cve, exc_info=True)
+
         _stage = "build_response"
         logger.info("[START_EX] stage=%s successful=%d failed=%d total=%d", _stage, successful, failed, len(documents))
         response = StartExtractionResponse(

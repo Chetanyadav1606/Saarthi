@@ -128,6 +128,15 @@ export const tasks = {
   progress: () => api.get('/tasks/my-progress'),
 }
 
+export const tickets = {
+  create: (data) => api.post('/tickets/', data),
+  myTickets: () => api.get('/tickets/my-tickets'),
+  listAll: () => api.get('/tickets'),
+  myAssigned: () => api.get('/tickets/assigned-to-me'),
+  update: (id, data) => api.patch(`/tickets/${id}`, data),
+  remove: (id) => api.delete(`/tickets/${id}`),
+}
+
 /** Multipart upload (do not set Content-Type — browser sets boundary). */
 export async function uploadMultipart(endpoint, formData) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
@@ -238,6 +247,8 @@ export const admin = {
     api.patch ? api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }) : null,
   boardResultLookup: (seatNumber, motherName) =>
     api.post('/admin/board-result/lookup', { seat_number: seatNumber, mother_name: motherName }),
+  autoAllotTickets: () => api.post('/admin/tickets/auto-allot'),
+  verificationQueueCount: () => api.get('/admin/verification-queue-count'),
 }
 
 
@@ -283,4 +294,37 @@ export const notifications = {
   markRead: (id) => api.post(`/notifications/${id}/read`),
   markAllRead: () => api.post('/notifications/read-all'),
   announce: (body) => api.post('/notifications/announce', body),
+}
+
+export const payments = {
+  feeStatus: () => api.get('/payments/fees'),
+  pay: (feeType, semester) => api.post('/payments/pay', { fee_type: feeType, semester: semester || null }),
+  history: () => api.get('/payments/payments'),
+  getReceipt: (id) => api.get(`/payments/receipts/${id}`),
+  /** Download a receipt PDF (needs the auth header, so a raw fetch → blob). */
+  downloadReceipt: async (id) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+    const headers = {}
+    if (token) headers['Authorization'] = `Bearer ${token}`
+
+    const res = await fetch(`${API_BASE}/payments/receipts/${id}/pdf`, { headers })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      const detail = data.detail
+      const message = typeof detail === 'string' ? detail : 'Receipt download failed'
+      throw new ApiError(message, res.status, data)
+    }
+    const blob = await res.blob()
+    const disposition = res.headers.get('content-disposition') || ''
+    const match = disposition.match(/filename="?([^";]+)"?/i)
+    const filename = match?.[1] || `Receipt-${id}.pdf`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  },
 }
