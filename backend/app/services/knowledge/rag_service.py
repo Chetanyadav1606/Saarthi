@@ -199,7 +199,7 @@ class RAGService:
         best = sources[0]
         best_answer = context_parts[0].split("A: ")[-1] if context_parts else ""
 
-        if len(sources) > 1 and sources[1].get("relevance_score", 0) > 0.5:
+        if len(sources) > 1 and sources[1].get("relevance_score", 0) > 0.25:
             combined = best_answer
             for i in range(1, min(3, len(sources))):
                 additional = (

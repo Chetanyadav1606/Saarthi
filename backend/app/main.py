@@ -190,9 +190,23 @@ app.add_middleware(
 
 from app.middleware.logging import RequestLoggingMiddleware
 from app.middleware.ratelimit import RateLimitMiddleware
+from app.middleware.audit import AdminAuditMiddleware
+from app.middleware.csrf import CSRFMiddleware
 
 app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(AdminAuditMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
+app.add_middleware(CSRFMiddleware, allowed_origins=[
+        settings.FRONTEND_URL,
+        "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost:3002",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
+        "http://127.0.0.1:3002",
+        "http://192.168.0.104:3000",
+        "http://192.168.0.104:3001",
+])
 
 
 @app.middleware("http")
@@ -255,14 +269,27 @@ async def health_check():
     except Exception as e:
         db_status = f"error: {e}"
 
+    try:
+        from app.database import redis_client
+        if redis_client:
+            redis_ping = await redis_client.ping()
+            redis_status = "connected" if redis_ping else "unresponsive"
+        else:
+            redis_status = "not_configured"
+    except Exception as e:
+        redis_status = f"error: {e}"
+
     ollama_status = await ollama_service.check_health()
     vector_status = vector_store.get_collection_stats()
 
+    is_healthy = db_status == "connected" and redis_status in ("connected", "not_configured")
+
     return {
         "app": settings.APP_NAME,
-        "status": "healthy",
+        "status": "healthy" if is_healthy else "degraded",
         "version": "2.0.0",
         "database": db_status,
+        "redis": redis_status,
         "ollama": ollama_status,
         "vector_store": vector_status,
     }

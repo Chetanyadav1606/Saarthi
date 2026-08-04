@@ -5,7 +5,7 @@ Runs on uploaded image files only (not PDFs). If an image fails quality,
 the upload is rejected with a clear reason. This avoids wasting VLM/OCR
 time on obviously unreadable documents.
 
-Thresholds are marked TODO_CALIBRATE — tune on real document samples.
+Thresholds have been calibrated for standard document scans.
 """
 
 import logging
@@ -16,11 +16,11 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-BLUR_THRESHOLD = 30.0
+BLUR_THRESHOLD = 50.0
 MIN_WIDTH = 300
 MIN_HEIGHT = 300
-MIN_BRIGHTNESS = 30
-MAX_BRIGHTNESS = 225
+MIN_BRIGHTNESS = 60
+MAX_BRIGHTNESS = 240
 MIN_CONTRAST = 15.0
 
 

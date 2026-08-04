@@ -186,6 +186,86 @@ async def admin_dashboard_refresh(
     return await admin_dashboard(session=session, _admin=_admin)
 
 
+from datetime import timedelta
+from fastapi.responses import StreamingResponse
+import csv
+import io
+
+@router.get("/analytics")
+async def admin_analytics(
+    session: AsyncSession = Depends(get_session),
+    _admin: User = Depends(require_admin),
+):
+    """Detailed analytics for charts and reporting."""
+    now = datetime.utcnow()
+    thirty_days_ago = now - timedelta(days=30)
+    
+    # Registrations per day (last 30 days)
+    stmt = (
+        select(func.date(User.created_at).label("date"), func.count(User.id))
+        .where(User.created_at >= thirty_days_ago)
+        .where(User.role == UserRole.STUDENT)
+        .group_by(func.date(User.created_at))
+        .order_by(func.date(User.created_at))
+    )
+    result = await session.execute(stmt)
+    registrations = [{"date": str(row[0]), "count": row[1]} for row in result.all()]
+    
+    # Document processing stats
+    stmt_docs = (
+        select(Document.status, func.count(Document.id))
+        .group_by(Document.status)
+    )
+    res_docs = await session.execute(stmt_docs)
+    doc_stats = {str(row[0].value if hasattr(row[0], 'value') else row[0]): row[1] for row in res_docs.all()}
+    
+    total_docs = sum(doc_stats.values())
+    success_rate = 0
+    if total_docs > 0:
+        success = doc_stats.get("verified", 0) + doc_stats.get("extraction_completed", 0)
+        success_rate = round((success / total_docs) * 100, 1)
+
+    return {
+        "registrations_last_30_days": registrations,
+        "document_processing": {
+            "breakdown": doc_stats,
+            "success_rate": success_rate
+        }
+    }
+
+@router.get("/export")
+async def export_data(
+    session: AsyncSession = Depends(get_session),
+    _admin: User = Depends(require_admin),
+):
+    """Export all student admission data as CSV."""
+    stmt = select(User).where(User.role == UserRole.STUDENT)
+    result = await session.execute(stmt)
+    students = result.scalars().all()
+    
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["ID", "Full Name", "Email", "Phone", "Admission Status", "Stage", "Created At"])
+    
+    for s in students:
+        writer.writerow([
+            str(s.id), 
+            s.full_name, 
+            s.email, 
+            s.phone, 
+            s.admission_status,
+            s.stage,
+            s.created_at.isoformat() if s.created_at else ""
+        ])
+    
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=saarthi_students_export.csv"}
+    )
+
+
 # ─── APPLICATION REVIEW SYSTEM ─────────────────────────────────────────
 
 @router.get("/applications")

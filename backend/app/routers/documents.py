@@ -119,6 +119,19 @@ async def upload_document(
         except Exception as e:
             logger.warning(f"Image quality check error (continuing): {e}")
 
+    import hashlib
+    file_hash = hashlib.sha256(content).hexdigest()
+
+    # Cross-User Duplicate Check
+    dup_result = await session.execute(
+        select(Document).where(Document.file_hash == file_hash)
+    )
+    if dup_result.scalars().first():
+        raise HTTPException(
+            status_code=409,
+            detail="Duplicate document detected. This exact file has already been uploaded."
+        )
+
     user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
     os.makedirs(user_dir, exist_ok=True)
 
@@ -178,6 +191,7 @@ async def upload_document(
         file_path=file_path,
         file_type=file.content_type or "application/octet-stream",
         file_size_bytes=len(content),
+        file_hash=file_hash,
         status=DocumentStatus.UPLOADED,
         document_type=classified_type,
         document_type_display=display_name,
@@ -360,8 +374,13 @@ async def start_extraction(
                 model_name = metadata.get("extractorModel", "")
                 document.ocr_engine = f"{source} ({model_name})" if model_name else source
 
-                # Set final status
-                document.status = DocumentStatus.EXTRACTION_COMPLETED
+                # Set final status based on confidence
+                confidence = pipe_result.get("confidence", 0)
+                if confidence == 100:
+                    document.status = DocumentStatus.VERIFIED
+                else:
+                    document.status = DocumentStatus.EXTRACTION_COMPLETED
+                    
                 session.add(document)
                 await session.flush()
                 await session.commit()

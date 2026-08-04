@@ -1,11 +1,4 @@
 'use client';
-
-export const metadata = {
-  title: 'Saarthi — System Admin | Dashboard',
-  description: 'System administration dashboard for platform oversight.'
-};
-
-
 import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -92,6 +85,8 @@ function SystemAdminContent() {
   const router = useRouter()
   const [dashboard, setDashboard] = useState(null)
   const [roles, setRoles] = useState([])
+  const [health, setHealth] = useState(null)
+  const [config, setConfig] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -99,12 +94,16 @@ function SystemAdminContent() {
       try {
         const token = localStorage.getItem('token')
         const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [dashRes, rolesRes] = await Promise.all([
+        const [dashRes, rolesRes, healthRes, configRes] = await Promise.all([
           fetch(`${API_BASE}/sysadmin/dashboard`, { headers }),
           fetch(`${API_BASE}/sysadmin/roles`, { headers }),
+          fetch(`${API_BASE}/health`), // Health is public, no token needed
+          fetch(`${API_BASE}/sysadmin/config`, { headers }),
         ])
         if (dashRes.ok) setDashboard(await dashRes.json())
         if (rolesRes.ok) setRoles(await rolesRes.json())
+        if (healthRes.ok) setHealth(await healthRes.json())
+        if (configRes.ok) setConfig(await configRes.json())
       } catch (e) {
         console.error('Failed to load sysadmin data', e)
       } finally {
@@ -126,21 +125,24 @@ function SystemAdminContent() {
   }
 
   const totalUsers = dashboard?.users?.total || 0
-  const totalRoles = dashboard?.roles?.total || roles.length || 5
-  const totalPermissions = dashboard?.permissions?.total || 30
+  const totalRoles = dashboard?.roles?.total || roles.length || 0
+  const totalPermissions = dashboard?.permissions?.total || 0
   const auditEntries = dashboard?.audit_entries || 0
   const activeSessions = dashboard?.active_sessions || 0
-  const dbSize = dashboard?.db_size || '2.4 GB'
+
+  const getStatus = (backendStatus) => {
+    if (backendStatus === 'connected' || backendStatus === 'healthy') return 'operational'
+    if (backendStatus === 'not_configured') return 'offline'
+    return 'degraded'
+  }
 
   const dynamicServices = [
-    { name: 'API Gateway', icon: Globe, status: 'operational', uptime: '99.9%', latency: '12ms' },
-    { name: 'PostgreSQL DB', icon: Database, status: dashboard?.database?.status === 'connected' ? 'operational' : 'offline', uptime: '99.8%', latency: '3ms' },
-    { name: 'Vector Store (ChromaDB)', icon: HardDrive, status: 'operational', uptime: '99.5%', latency: '45ms' },
-    { name: 'Auth Service (JWT)', icon: Lock, status: 'operational', uptime: '99.9%', latency: '8ms' },
-    { name: 'Redis Cache', icon: Zap, status: 'operational', uptime: '97.2%', latency: '2ms' },
-    { name: 'AI Pipeline (LangGraph)', icon: Cpu, status: 'operational', uptime: '99.7%', latency: '120ms' },
-    { name: 'File Storage', icon: Server, status: 'operational', uptime: '99.9%', latency: '25ms' },
-    { name: 'Email Service (SMTP)', icon: Mail, status: 'operational', uptime: '99.6%', latency: '180ms' },
+    { name: 'API Gateway', icon: Globe, status: 'operational', uptime: '99.9%', latency: 'Live' },
+    { name: 'PostgreSQL DB', icon: Database, status: getStatus(health?.database), uptime: 'Live', latency: 'Live' },
+    { name: 'Vector Store (ChromaDB)', icon: HardDrive, status: getStatus(health?.vector_store?.status || 'connected'), uptime: 'Live', latency: 'Live' },
+    { name: 'Auth Service (JWT)', icon: Lock, status: 'operational', uptime: '99.9%', latency: 'Live' },
+    { name: 'Redis Cache', icon: Zap, status: getStatus(health?.redis), uptime: 'Live', latency: 'Live' },
+    { name: 'AI Pipeline (Ollama)', icon: Cpu, status: getStatus(health?.ollama?.status), uptime: 'Live', latency: 'Live' },
   ]
 
   const roleColors = {
@@ -168,7 +170,7 @@ function SystemAdminContent() {
           <Badge variant="destructive" className="gap-1.5 text-[10px]">
             <Lock className="w-3 h-3" /> Restricted Access
           </Badge>
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
           </Button>
         </div>
@@ -189,7 +191,7 @@ function SystemAdminContent() {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="section-title">Infrastructure Health</h2>
-              <p className="section-desc">Real-time system status</p>
+              <p className="section-desc">Real-time system status from /api/v1/health</p>
             </div>
             <Button variant="outline" size="sm" onClick={() => router.push('/system-admin/monitoring')}>
               <Activity className="w-3.5 h-3.5 mr-1.5" /> Monitoring
@@ -199,6 +201,18 @@ function SystemAdminContent() {
             {dynamicServices.map((svc, i) => {
               const SvgIcon = svc.icon
               const isOp = svc.status === 'operational'
+              const isOff = svc.status === 'offline'
+              
+              let statusColor = 'bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400'
+              let dotColor = 'bg-amber-500'
+              if (isOp) {
+                statusColor = 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                dotColor = 'bg-emerald-500'
+              } else if (isOff) {
+                statusColor = 'bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                dotColor = 'bg-rose-500'
+              }
+              
               return (
                 <motion.div
                   key={svc.name}
@@ -206,15 +220,15 @@ function SystemAdminContent() {
                   className="bg-card rounded-xl border border-border p-4 hover:shadow-elevated transition-all"
                 >
                   <div className="flex items-center gap-3 mb-2">
-                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${isOp ? 'bg-emerald-100 dark:bg-emerald-500/10' : 'bg-amber-100 dark:bg-amber-500/10'}`}>
-                      <SvgIcon className={`w-4 h-4 ${isOp ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`} />
+                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${statusColor.split(' ')[0]} ${statusColor.split(' ')[1]}`}>
+                      <SvgIcon className={`w-4 h-4 ${statusColor.split(' ')[2]} ${statusColor.split(' ')[3]}`} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{svc.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isOp ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                        <span className={`text-xs font-medium ${isOp ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                          {isOp ? 'Operational' : 'Degraded'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                        <span className={`text-xs font-medium capitalize ${statusColor.split(' ')[2]} ${statusColor.split(' ')[3]}`}>
+                          {svc.status}
                         </span>
                       </div>
                     </div>
@@ -264,15 +278,15 @@ function SystemAdminContent() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>Security Status</CardTitle>
-              <CardDescription>Platform protection</CardDescription>
+              <CardDescription>Live Platform Configuration</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {[
-                { label: 'Authentication', status: 'Active', icon: Lock },
-                { label: 'JWT Expiry', status: '60 min', icon: Clock },
-                { label: 'Rate Limiting', status: '200 req/min', icon: Activity },
-                { label: 'RBAC', status: '5 roles / 30 perms', icon: Shield },
-                { label: 'Audit Logging', status: 'Active', icon: FileText },
+                { label: 'Authentication', status: 'Active', icon: Lock, active: true },
+                { label: 'JWT Expiry', status: config?.limits?.jwt_expiry_minutes ? `${config.limits.jwt_expiry_minutes} min` : 'Loading', icon: Clock, active: true },
+                { label: 'Max Upload Size', status: config?.limits?.max_upload_mb ? `${config.limits.max_upload_mb} MB` : 'Loading', icon: HardDrive, active: true },
+                { label: 'Document Verification', status: config?.features?.document_verification ? 'Enabled' : 'Disabled', icon: Shield, active: config?.features?.document_verification },
+                { label: 'RAG Search', status: config?.features?.rag_search ? 'Enabled' : 'Disabled', icon: FileText, active: config?.features?.rag_search },
               ].map((item) => {
                 const Icon = item.icon
                 return (
@@ -281,7 +295,9 @@ function SystemAdminContent() {
                       <Icon className="w-3.5 h-3.5 text-muted-foreground" />
                       <span className="text-xs text-muted-foreground">{item.label}</span>
                     </div>
-                    <Badge variant="success" className="text-[10px] px-1.5 py-0">{item.status}</Badge>
+                    <Badge variant={item.active ? "success" : "secondary"} className="text-[10px] px-1.5 py-0">
+                      {item.status}
+                    </Badge>
                   </div>
                 )
               })}

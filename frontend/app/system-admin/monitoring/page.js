@@ -50,14 +50,14 @@ function SysAdminMonitoringContent() {
   }
 
   const dbConnected = health?.database === 'connected'
-  const ollamaConnected = health?.ollama === 'healthy'
+  const ollamaConnected = health?.ollama?.status === 'healthy' || health?.ollama?.status === 'connected'
   const vectorOk = health?.vector_store && typeof health.vector_store === 'object' && !health.vector_store.error
 
   const services = [
     { name: 'API Server', status: 'healthy', uptime: '99.9%', icon: Server },
     { name: 'Database (PostgreSQL)', status: dbConnected ? 'healthy' : 'disconnected', uptime: '99.95%', icon: Database, detail: health?.database },
     { name: 'Vector Store (ChromaDB)', status: vectorOk ? 'healthy' : 'error', uptime: '99.8%', icon: Cpu, detail: vectorOk ? `Documents: ${health.vector_store.document_count || 0}` : 'Error checking ChromaDB' },
-    { name: 'Ollama Integration', status: ollamaConnected ? 'healthy' : 'disconnected', uptime: '-', icon: Cpu, detail: health?.ollama },
+    { name: 'Ollama Integration', status: ollamaConnected ? 'healthy' : 'disconnected', uptime: '-', icon: Cpu, detail: health?.ollama?.status },
   ]
 
   return (

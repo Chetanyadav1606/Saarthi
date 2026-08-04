@@ -5,7 +5,7 @@ Tracks request counts per client IP and rejects excess requests with 429.
 
 import time
 import logging
-from collections import defaultdict
+from cachetools import TTLCache
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -18,7 +18,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         super().__init__(app)
         self.max_requests = max_requests
         self.window_seconds = window_seconds
-        self._requests: dict[str, list[float]] = defaultdict(list)
+        # TTLCache automatically evicts expired keys. 
+        # We store the request counts. Key: client_ip, Value: list of timestamps.
+        # Maxsize limits the number of unique IPs tracked to prevent OOM.
+        self._requests = TTLCache(maxsize=10000, ttl=window_seconds)
 
     async def dispatch(self, request: Request, call_next):
         # Skip rate limiting for health checks and docs
@@ -30,12 +33,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         now = time.time()
         window_start = now - self.window_seconds
 
-        # Prune old entries
-        self._requests[client_ip] = [
-            t for t in self._requests[client_ip] if t > window_start
-        ]
+        history = self._requests.get(client_ip, [])
+        # Prune old entries manually for this specific IP
+        history = [t for t in history if t > window_start]
 
-        if len(self._requests[client_ip]) >= self.max_requests:
+        if len(history) >= self.max_requests:
             logger.warning(f"Rate limit exceeded for {client_ip}")
             return JSONResponse(
                 status_code=429,
@@ -45,5 +47,6 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 },
             )
 
-        self._requests[client_ip].append(now)
+        history.append(now)
+        self._requests[client_ip] = history
         return await call_next(request)
