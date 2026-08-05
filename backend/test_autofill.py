@@ -6,7 +6,7 @@ from app.database import async_session
 from app.models.user import User, UserRole, OnboardingStage
 from app.models.document import Document
 from app.models.admission_application import AdmissionApplication
-from app.services.admission_assistant_service import auto_fill_from_documents, get_or_create_application
+from app.services.admission.admission_assistant_service import auto_fill_from_documents, get_or_create_application
 
 async def run_test():
     async with async_session() as session:
@@ -134,7 +134,7 @@ async def run_test():
         print("Mock documents uploaded & committed successfully.")
 
         # Print extracted dicts for debugging
-        from app.services.document_extractor import document_extractor
+        from app.services.extraction.document_extractor import document_extractor
         for doc in [aadhaar_doc, ssc_doc, hsc_doc]:
             ext = document_extractor.extract(doc.document_type, doc.ocr_text)
             print(f"Extracted for {doc.document_type}: {ext}")

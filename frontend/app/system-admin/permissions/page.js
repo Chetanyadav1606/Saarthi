@@ -3,8 +3,13 @@
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Shield, Check, X } from 'lucide-react'
+import AppShell from '@/components/AppShell'
 
 export default function SysAdminPermissions() {
+  return <AppShell><SysAdminPermissionsContent /></AppShell>
+}
+
+function SysAdminPermissionsContent() {
   const roles = [
     {
       name: 'Student',

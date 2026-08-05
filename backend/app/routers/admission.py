@@ -13,14 +13,16 @@ from app.schemas.admission import (
     AdmissionApplicationPatch,
     AdmissionAssistantChatRequest,
     AdmissionAssistantChatResponse,
+    AdmissionProfileApplyRequest,
     AutoFillResponse,
 )
-from app.services.admission_assistant_service import (
+from app.services.admission.admission_assistant_service import (
     application_to_dict,
     get_or_create_application,
     merge_manual_updates,
     process_admission_turn,
     auto_fill_from_documents,
+    apply_profile_to_application,
 )
 
 router = APIRouter(prefix="/admission", tags=["Admission AI"])
@@ -83,6 +85,25 @@ async def auto_fill_admission_form(
     Extracts data from uploaded Aadhaar and Leaving Certificates.
     """
     res = await auto_fill_from_documents(session, current_user)
+    return AutoFillResponse(
+        application=res["application"],
+        auto_filled_fields=res["auto_filled_fields"],
+        still_missing_fields=res["still_missing_fields"],
+        documents_used=res["documents_used"],
+    )
+
+
+@router.post("/apply-profile", response_model=AutoFillResponse)
+async def apply_profile_to_form(
+    body: AdmissionProfileApplyRequest,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Save the step-3 consolidated profile (from /documents/generate-profile)
+    into the user's admission application. Only fills empty fields.
+    """
+    res = await apply_profile_to_application(session, current_user, body.profile)
     return AutoFillResponse(
         application=res["application"],
         auto_filled_fields=res["auto_filled_fields"],

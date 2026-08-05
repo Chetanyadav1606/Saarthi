@@ -27,17 +27,17 @@ export const ROLE_DESCRIPTIONS = {
 }
 
 export const ROLE_COLORS = {
-  student: { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500', badge: 'emerald', hex: '#10b981' },
-  admin: { bg: 'bg-indigo-100 dark:bg-indigo-900/30', text: 'text-indigo-700 dark:text-indigo-400', dot: 'bg-indigo-500', badge: 'indigo', hex: '#6366f1' },
-  mentor: { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', dot: 'bg-blue-500', badge: 'blue', hex: '#3b82f6' },
-  department_coordinator: { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500', badge: 'amber', hex: '#f59e0b' },
-  system_admin: { bg: 'bg-purple-100 dark:bg-purple-900/30', text: 'text-purple-700 dark:text-purple-400', dot: 'bg-purple-500', badge: 'purple', hex: '#8b5cf6' },
+  student: { bg: 'bg-indigo-100 dark:bg-indigo-900/30', text: 'text-indigo-700 dark:text-indigo-400', dot: 'bg-indigo-500', badge: 'indigo', hex: '#6366f1' },
+  admin: { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', dot: 'bg-blue-500', badge: 'blue', hex: '#3b82f6' },
+  mentor: { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500', badge: 'amber', hex: '#f59e0b' },
+  department_coordinator: { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500', badge: 'emerald', hex: '#10b981' },
+  system_admin: { bg: 'bg-rose-100 dark:bg-rose-900/30', text: 'text-rose-700 dark:text-rose-400', dot: 'bg-rose-500', badge: 'rose', hex: '#f43f5e' },
 }
 
 export const ROLE_ROUTES = {
-  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages'],
+  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages', '/tickets'],
   admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets', '/messages'],
-  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule', '/messages'],
+  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/schedule', '/mentor/tickets', '/messages'],
   department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/applications', '/coordinator/reports', '/coordinator/interviews'],
   system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/system-admin/permissions'],
 }

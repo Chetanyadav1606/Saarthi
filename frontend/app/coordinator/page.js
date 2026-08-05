@@ -93,8 +93,8 @@ function CoordinatorContent() {
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
-              <ClipboardList className="w-4 h-4 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+              <ClipboardList className="w-4 h-4 text-primary-foreground" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Department Dashboard</h1>
           </div>
@@ -109,12 +109,16 @@ function CoordinatorContent() {
       {/* Department Metrics */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Total Applicants', value: total, icon: Users, color: 'from-emerald-500 to-teal-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Pending Review', value: pending, icon: Clock, color: 'from-amber-500 to-orange-600', bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-slate-100 dark:bg-slate-800 text-slate-600' },
-          { label: 'Approved', value: approved, icon: UserCheck, color: 'from-green-500 to-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Enrolled', value: enrolled, icon: GraduationCap, color: 'from-blue-500 to-cyan-600', bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600' },
+          { label: 'Total Applicants', value: total, icon: Users, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students' },
+          { label: 'Pending Review', value: pending, icon: Clock, bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-muted text-muted-foreground', href: '/coordinator/applications' },
+          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students?status=approved' },
+          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/coordinator/students?status=enrolled' },
         ].map((stat) => (
-          <div key={stat.label} className="stats-card">
+          <div 
+            key={stat.label} 
+            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            onClick={() => router.push(stat.href)}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
@@ -143,7 +147,7 @@ function CoordinatorContent() {
           </div>
         )}
 
-        <div className="flex items-center gap-3 p-4 rounded-xl bg-gradient-to-br from-emerald-50 to-teal-50 dark:from-emerald-500/5 dark:to-teal-500/5 border border-emerald-200/50 dark:border-emerald-800/50">
+        <div className="flex items-center gap-3 p-4 rounded-xl bg-accent/50 border border-emerald-200/50 dark:border-emerald-800/50">
           <Target className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
           <div>
             <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">Conversion Rate</p>
@@ -193,7 +197,7 @@ function CoordinatorContent() {
                       <tr key={s.id} className="border-b border-border hover:bg-accent/30 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2.5">
-                            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-white font-semibold text-xs">
+                            <div className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold text-xs">
                               {(s.full_name || s.name || '?')[0]}
                             </div>
                             <span className="text-foreground font-medium">{s.full_name || s.name}</span>
@@ -258,7 +262,7 @@ function CoordinatorContent() {
               {[
                 { label: 'Generate Reports', desc: 'Admission & department reports', href: '/coordinator/reports', icon: BarChart3, color: 'emerald' },
                 { label: 'Browse All Students', desc: 'View all department students', href: '/coordinator/students', icon: Users, color: 'emerald' },
-                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/applications', icon: Calendar, color: 'emerald' },
+                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/interviews', icon: Calendar, color: 'emerald' },
                 { label: 'Send Communication', desc: 'Email or notify applicants', href: '/coordinator/students', icon: Mail, color: 'emerald' },
               ].map((action) => {
                 const Icon = action.icon

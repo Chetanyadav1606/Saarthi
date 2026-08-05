@@ -13,7 +13,7 @@ Returns:
 
 import re
 from app.agents.state import AgentState
-from app.services.input_sanitizer import sanitize_message
+from app.services.conversation.input_sanitizer import sanitize_message
 
 # Weighted keyword→intent mapping
 # Higher weight = stronger signal for that intent

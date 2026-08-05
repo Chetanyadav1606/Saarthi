@@ -14,7 +14,7 @@ from app.schemas.user import (
     RefreshRequest,
     UserRead,
 )
-from app.services.auth_service import (
+from app.services.auth.auth_service import (
     verify_google_token,
     get_or_create_user,
     create_access_token,
@@ -25,16 +25,16 @@ from app.services.auth_service import (
     get_user_by_email,
     get_user_by_id,
 )
-from app.services.rbac_service import (
+from app.services.auth.rbac_service import (
     assign_role_to_user, get_user_permissions, seed_default_roles,
     seed_permissions, seed_role_permissions,
 )
-from app.services.task_service import assign_all_tasks_to_user
+from app.services.core.task_service import assign_all_tasks_to_user
 from app.middleware.auth import get_current_user
 from app.models.user import User, UserRole
 from app.config import get_settings
-from app.services.email_service import send_email
-from app.services.password_reset_service import (
+from app.services.core.email_service import send_email
+from app.services.auth.password_reset_service import (
     create_password_reset_token,
     consume_password_reset_token,
 )

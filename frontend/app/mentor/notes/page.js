@@ -8,13 +8,14 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FileText, Plus, Loader2 } from 'lucide-react'
-import BackButton from '@/components/BackButton'
+import AppShell from '@/components/AppShell'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function MentorNotes() {
   const [notes, setNotes] = useState([])
   const [students, setStudents] = useState([])
+  const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState('')
@@ -26,12 +27,14 @@ export default function MentorNotes() {
       try {
         const token = localStorage.getItem('token')
         const headers = { Authorization: `Bearer ${token}` }
-        const [notesRes, studentsRes] = await Promise.all([
+        const [notesRes, studentsRes, statsRes] = await Promise.all([
           fetch(`${API_BASE}/mentor/notes`, { headers }),
           fetch(`${API_BASE}/mentor/students`, { headers }),
+          fetch(`${API_BASE}/mentor/stats`, { headers }),
         ])
         if (notesRes.ok) setNotes(await notesRes.json())
         if (studentsRes.ok) setStudents(await studentsRes.json())
+        if (statsRes.ok) setStats(await statsRes.json())
       } catch (e) {
         console.error('Failed to load data', e)
       } finally {
@@ -68,14 +71,12 @@ export default function MentorNotes() {
   }
 
   return (
-    <div className="space-y-6">
+    <AppShell>
+      <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
         </div>
         <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Add Note</Button>
       </div>
@@ -127,26 +128,27 @@ export default function MentorNotes() {
           </CardContent>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {notes.map((note) => (
-            <Card key={note.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start gap-3">
-                    <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
-                    <div>
-                      <p className="font-medium text-slate-900 dark:text-white">{note.student_name}</p>
-                      <p className="text-xs text-slate-400">{note.student_email}</p>
-                      <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{note.content}</p>
+          <div className="space-y-3">
+            {notes.map((note) => (
+              <Card key={note.id}>
+                <CardContent className="p-4">
+                  <div className="flex items-start justify-between">
+                    <div className="flex items-start gap-3">
+                      <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
+                      <div>
+                        <p className="font-medium text-slate-900 dark:text-white">{note.student_name}</p>
+                        <p className="text-xs text-slate-400">{note.student_email}</p>
+                        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{note.content}</p>
+                      </div>
                     </div>
+                    <span className="text-xs text-slate-400">{note.created_at?.slice(0, 10)}</span>
                   </div>
-                  <span className="text-xs text-slate-400">{note.created_at?.slice(0, 10)}</span>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+      </div>
+    </AppShell>
   )
 }

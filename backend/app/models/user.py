@@ -1,8 +1,8 @@
 import uuid
 import enum
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Optional, List, TYPE_CHECKING
-from sqlmodel import SQLModel, Field, Relationship
+from sqlmodel import SQLModel, Field, Relationship, AutoString
 
 if TYPE_CHECKING:
     from app.models.task import UserTask
@@ -12,6 +12,7 @@ if TYPE_CHECKING:
     from app.models.admission_application import AdmissionApplication
     from app.models.role import UserRoleLink
     from app.models.conversation_participant import ConversationParticipant
+    from app.models.payment import Payment
 
 
 class UserRole(str, enum.Enum):
@@ -58,7 +59,7 @@ class User(SQLModel, table=True):
     admission_id: Optional[str] = Field(default=None, max_length=50, index=True)
 
     # Admission flow
-    admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED)
+    admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED, sa_type=AutoString)
 
     # Mentor assignment (FK to another user)
     mentor_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id", index=True)
@@ -68,6 +69,10 @@ class User(SQLModel, table=True):
 
     # Onboarding Progress
     stage: OnboardingStage = Field(default=OnboardingStage.PRE_ADMISSION)
+
+    # Fee profile (drives fee amounts)
+    fee_quota: Optional[str] = Field(default=None, max_length=32)  # merit | management
+    hostel_room_type: Optional[str] = Field(default=None, max_length=32)  # single | double | triple
 
     # Timestamps
     created_at: datetime = Field(default_factory=datetime.utcnow)
@@ -116,4 +121,10 @@ class User(SQLModel, table=True):
     conversation_participants: List["ConversationParticipant"] = Relationship(
         back_populates="user",
         sa_relationship_kwargs={"foreign_keys": "[ConversationParticipant.user_id]"},
+    )
+
+    # Fee payments
+    payments: List["Payment"] = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"foreign_keys": "[Payment.user_id]"},
     )

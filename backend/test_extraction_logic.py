@@ -4,7 +4,7 @@ import os
 # Add app to path
 sys.path.append(os.path.abspath('.'))
 
-from app.services.document_extractor import document_extractor
+from app.services.extraction.document_extractor import document_extractor
 
 def run_test():
     print("Testing extraction logic on saved OCR text files...")

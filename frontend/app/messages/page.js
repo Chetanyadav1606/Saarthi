@@ -41,7 +41,7 @@ function ConversationItem({ conv, isActive, onClick }) {
           : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'
       )}
     >
-      <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-sm">
+      <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0 shadow-sm">
         {initial}
       </div>
       <div className="flex-1 min-w-0">
@@ -333,7 +333,7 @@ function MessagesLayout({ user }) {
               >
                 <ChevronLeft className="w-5 h-5" />
               </button>
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0">
+              <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0">
                 {(otherParticipant?.full_name || '?')[0].toUpperCase()}
               </div>
               <div className="min-w-0">
@@ -458,7 +458,7 @@ function MessagesLayout({ user }) {
                         disabled={sendingNewConv}
                         className="w-full text-left px-3 py-3 rounded-lg transition-all duration-200 flex items-center gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 disabled:opacity-50"
                       >
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-sm">
+      <div className="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0 shadow-sm">
                           {(contact.full_name || '?')[0].toUpperCase()}
                         </div>
                         <div className="flex-1 min-w-0">

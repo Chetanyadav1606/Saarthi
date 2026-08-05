@@ -1,5 +1,5 @@
 import asyncio
-from app.services.ocr_service import ocr_service
+from app.services.ocr.ocr_service import ocr_service
 import json
 
 async def test_extraction():

@@ -5,8 +5,10 @@ All endpoints require department_coordinator privileges.
 
 import uuid
 from typing import Optional
+from pydantic import BaseModel
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
+import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
 
@@ -14,8 +16,22 @@ from app.database import get_session
 from app.schemas.user import UserRead
 from app.middleware.auth import require_coordinator, get_current_user
 from app.models.user import User, UserRole, AdmissionStatus
+from app.models.interview import Interview
 
 router = APIRouter(prefix="/coordinator", tags=["Coordinator"])
+
+class StatusUpdate(BaseModel):
+    status: AdmissionStatus
+
+class InterviewCreate(BaseModel):
+    student_id: uuid.UUID
+    date: str
+    time: str
+    panel: str
+    program: str
+
+class InterviewStatusUpdate(BaseModel):
+    status: str
 
 
 @router.get("/dashboard")
@@ -24,38 +40,18 @@ async def coordinator_dashboard(
     _coordinator: User = Depends(require_coordinator),
 ):
     """Get department-level admission statistics."""
-    total_applicants = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.STUDENT)
-        )
-    ).scalar() or 0
+    # Execute queries concurrently to prevent N+1-like waterfall latency
+    results = await asyncio.gather(
+        session.execute(select(func.count(User.id)).where(User.role == UserRole.STUDENT)),
+        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value, User.role == UserRole.STUDENT)),
+        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value, User.role == UserRole.STUDENT)),
+        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value, User.role == UserRole.STUDENT))
+    )
 
-    pending_review = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED,
-                User.role == UserRole.STUDENT,
-            )
-        )
-    ).scalar() or 0
-
-    approved = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.APPROVED,
-                User.role == UserRole.STUDENT,
-            )
-        )
-    ).scalar() or 0
-
-    enrolled = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.ENROLLED,
-                User.role == UserRole.STUDENT,
-            )
-        )
-    ).scalar() or 0
+    total_applicants = results[0].scalar() or 0
+    pending_review = results[1].scalar() or 0
+    approved = results[2].scalar() or 0
+    enrolled = results[3].scalar() or 0
 
     return {
         "total_applicants": total_applicants,
@@ -98,7 +94,7 @@ async def get_student_detail(
 @router.patch("/students/{student_id}/status")
 async def update_student_status(
     student_id: uuid.UUID,
-    status: AdmissionStatus,
+    payload: StatusUpdate,
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
@@ -106,8 +102,67 @@ async def update_student_status(
     student = await session.get(User, student_id)
     if not student or student.role != UserRole.STUDENT:
         raise HTTPException(status_code=404, detail="Student not found")
-    student.admission_status = status
+    student.admission_status = payload.status
     student.updated_at = datetime.utcnow()
     session.add(student)
     await session.commit()
-    return {"message": f"Student status updated to {status.value}", "student_id": str(student_id)}
+    return {"message": f"Student status updated to {payload.status.value}", "student_id": str(student_id)}
+
+
+@router.get("/interviews")
+async def list_interviews(
+    session: AsyncSession = Depends(get_session),
+    _coordinator: User = Depends(require_coordinator),
+):
+    """List all scheduled interviews."""
+    stmt = select(Interview, User).join(User, Interview.student_id == User.id).order_by(Interview.created_at.desc())
+    result = await session.execute(stmt)
+    
+    response = []
+    for interview, user in result.all():
+        data = interview.model_dump()
+        data["student_name"] = user.full_name or user.name or user.email
+        response.append(data)
+    return response
+
+@router.post("/interviews")
+async def create_interview(
+    payload: InterviewCreate,
+    session: AsyncSession = Depends(get_session),
+    _coordinator: User = Depends(require_coordinator),
+):
+    """Schedule a new interview."""
+    student = await session.get(User, payload.student_id)
+    if not student or student.role != UserRole.STUDENT:
+        raise HTTPException(status_code=404, detail="Student not found")
+
+    interview = Interview(
+        student_id=payload.student_id,
+        date=payload.date,
+        time=payload.time,
+        panel=payload.panel,
+        program=payload.program,
+        status="scheduled"
+    )
+    session.add(interview)
+    await session.commit()
+    await session.refresh(interview)
+    return interview
+
+@router.patch("/interviews/{interview_id}/status")
+async def update_interview_status(
+    interview_id: uuid.UUID,
+    payload: InterviewStatusUpdate,
+    session: AsyncSession = Depends(get_session),
+    _coordinator: User = Depends(require_coordinator),
+):
+    """Update interview status (completed, cancelled, etc.)."""
+    interview = await session.get(Interview, interview_id)
+    if not interview:
+        raise HTTPException(status_code=404, detail="Interview not found")
+        
+    interview.status = payload.status
+    interview.updated_at = datetime.utcnow()
+    session.add(interview)
+    await session.commit()
+    return {"message": f"Interview status updated to {payload.status}", "interview_id": str(interview_id)}

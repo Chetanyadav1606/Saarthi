@@ -128,6 +128,15 @@ export const tasks = {
   progress: () => api.get('/tasks/my-progress'),
 }
 
+export const tickets = {
+  create: (data) => api.post('/tickets/', data),
+  myTickets: () => api.get('/tickets/my-tickets'),
+  listAll: () => api.get('/tickets'),
+  myAssigned: () => api.get('/tickets/assigned-to-me'),
+  update: (id, data) => api.patch(`/tickets/${id}`, data),
+  remove: (id) => api.delete(`/tickets/${id}`),
+}
+
 /** Multipart upload (do not set Content-Type — browser sets boundary). */
 export async function uploadMultipart(endpoint, formData) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
@@ -186,6 +195,8 @@ export const documents = {
   generateProfile: () => api.post('/documents/generate-profile'),
   getDocument: (docId) => api.get(`/documents/${docId}`),
   deleteDocument: (docId) => api.delete(`/documents/${docId}`),
+  updateFields: (docId, fields) => api.patch(`/documents/${docId}/fields`, { fields }),
+  clearAll: () => api.delete('/documents/clear'),
 }
 
 export const admission = {
@@ -193,6 +204,7 @@ export const admission = {
   patchApplication: (body) => api.patch('/admission/application', body),
   assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
   autoFill: () => api.post('/admission/auto-fill'),
+  applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
 }
 
 export const knowledge = {
@@ -235,6 +247,8 @@ export const admin = {
     api.patch ? api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }) : null,
   boardResultLookup: (seatNumber, motherName) =>
     api.post('/admin/board-result/lookup', { seat_number: seatNumber, mother_name: motherName }),
+  autoAllotTickets: () => api.post('/admin/tickets/auto-allot'),
+  verificationQueueCount: () => api.get('/admin/verification-queue-count'),
 }
 
 
@@ -248,7 +262,69 @@ export const messages = {
   getConversation: (conversationId, page = 1, pageSize = 50) =>
     api.get(`/messages/conversations/${conversationId}?page=${page}&page_size=${pageSize}`),
   send: (receiverId, content) => api.post('/messages/', { receiver_id: receiverId, content }),
+  sendBatch: (content) => api.post('/messages/mentor/batch', { content }),
   markRead: (conversationId) => api.patch(`/messages/conversations/${conversationId}/read`),
   getUnreadCount: () => api.get('/messages/unread-count'),
   getContacts: () => api.get('/messages/contacts'),
+}
+
+export const mentor = {
+  students: () => api.get('/mentor/students'),
+  studentDetail: (studentId) => api.get(`/mentor/students/${studentId}`),
+  studentDocuments: (studentId) => api.get(`/mentor/students/${studentId}/documents`),
+  studentApplication: (studentId) => api.get(`/mentor/students/${studentId}/application`),
+  verifyDocument: (studentId, docId, body) =>
+    api.patch(`/mentor/students/${studentId}/documents/${docId}/verify`, body),
+  viewStudentDocument: (studentId, docId) =>
+    `${API_BASE}/mentor/students/${studentId}/documents/${docId}/file`,
+  addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, { note }),
+  studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+}
+
+export const notifications = {
+  list: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.page) q.set('page', params.page)
+    if (params.pageSize) q.set('page_size', params.pageSize)
+    if (params.unread !== undefined) q.set('unread', params.unread)
+    const qs = q.toString()
+    return api.get(`/notifications${qs ? `?${qs}` : ''}`)
+  },
+  unreadCount: () => api.get('/notifications/unread-count'),
+  markRead: (id) => api.post(`/notifications/${id}/read`),
+  markAllRead: () => api.post('/notifications/read-all'),
+  announce: (body) => api.post('/notifications/announce', body),
+}
+
+export const payments = {
+  feeStatus: () => api.get('/payments/fees'),
+  pay: (feeType, semester) => api.post('/payments/pay', { fee_type: feeType, semester: semester || null }),
+  history: () => api.get('/payments/payments'),
+  getReceipt: (id) => api.get(`/payments/receipts/${id}`),
+  /** Download a receipt PDF (needs the auth header, so a raw fetch → blob). */
+  downloadReceipt: async (id) => {
+    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+    const headers = {}
+    if (token) headers['Authorization'] = `Bearer ${token}`
+
+    const res = await fetch(`${API_BASE}/payments/receipts/${id}/pdf`, { headers })
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}))
+      const detail = data.detail
+      const message = typeof detail === 'string' ? detail : 'Receipt download failed'
+      throw new ApiError(message, res.status, data)
+    }
+    const blob = await res.blob()
+    const disposition = res.headers.get('content-disposition') || ''
+    const match = disposition.match(/filename="?([^";]+)"?/i)
+    const filename = match?.[1] || `Receipt-${id}.pdf`
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  },
 }

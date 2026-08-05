@@ -74,8 +74,8 @@ function TasksContent() {
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
       <div>
         <div className="flex items-center gap-2.5 mb-1">
-          <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center">
-            <ListTodo className="w-4 h-4 text-white" />
+          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+            <ListTodo className="w-4 h-4 text-primary-foreground" />
           </div>
           <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Onboarding Tasks</h1>
         </div>

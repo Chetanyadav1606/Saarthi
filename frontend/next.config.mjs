@@ -1,8 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  skipTrailingSlashRedirect: true,
   devIndicators: false,
   experimental: {
     clientRouterFilter: true,
+    proxyTimeout: 120_000,
   },
   async rewrites() {
     return [

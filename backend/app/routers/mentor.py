@@ -1,21 +1,35 @@
 """
-Mentor router — assigned student management, notes, and communication.
+Mentor router — assigned student management, notes, documents, admission, and communication.
 All endpoints require mentor privileges.
 """
 
+import os
 import uuid
-from typing import Optional
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Query, Body
+from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
 
 from app.database import get_session
-from app.middleware.auth import require_mentor, get_current_user
+from app.middleware.auth import require_mentor
 from app.models.user import User, UserRole, AdmissionStatus
+from app.models.document import Document, DocumentStatus
 from app.schemas.user import UserRead
+from app.schemas.document import DocumentRead, MentorDocumentVerify
+from app.schemas.admission import AdmissionApplicationRead
 
 router = APIRouter(prefix="/mentor", tags=["Mentor"])
+
+
+async def _get_assigned_student(
+    session: AsyncSession, mentor: User, student_id: uuid.UUID
+) -> User:
+    """Fetch a student and verify they are assigned to this mentor."""
+    student = await session.get(User, student_id)
+    if not student or student.role != UserRole.STUDENT or student.mentor_id != mentor.id:
+        raise HTTPException(status_code=404, detail="Student not found or not assigned to you")
+    return student
 
 
 @router.get("/dashboard")
@@ -24,8 +38,6 @@ async def mentor_dashboard(
     session: AsyncSession = Depends(get_session),
 ):
     """Get mentor dashboard overview with stats and recent activity."""
-    from app.models.task import UserTask, TaskStatus
-
     students_stmt = select(User).where(
         User.mentor_id == current_user.id,
         User.role == UserRole.STUDENT,
@@ -66,9 +78,7 @@ async def get_student_detail(
     session: AsyncSession = Depends(get_session),
 ):
     """Get detailed profile of an assigned student."""
-    student = await session.get(User, student_id)
-    if not student or student.mentor_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Student not found or not assigned to you")
+    student = await _get_assigned_student(session, current_user, student_id)
     return UserRead.model_validate(student)
 
 
@@ -79,13 +89,149 @@ async def remove_assigned_student(
     session: AsyncSession = Depends(get_session),
 ):
     """Remove a student from the mentor's assigned list."""
-    student = await session.get(User, student_id)
-    if not student or student.mentor_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Student not found or not assigned to you")
+    student = await _get_assigned_student(session, current_user, student_id)
     student.mentor_id = None
     session.add(student)
     await session.commit()
     return {"message": "Student removed from your assigned list"}
+
+
+# ─── STUDENT DOCUMENTS (private review + verify/reject) ───────────────
+
+@router.get("/students/{student_id}/documents", response_model=list[DocumentRead])
+async def list_student_documents(
+    student_id: uuid.UUID,
+    current_user: User = Depends(require_mentor),
+    session: AsyncSession = Depends(get_session),
+):
+    """List all documents uploaded by an assigned student (mentor only)."""
+    student = await _get_assigned_student(session, current_user, student_id)
+    stmt = (
+        select(Document)
+        .where(Document.user_id == student.id)
+        .order_by(Document.created_at.desc())
+    )
+    result = await session.execute(stmt)
+    return [DocumentRead.model_validate(d) for d in result.scalars().all()]
+
+
+@router.get("/students/{student_id}/documents/{doc_id}/file")
+async def serve_student_document_file(
+    student_id: uuid.UUID,
+    doc_id: uuid.UUID,
+    current_user: User = Depends(require_mentor),
+    session: AsyncSession = Depends(get_session),
+):
+    """Serve an assigned student's document file for private review (mentor only)."""
+    student = await _get_assigned_student(session, current_user, student_id)
+    document = await session.get(Document, doc_id)
+    if not document or document.user_id != student.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+    if not os.path.exists(document.file_path):
+        raise HTTPException(status_code=404, detail="File not found on disk")
+    return FileResponse(
+        path=document.file_path,
+        media_type=document.file_type,
+        filename=document.original_filename,
+    )
+
+
+@router.patch("/students/{student_id}/documents/{doc_id}/verify", response_model=DocumentRead)
+async def verify_student_document(
+    student_id: uuid.UUID,
+    doc_id: uuid.UUID,
+    verification: MentorDocumentVerify,
+    current_user: User = Depends(require_mentor),
+    session: AsyncSession = Depends(get_session),
+):
+    """Accept or reject an assigned student's document with mentor guidance.
+
+    On rejection the mentor supplies why it was rejected and how to fix it;
+    the composed guidance (including the re-upload instruction) is stored on
+    the document and sent to the student as a notification.
+    """
+    student = await _get_assigned_student(session, current_user, student_id)
+    document = await session.get(Document, doc_id)
+    if not document or document.user_id != student.id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    if verification.status not in (DocumentStatus.VERIFIED, DocumentStatus.REJECTED):
+        raise HTTPException(status_code=400, detail="Status must be 'verified' or 'rejected'")
+
+    document.status = verification.status
+    document.verified_by = current_user.id
+    document.verified_at = datetime.utcnow()
+    session.add(document)
+
+    if verification.status == DocumentStatus.REJECTED:
+        parts = []
+        if verification.rejection_reason:
+            parts.append(f"Reason: {verification.rejection_reason.strip()}")
+        if verification.fix_guidance:
+            parts.append(f"How to fix: {verification.fix_guidance.strip()}")
+        if verification.request_resubmission:
+            parts.append("Please fix the issue and re-upload the document.")
+        if not parts:
+            parts.append("Please fix the issue and re-upload the document.")
+        document.rejection_reason = "\n".join(parts)
+    else:
+        document.rejection_reason = None
+
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    if verification.status == DocumentStatus.VERIFIED:
+        title = "Document verified"
+        body = (
+            f"Your document '{document.original_filename}' was verified by "
+            f"your mentor {current_user.full_name}."
+        )
+        payload = {"route": "/documents"}
+    else:
+        title = "Document rejected — please re-upload"
+        body = (
+            f"Your document '{document.original_filename}' was rejected by "
+            f"your mentor {current_user.full_name}.\n{document.rejection_reason}"
+        )
+        payload = {"route": "/documents"}
+
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=current_user.id,
+        n_type="document_review",
+        title=title,
+        body=body,
+        payload=payload,
+    )
+
+    await session.commit()
+    await session.refresh(document)
+    await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
+    return DocumentRead.model_validate(document)
+
+
+# ─── STUDENT ADMISSION FORM (private review) ──────────────────────────
+
+@router.get("/students/{student_id}/application", response_model=AdmissionApplicationRead)
+async def get_student_application(
+    student_id: uuid.UUID,
+    current_user: User = Depends(require_mentor),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get the admission application of an assigned student (mentor only)."""
+    student = await _get_assigned_student(session, current_user, student_id)
+
+    from app.models.admission_application import AdmissionApplication
+    from app.services.admission.admission_assistant_service import application_to_dict
+
+    stmt = select(AdmissionApplication).where(AdmissionApplication.user_id == student.id)
+    result = await session.execute(stmt)
+    application = result.scalar_one_or_none()
+    if not application:
+        raise HTTPException(status_code=404, detail="Student has not submitted an admission application yet")
+    return AdmissionApplicationRead.model_validate(application_to_dict(application))
 
 
 @router.post("/students/{student_id}/notes")
@@ -96,9 +242,7 @@ async def add_mentor_note(
     session: AsyncSession = Depends(get_session),
 ):
     """Add a mentor note for an assigned student."""
-    student = await session.get(User, student_id)
-    if not student or student.mentor_id != current_user.id:
-        raise HTTPException(status_code=404, detail="Student not found or not assigned to you")
+    await _get_assigned_student(session, current_user, student_id)
 
     from app.models.mentor_note import MentorNote
     note_entry = MentorNote(
@@ -118,17 +262,24 @@ async def list_mentor_notes(
 ):
     """List all notes written by the current mentor for assigned students."""
     from app.models.mentor_note import MentorNote
-    stmt = select(MentorNote).where(MentorNote.mentor_id == current_user.id).order_by(MentorNote.created_at.desc())
+
+    stmt = (
+        select(MentorNote, User.full_name, User.email)
+        .join(User, MentorNote.student_id == User.id)
+        .where(MentorNote.mentor_id == current_user.id)
+        .order_by(MentorNote.created_at.desc())
+    )
     result = await session.execute(stmt)
-    notes = result.scalars().all()
+    rows = result.all()
     return [
         {
-            "id": str(n.id),
-            "student_id": str(n.student_id),
-            "content": n.content,
-            "created_at": n.created_at.isoformat(),
+            "id": str(note.id),
+            "student_name": full_name or "Unknown",
+            "student_email": email or "",
+            "content": note.content,
+            "created_at": note.created_at.isoformat(),
         }
-        for n in notes
+        for note, full_name, email in rows
     ]
 
 
@@ -140,6 +291,7 @@ async def get_student_notes(
 ):
     """Get all mentor notes for an assigned student."""
     from app.models.mentor_note import MentorNote
+    _student = await _get_assigned_student(session, current_user, student_id)
     stmt = select(MentorNote).where(
         MentorNote.student_id == student_id,
         MentorNote.mentor_id == current_user.id,
@@ -208,31 +360,3 @@ async def mentor_stats(
         "notes_count": notes_count,
         "avg_progress": avg_progress,
     }
-
-
-@router.get("/notes")
-async def get_all_mentor_notes(
-    current_user: User = Depends(require_mentor),
-    session: AsyncSession = Depends(get_session),
-):
-    """Get all mentor notes written by this mentor."""
-    from app.models.mentor_note import MentorNote
-
-    stmt = (
-        select(MentorNote, User.full_name, User.email)
-        .join(User, MentorNote.student_id == User.id)
-        .where(MentorNote.mentor_id == current_user.id)
-        .order_by(MentorNote.created_at.desc())
-    )
-    result = await session.execute(stmt)
-    rows = result.all()
-    return [
-        {
-            "id": str(note.id),
-            "student_name": full_name or "Unknown",
-            "student_email": email or "",
-            "content": note.content,
-            "created_at": note.created_at.isoformat(),
-        }
-        for note, full_name, email in rows
-    ]

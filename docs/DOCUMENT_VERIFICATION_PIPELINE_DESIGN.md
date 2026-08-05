@@ -1,341 +1,241 @@
-# Document Verification Pipeline — Design Document
+# Document Verification Pipeline — Current Architecture
 
-**Status**: Scoping / Planning — do not implement
-**Audience**: Developers implementing the next phase
-**Prerequisite reading**: `docs/PROJECT_BRAIN.md`, `docs/AGENT_AUDIT.md`
+**Status**: Implemented (Phase 11)
+**Audience**: Developers working on extraction/OCR
+**Prerequisite reading**: `docs/PROJECT_BRAIN.md`, `docs/FILE_STRUCTURE.md`
 
 ---
 
 ## 1. Pipeline Overview
 
-A 9-stage tiered pipeline that gates document verification. Each stage feeds the next; early stages are cheap and reject early. Expensive stages (vision LM, human review) only run when cheaper methods fail.
+A deterministic, multi-stage pipeline for Indian engineering admission document processing. All stages run locally with zero API costs — PaddleOCR (CPU) + regex extraction only. No LLM/VLM calls.
 
 ```
-Upload → Stage 1 (Quality) → Stage 2 (Type) → Stage 3 (OCR)
-    → Stage 4 (Field Validation) → Stage 5 (Cross-Field) → Stage 6 (Dup Detect)
-    → Stage 7 (Threshold Policy) → Stage 8 (Explain) → Stage 9 (Auto-fill)
+Upload → Quality Gate → Type Classification → PaddleOCR → Extraction
+    → Normalization → Validation (3-stage) → Confidence → Merge → Auto-fill
 ```
 
 ---
 
-## 2. Where Each Stage Plugs Into the Existing Flow
+## 2. Service Architecture
 
-The existing document pipeline lives in `backend/app/routers/documents.py` and `backend/app/services/ocr_service.py`. The current sequence is:
+### File Layout
 
 ```
-POST /upload (documents.py:45)          → saves file, filename classification, status=UPLOADED
-POST /start-extraction (documents.py:127) → status=PROCESSING → ocr_service.process_document()
-    → Tesseract OCR → classifier.classify() → extractor.extract() → status=EXTRACTION_COMPLETED
-PATCH /{id}/verify (documents.py:476)   → admin manually sets VERIFIED or REJECTED
+backend/app/services/
+├── ocr/
+│   ├── ocr_service.py            # PaddleOCR init, process_document() entry point
+│   ├── paddle_regex_extractor.py # 1566 lines — denoise, classify, extract per doc type
+│   ├── image_quality.py          # Quality gate — blur, brightness, contrast, resolution
+│   ├── ocr_types.py              # TypedDicts: OcrResult, OcrPage, OcrLine
+│   ├── ocr_debug.py              # Debug/visualization utilities
+│   └── ocr_eval.py               # Evaluation against ground truth
+├── extraction/
+│   ├── extraction_pipeline.py    # Orchestrates OCR→normalize→validate→confidence→result
+│   ├── extraction_schemas.py     # Per-doc-type field schemas (5 types, 674 lines)
+│   ├── document_classifier.py    # 35-type keyword-based classifier
+│   ├── document_extractor.py     # Legacy regex extractor (backward compat)
+│   └── document_merge_service.py # Deterministic merge of per-doc JSONs → unified profile
+└── core/
+    └── rule_validator.py         # 3-stage validation: Identity → Schema → Business
 ```
 
-### Stage insertion points
+### Flow per Document
 
-| Stage | Insertion point | Mechanism |
+```
+ocr_service.process_document(file_path)
+  ├── Fast Path (PDF): extract_text_fast() → if success:
+  │     ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
+  │     └── skip OCR
+  ├── Convert PDF pages / images → PIL Images
+  ├── PaddleOCR.run() → lines with text + confidence + bbox
+  ├── sort_lines_reading_order() → top-to-bottom, left-to-right
+  ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
+  ├── clean_ocr_lines() → remove chrome/overlay text per doc type
+  ├── classify_from_lines() → determine doc type from OCR text
+  ├── doc-type-specific denoise + extract() → structured fields
+  └── return dict with pages, text, fields, confidence, engine
+
+extraction_pipeline.process_document(file_path)
+  ├── ocr_service.process_document() → raw OCR result (propagates validation failures)
+  ├── normalize_field() → date formats, aadhaar spacing, case, trim
+  ├── validate_field() → 3-stage: Identity → Schema → Business rules
+  ├── compute_confidence() → 0-100 deterministic score
+  └── return structured result with extraction metadata
+```
+
+---
+
+## 3. Stage-by-Stage Detail
+
+### Stage 1: Quality Gate (Implemented)
+
+**File**: `app/services/ocr/image_quality.py`
+
+Runs on uploaded images before any OCR processing. Rejects unreadable documents.
+
+| Check | Threshold | File |
 |---|---|---|
-| **1. Quality gate** | `ocr_service.preprocess_conditionally()` (line 200) or new `_quality_check()` called before OCR | Add to `process_document()` before any OCR runs. Can also run at upload time in `POST /upload` for early rejection. |
-| **2. Type classification** | Already exists in `ocr_service._finalize_processing()` (line 150) and `POST /upload` (line 88). Enhancement: use the confidence score as a gate, not just store it. | Add `classifier.classify()` call with confidence threshold check in `process_document()` before extraction. |
-| **3. OCR tier** | Already exists in `ocr_service.extract_text_ocr()` (line 241). Enhancement: replace Tesseract with PaddleOCR as default; keep Ollama vision as second fallback. | Modify `extract_text_ocr()` to call PaddleOCR first, then fall back to Tesseract, then Ollama vision. |
-| **4. Field validation** | Already exists in `document_extractor.extract()` (line 91). Enhancement: add regex/pattern validation against field schemas per doc type. | Add validation pass after extraction; flag fields that fail format checks. |
-| **5. Cross-field verification** | **New** — no existing code for this. Runs after extraction, comparing extracted fields against `AdmissionApplication` (models/admission_application.py). | New function in a new service, e.g. `services/document_verifier.py`. Called after extraction completes. |
-| **6. Duplicate detection** | **New** — no existing code. Runs at upload time and during verification. | Compute pHash at upload time in `POST /upload` (store in new `Document.perceptual_hash` field). Check against existing hashes for the same user + document type. |
-| **7. Confidence-threshold policy** | **New** — existing thresholds are advisory only (ocr_service.py:386-393). Need enforced auto-decisions. | New policy function called after stages 1-6 complete. Updates `Document.status` based on composite confidence. |
-| **8. User-facing explainability** | Currently only `rejection_reason` field on `Document` (model line 49). Enhancement: structured reason codes, not free text. | Extend `rejection_reason` or add `verification_errors` JSONB field. Populated by each stage. |
-| **9. Form auto-fill feedback loop** | Already exists in `POST /generate-profile` (documents.py:292) and `POST /admission/auto-fill`. Enhancement: make it incremental, not batch. | Call `admission_assistant_service` or auto-fill endpoint after each successful verification, not just on explicit request. |
+| Resolution | min 300×300 px | `image_quality.py:21-22` |
+| Blur (Laplacian variance) | >= 100.0 | `image_quality.py:20` |
+| Brightness | 30–225 (mean gray) | `image_quality.py:23-24` |
+| Contrast (std dev) | >= 15.0 | `image_quality.py:25` |
 
----
+**Note**: Thresholds marked `TODO_CALIBRATE` — need tuning on real document samples.
 
-## 3. Stage-by-Stage Design
+### Stage 2: Type Classification (Implemented)
 
-### Stage 1: Quality Gate
+**File**: `app/services/extraction/document_classifier.py`
 
-**What**: Reject documents that are too blurry, low-resolution, or poorly lit before any OCR.
+Classifies documents by OCR text and filename into **35 Indian engineering admission document types** across 5 groups (academic, entrance exam, identity, category, other).
 
-**Existing code**: `ocr_service.preprocess_conditionally()` (line 200) already computes Laplacian variance for blur and RMS contrast. But it does *corrective* preprocessing (sharpen, CLAHE) instead of *rejecting*. The blur threshold (variance < 100) is used only to decide whether to sharpen, not to reject.
+Includes **per-category required-doc lists** for 6 admission categories: `general`, `obc`, `sc_st`, `ews`, `lateral`, `nri`.
 
-**Proposed change**:
-- Compute Laplacian variance, resolution (DPI from image metadata), and brightness/contrast.
-- If variance < X → reject with reason `"BLURRY"`.
-- If DPI < Y (default 100) → reject with reason `"LOW_RESOLUTION"`.
-- If contrast < Z → reject with reason `"LOW_CONTRAST"`.
-- Only if all checks pass, proceed to preprocessing and OCR.
+### Stage 2.5: Pre-Extraction Document-Type Validation Gate (Implemented)
 
-**Compute cost**: **Free** — OpenCV operations on a single image, runs in < 50ms.
+**File**: `app/services/extraction/document_classifier.py`
 
-**Files affected**: `services/ocr_service.py` — add `_quality_check(image) -> (bool, str)` called at top of `process_document()`.
+To prevent extraction failures and maintain data integrity, a pre-extraction validation gate runs immediately after raw text extraction (both fast-path PDF text and full OCR text) but before any field extraction begins.
 
-**Threshold question** → see section 5.
+- **Objective**: Ensure the uploaded document matches the target upload slot.
+- **Scoring**: Computes match points against the four canonical slots (`aadhaar`, `lc`, `ssc_result`, `hsc_result`) based on signature keywords and patterns (such as Aadhaar format patterns and result discriminators).
+- **Tie-Breaking**: If there is a score tie, the expected canonical slot takes priority.
+- **Rejection**:
+  - If a mismatch is detected, it raises a `ValueError` naming both the detected and expected types.
+  - If no type clears the minimum confidence threshold, it raises a generic unreadable scan error.
+  - Validation failures bubble up to fail the document upload/processing job with a clear rejection reason.
 
----
+> [!IMPORTANT]
+> **Developer Guideline for Future Extensions**:
+> Whenever a new document upload option or document type is added to the system:
+> 1. Add the document keywords and pattern rules to the classifier in `document_classifier.py:DOCUMENT_TYPES` and `DOCUMENT_TYPES` mappings.
+> 2. Update the `EXPECTED_TO_CANONICAL` mapping to include the new option's canonical target if it requires pre-extraction validation.
+> 3. Update the `CANONICAL_DISPLAY_NAMES`, `MIN_THRESHOLDS`, and `score_ocr_text` signature sets with distinct keyword/pattern scoring rules for the new type.
 
-### Stage 2: Type Classification Gate
+### Stage 3: OCR (PaddleOCR only — Implemented)
 
-**What**: Verify that the classified document type matches the expected type for the user's current task, with a minimum confidence gate.
+**File**: `app/services/ocr/ocr_service.py`
 
-**Existing code**: `document_classifier.classify()` (line 250) runs in `_finalize_processing()` (line 150). The classification confidence is stored but **not used as a gate** — the pipeline continues regardless. The confidence is only used to decide whether to update the stored type (documents.py:201: only if `> existing`).
+PaddleOCR is the **sole OCR engine**. No Tesseract, no VLM fallback.
 
-**Proposed change**:
-- Run `classifier.classify()` before extraction (already done).
-- Compare the classified `document_type` against the expected type from the user's task checklist (`document_checklist.compute_checklist()`).
-- If confidence < `TYPE_CONFIDENCE_MIN` → do NOT extract. Instead, flag for user to confirm/reclassify.
-- If confidence >= `TYPE_CONFIDENCE_AUTO` → proceed without human confirmation.
-- Between the two → mark as `"needs_review"` but still attempt extraction.
+- **Engine**: PaddleOCR 2.8.1 (CPU, `paddlepaddle==2.6.2`)
+- **Language**: English (`lang='en'`)
+- **Angle classification**: Enabled (`use_angle_cls=True`)
+- **Init**: Lazy — first call loads model (~2-5s), subsequent calls cached
+- **Fast path**: PDF text extraction skips OCR entirely if text is extractable
 
-**Compute cost**: **Free** — regex/pattern matching only.
+### Stage 4: Field Extraction (Deterministic — Implemented)
 
-**Files affected**: `services/ocr_service.py` (modify `_finalize_processing`), `services/document_classifier.py` (return confidence with every result — already done), `routers/documents.py` (add response field for user confirmation).
+**File**: `app/services/ocr/paddle_regex_extractor.py` (1506 lines)
 
----
+Pure regex extraction per document type. No AI/ML.
 
-### Stage 3: OCR Tier (PaddleOCR as default)
+Extraction pipeline per doc type:
+1. **Denoise**: Remove chrome/overlay text (UIDAI, QR codes, "PHOTO", etc.)
+2. **Dedup**: IoU + text similarity deduplication
+3. **Classify**: Determine doc type from OCR lines
+4. **Extract**: Per-type regex extractors for fields (name, DOB, percentage, marks, etc.)
+5. **Reading-order sort**: Y-band then X-sort for correct line ordering
 
-**What**: Replace Tesseract as the default OCR engine with PaddleOCR for better accuracy on Indian document layouts (mixed English + Devanagari text, varied layouts). Keep Tesseract + Ollama vision as fallbacks.
+### Stage 5: Normalization (Implemented)
 
-**Existing code**: `extract_text_ocr()` (line 241) uses Tesseract (`pytesseract`) with two PSM strategies, then falls back to Ollama vision if confidence < 0.40 or text < 50 chars.
+**File**: `app/services/extraction/extraction_pipeline.py:76-120`
 
-**Proposed change**:
-- Tier 1: PaddleOCR (new dependency: `paddleocr` and `paddlepaddle`). Supports English + Hindi natively. Return confidence per text block.
-- Tier 2: Tesseract (existing, kept as fallback if PaddleOCR is unavailable or fails).
-- Tier 3: Ollama vision LM (existing, triggered only if both Tier 1 and Tier 2 produce confidence < LOW_CONF_THRESHOLD or text < MIN_TEXT_LENGTH).
-- All three use the same `_finalize_processing()` path.
-
-**Compute cost**:
-- PaddleOCR: **Low** (~200-500ms per page on CPU, GPU optional). Heavier than Tesseract (~100ms) but cheaper than Ollama vision (~3-10s).
-- Tesseract: **Free** (< 100ms per page).
-- Ollama vision: **Medium** (~3-10s per page, uses local GPU if available).
-
-**Goal**: > 90% of documents resolve at Tier 1 or Tier 2, keeping average cost near-free.
-
-**Files affected**: `services/ocr_service.py` — add PaddleOCR initialization and call path. Consider a configuration flag `OCR_ENGINE` with values `"paddle"`, `"tesseract"`, `"auto"` (default: `"auto"` meaning PaddleOCR → Tesseract → Ollama).
-
-**Dependency question** → see section 5.
-
----
-
-### Stage 4: Field Validation
-
-**What**: After extraction, validate each extracted field against expected patterns for the document type. Flag fields that fail format validation instead of silently storing them.
-
-**Existing code**: `document_extractor.extract()` (line 91) extracts fields with regex patterns. Some have basic format validation (e.g., `_extract_year` validates 2000-2030 range, `_extract_percentage` validates 0-100). But validation is per-field and purely regex-based.
-
-**Proposed change**:
-- Define a validation schema per document type: for each field, specify expected pattern, optionality, and confidence floor.
-- After extraction, run each field through its validator.
-- If a field is missing but required → set its confidence to 0 and add a validation error.
-- If a field fails pattern match → lower its confidence proportionally.
-- Result: per-field confidence scores, not just a single document-level confidence.
-
-**Schema examples**:
-```python
-FIELD_VALIDATORS = {
-    "name": {"pattern": r"^[A-Za-z\s.]+$", "min_conf": 0.6, "required": True},
-    "percentage": {"pattern": r"^\d+(\.\d+)?%?$", "min_conf": 0.5, "required": True},
-    "dob": {"pattern": r"^\d{2}[/-]\d{2}[/-]\d{4}$", "min_conf": 0.7, "required": True},
-    # ...
-}
-```
-
-**Compute cost**: **Free** — regex matching only.
-
-**Files affected**: New file `services/document_validator.py` or add to `services/document_extractor.py`. Modify `_finalize_processing()` in `ocr_service.py` to call validation after extraction.
-
----
-
-### Stage 5: Cross-Field Verification
-
-**What**: Compare extracted fields across documents and against the user's admission application to detect inconsistencies.
-
-**Existing code**: **None** — no cross-field verification exists anywhere.
-
-**Proposed change**:
-- After extraction + validation, fetch the user's `AdmissionApplication` record.
-- Fuzzy-match extracted fields against application fields:
-  - `name` (from any ID doc) vs `AdmissionApplication.full_name` — Levenshtein ratio.
-  - `dob` (from Aadhaar) vs `AdmissionApplication.date_of_birth`.
-  - `percentage` (from marksheets) vs application's stated percentage.
-  - `mother_name` / `father_name` (from LC or Aadhaar) vs application.
-- Also cross-check across multiple documents: does Aadhaar name match marksheet name?
-- Flag mismatches as `"data_mismatch"` with the discrepant fields. Do NOT automatically reject — flag for human review.
-
-**Compute cost**: **Free** — string comparison + Levenshtein distance on a few fields.
-
-**Files affected**: New service file `services/document_verifier.py`. Called from `ocr_service._finalize_processing()` after extraction/validation.
-
----
-
-### Stage 6: Duplicate Detection (Perceptual Hash)
-
-**What**: Detect if the same document (or a near-duplicate photo) is uploaded twice, either by the same user or across users (fraud detection).
-
-**Existing code**: **None** — no duplicate detection exists. `POST /upload` does not check for existing documents of the same type or similar content.
-
-**Proposed change**:
-- At upload time (`POST /upload`), compute a perceptual hash (pHash) of the image.
-  - Use `imagehash.phash()` from the `imagehash` library (wraps PIL/Pillow).
-  - For PDFs: convert first page to image first, then hash.
-- Store the hash in a new column: `Document.perceptual_hash` (string, 16 hex chars).
-- Before saving the new Document record, query for existing documents with the same `user_id` and `document_type` where `perceptual_hash` is within Hamming distance < 10.
-- If a near-duplicate exists: flag with reason `"DUPLICATE_UPLOAD"` and link to the original document ID.
-- Also check across users if fraud detection is desired (configurable).
-
-**Compute cost**: **Free** — pHash computation is ~5-10ms per image.
-
-**Files affected**: `models/document.py` (add `perceptual_hash` field), `routers/documents.py` (`POST /upload` logic), `services/ocr_service.py` (also compute for PDF page images). New dependency: `imagehash` (or `ImageHash`).
-
----
-
-### Stage 7: Confidence-Threshold Policy
-
-**What**: Define explicit numerical thresholds that drive automated decisions (auto-accept, auto-reject, human review). Right now, confidence is advisory only — no code enforces it.
-
-**Existing code**: `ocr_service._get_recommendation()` (line 385) produces a text recommendation string (`"APPROVED - High confidence"`, etc.) but it is **never used to change Document.status**. The status stays `EXTRACTION_COMPLETED` until an admin manually calls `PATCH /{id}/verify`.
-
-**Proposed change**:
-
-Define a composite confidence score from all previous stages:
-```
-composite_conf = weighted_average(
-    w1 * quality_conf,       # Stage 1: 1.0 if passed, 0.0 if failed
-    w2 * type_conf,          # Stage 2: classification confidence
-    w3 * ocr_conf,           # Stage 3: average OCR confidence
-    w4 * field_conf,         # Stage 4: per-field validation confidence (min, avg, or worst)
-    w5 * cross_field_conf,   # Stage 5: 1.0 if no mismatch, discounted per mismatch
-    w6 * dup_conf             # Stage 6: 1.0 if no duplicate, 0.0 if exact duplicate found
-)
-```
-
-Weights (w1..w6) are **open question** — see section 5.
-
-**Auto-decision thresholds** (open for discussion):
-
-| Composite Confidence | Action |
+| Field | Normalization |
 |---|---|
-| >= `AUTO_ACCEPT_THRESHOLD` (proposed ~0.85) | `Document.status = VERIFIED`, set `verified_by = "system"`, no human needed |
-| >= `HUMAN_REVIEW_MIN` and < `AUTO_ACCEPT_THRESHOLD` | Status stays `EXTRACTION_COMPLETED` (meaning "needs human review"), appears in admin pending queue |
-| < `HUMAN_REVIEW_MIN` (proposed ~0.40) | `Document.status = REJECTED` with structured reasons from each stage |
+| Dates (DD/MM/YYYY, DD-MM-YYYY, "5 Jan 2024") | ISO format YYYY-MM-DD |
+| Aadhaar number | Strip spaces, 12 digits |
+| Pincode | Strip spaces, 6 digits |
+| Gender (M/F/Male/Female/पुरुष/महिला) | Standardized: Male/Female/Transgender |
+| Percentage | Strip %, cast to float |
+| Marks | Strip text, cast to float |
 
-Note: `AUTO_REJECT` should be conservative — it's better to send borderline docs to human review than to auto-reject a valid document.
+### Stage 6: Validation (3-Stage — Implemented)
 
-**Compute cost**: **Free** — arithmetic only.
+**File**: `app/services/core/rule_validator.py`
 
-**Files affected**: New function `compute_verification_decision()` in `services/document_verifier.py` (or a new policy file). Called at the end of the pipeline. Also modify `routers/documents.py` to expose the decision.
+1. **Identity Validation**: Check doc type matches expected type from user's task
+2. **Schema Validation**: Per-field patterns, required fields, data types
+3. **Business Rules**: Realistic ranges (percentage 0-100, year 2000-2030, etc.)
 
----
+### Stage 7: Confidence (Deterministic — Implemented)
 
-### Stage 8: User-Facing Explainability
+**File**: `app/services/extraction/extraction_schemas.py:compute_confidence()`
 
-**What**: Every rejection or review flag must include specific, structured reasons. No generic "Document rejected" messages.
+Scored 0-100 based on:
+- Keyword match strength (identity keywords found / expected)
+- Required field coverage (required fields extracted / total required)
+- OCR average confidence from PaddleOCR
 
-**Existing code**: `Document.rejection_reason` (model line 49) is a free-text string, only set by admin PATCH (documents.py:496). No structured error codes exist.
+### Stage 8: Merge (Implemented)
 
-**Proposed change**:
-- Add a new JSONB field `verification_errors` on the Document model:
-  ```json
-  [
-    {
-      "stage": "quality",
-      "code": "BLURRY",
-      "detail": "Laplacian variance 45.2 (threshold: 100)",
-      "field": null
-    },
-    {
-      "stage": "cross_field",
-      "code": "NAME_MISMATCH",
-      "detail": "Aadhaar name 'Rahul S' vs application name 'Rahul Sharma'",
-      "field": "name"
-    }
-  ]
-  ```
-- Each stage appends to this list when it finds an issue.
-- The chat agent (`document_verification_agent.py` and the FAQ agent's fallback responses) reads `verification_errors` to produce human-readable reasons.
-- The frontend document status page displays these as a bullet list, not a single status pill.
+**File**: `app/services/extraction/document_merge_service.py`
 
-**Compute cost**: **Free** — data structuring only.
+Combines per-doc extraction JSONs into a unified student profile:
 
-**Files affected**: `models/document.py` (add `verification_errors` JSONB field). Every service function that produces a check populates this list.
+- Walks nested fields via dot-paths
+- Compares values across documents
+- Matching values → single entry with source docs listed
+- Conflicting values → conflict entry flagged
+- Arrays (subjects) concatenated and deduplicated by key field
 
----
+**Endpoint**: `POST /api/v1/merge` (`app/routers/merge.py`)
 
-### Stage 9: Form Auto-Fill Feedback Loop
+### Stage 9: Auto-fill (Implemented)
 
-**What**: When a document is auto-verified (Stage 7 approves it), push the verified extracted fields into the admission form pipeline so the AI assistant can skip questions it already has answers for.
+**File**: `app/routers/documents.py` (generate-profile), `app/routers/admission.py` (auto-fill, apply-profile)
 
-**Existing code**: `POST /auto-fill` (admission.py:426) and `POST /generate-profile` (documents.py:292) exist but are batch operations. `/generate-profile` only runs when explicitly called. `/auto-fill` is a separate endpoint.
-
-**Proposed change**:
-- After auto-verification, call the auto-fill logic incrementally: push verified fields from the specific document type into `AdmissionApplication`.
-- Only overwrite fields that are currently empty or have lower confidence.
-- Update `pipeline_percent` on the admission application to reflect the newly filled fields.
-- Notify the frontend (via WebSocket or next poll) that new data is available.
-
-**Compute cost**: **Free** — DB update + admission assistant heuristic.
-
-**Files affected**: `routers/documents.py` (end of `POST /{id}/verify` or after auto-verify in pipeline), `services/document_verifier.py` (trigger auto-fill on auto-accept), `routers/admission.py` (ensure `/auto-fill` is idempotent and incremental).
+After merge, the unified profile is pushed into the admission application pipeline, auto-filling form fields previously answered by the student. `POST /api/v1/admission/apply-profile` fills the step-3 profile into `AdmissionApplication` **fill-if-empty only** (never clobbers manual edits); aadhaar is masked `XXXX-XXXX-<last4>`.
 
 ---
 
-## 4. Compute Cost Estimate Per Stage
+## 4. Evaluation Tooling
 
-| Stage | Cost | Dependencies | Typical latency | Notes |
-|---|---|---|---|---|
-| 1. Quality | **Free** | OpenCV (existing) | < 50ms | Pure pixel ops |
-| 2. Type classification | **Free** | document_classifier (existing) | < 10ms | Regex + pattern match |
-| 3a. OCR — PaddleOCR (default) | **Low** | paddleocr + paddlepaddle (new) | 200-500ms | ~90% of docs expected here |
-| 3b. OCR — Tesseract (fallback) | **Free** | pytesseract (existing) | < 100ms | ~8% of docs expected here |
-| 3c. OCR — Ollama Vision (last resort) | **Medium** | Ollama (existing) | 3-10s | ~2% of docs expected here |
-| 4. Field validation | **Free** | None | < 10ms | Regex only |
-| 5. Cross-field verification | **Free** | None | < 50ms | Levenshtein on < 10 fields |
-| 6. Duplicate detection | **Free** | imagehash (new) | < 20ms | pHash at upload time |
-| 7. Threshold policy | **Free** | None | < 5ms | Arithmetic |
-| 8. Explainability | **Free** | None | < 5ms | String formatting |
-| 9. Auto-fill loop | **Free** | admission_assistant_service (existing) | < 50ms | DB write |
+The standalone `python_ocr/` benchmark pipeline (3 extraction methods) was **removed in Phase 12** — the production pipeline is fully in-repo. Evaluation now lives at:
 
-**Expected average cost per document**: **Free to Low** — ~300ms latency, zero API fees, all local dependencies. Only ~2% of documents should ever reach the Ollama vision tier.
+- **`app/services/ocr/ocr_eval.py`** — run extraction against ground truth, computes field-level accuracy
+- **Standalone test scripts** in `backend/` root (`test_ocr_run.py`, `test_extractor_regex.py`, `test_strategy_selection.py`, etc.) — run with `pytest test_ocr_run.py -v`
 
 ---
 
-## 5. Open Questions & Undecided Items
+## 5. Document Types
 
-### Confidence threshold values (need user input)
+### 5 Core Extractable Types (with Schemas)
 
-| Threshold | Proposed range | Question |
+| Type | Schema File | Key Fields |
 |---|---|---|
-| `QUALITY_BLUR_MIN` (Laplacian variance) | 80-150 | Current code uses 100 to decide sharpen. What should the rejection threshold be? |
-| `QUALITY_DPI_MIN` | 100-150 | What's the minimum DPI for an acceptable scan? |
-| `QUALITY_CONTRAST_MIN` | 30-50 (RMS) | Below this, even CLAHE can't recover readable text. |
-| `AUTO_ACCEPT_THRESHOLD` | 0.80-0.90 | Composite confidence above which a document is auto-verified without human review. |
-| `HUMAN_REVIEW_MIN` | 0.30-0.50 | Below this, auto-reject. Between this and AUTO_ACCEPT, queue for human review. |
-| `TYPE_CONFIDENCE_AUTO` | 0.85-0.95 | Classification confidence above which the type is accepted without user confirmation. |
-| `TYPE_CONFIDENCE_MIN` | 0.40-0.60 | Below this, don't attempt extraction at all — just ask user what type it is. |
-| `DUP_HAMMING_DISTANCE` | 5-15 | Maximum Hamming distance between pHash values to consider as duplicate. Lower = stricter. |
-| Cross-field mismatch tolerance | 0.70-0.90 (Levenshtein ratio) | Below this ratio, flag as mismatch. E.g., "Rahul S" vs "Rahul Sharma" → ratio ~0.77. |
+| `ssc_leaving_certificate` | `extraction_schemas.py:SSC_LEAVING_SCHEMA` | studentName, motherName, DOB, lastSchool, dates |
+| `hsc_leaving_certificate` | `extraction_schemas.py:HSC_LEAVING_SCHEMA` | studentName, motherName, DOB, college, percentage |
+| `ssc_marksheet` | `extraction_schemas.py:SSC_MARKSHEET_SCHEMA` | studentName, school, percentage, marks, subjects |
+| `hsc_marksheet` | `extraction_schemas.py:HSC_MARKSHEET_SCHEMA` | studentName, college, percentage, marks, subjects |
+| `aadhaar` | `extraction_schemas.py:AADHAAR_SCHEMA` | name, DOB, gender, aadhaarNumber, address |
 
-**Recommendation**: Start with conservative values and tune from real usage data. Auto-reject should be rare initially — default to human review for borderline cases.
+### 35 Total Classifiable Types
 
-### Dependency additions
+See `app/services/extraction/document_classifier.py:DOCUMENT_TYPES` for full list.
 
-- **PaddleOCR + PaddlePaddle**: Adds ~500MB to the Docker image. Alternatives: keep Tesseract as default (already works), or use `surya-ocr` (lighter but less tested for Indian docs). Discussion needed on whether the accuracy gain justifies the image size increase.
-- **imagehash**: Tiny pure-Python library (~50KB), no binary dependencies. Low risk.
+---
 
-### PaddleOCR vs Tesseract trade-off
+## 6. Key Architectural Decisions
 
-PaddleOCR advantages: better at mixed English + Devanagari, handles varied layouts, returns per-character confidence. Disadvantages: larger binary, CUDA-dependent for GPU acceleration, adds startup time for model loading (~2-5s on first call).
-Tesseract: already works, lighter, but struggles with Indian document layouts (especially Devanagari mixed with English text).
+1. **PaddleOCR only** — Tesseract dropped (worse on Indian docs with mixed English/Devanagari). VLM dropped (no GPU infra, 3-10s latency, low ROI for structured certs).
 
-**Alternative to PaddleOCR**: Skip it. Keep Tesseract as default, but improve preprocessing (better binarization, layout analysis) to make Tesseract perform better on Indian docs. This avoids any new dependency.
+2. **Deterministic extraction** — No LLM/VLM for field extraction. Regex is faster (ms vs seconds), perfectly reproducible, and sufficient for structured Indian education documents.
 
-### Existing pipeline gaps not covered by this design
+3. **CPU-only** — `paddlepaddle==2.6.2` CPU build. No GPU dependency. Startup model loading ~2-5s, then ~200-500ms per page.
 
-1. **`OCR_COMPLETED` status is never set** (documents.py skips from PROCESSING directly to EXTRACTION_COMPLETED). This design doesn't fix it, but the pipeline could benefit from a finer-grained status flow.
-2. **`READY` and `WAITING_FOR_UPLOAD` statuses are defined but never used** — if these were intended for a pre-upload checklist, this design doesn't change that.
-3. **The category in document_verification_agent.py is hardcoded to "general"** (line 70). This design doesn't fix the chatbot agent — it focuses on backend verification. The chatbot agent issue is covered by the AGENT_AUDIT.md recommendation separately.
-4. **No embedding-based document similarity** — this design uses pHash for duplicate detection, but doesn't use the existing ChromaDB + embedding pipeline for semantic document similarity (e.g., detecting a fake marksheet that has the right format but nonsensical content). That would be a future enhancement.
-5. **No integration with support ticket system for human review** — the design marks documents for human review but doesn't create a ticket or notification for the admin. This integration should be added in implementation.
+4. **Protobuf pinning** — `os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"]="python"` set before all imports (`ocr_service.py:14`). Required because protobuf 3.20.2 is pinned for PaddleOCR compat.
 
-### Questions for the team
+5. **Service reorganization** (Phase 11) — Flat `services/` restructured into `ocr/`, `extraction/`, `core/`, `admission/`, `auth/`, `conversation/`, `knowledge/`.
 
-1. Should duplicate detection only check within the same user's documents, or across all users (fraud detection)? Cross-user checks raise privacy questions and require indexed hash lookups.
-2. Should the quality gate also run at upload time (`POST /upload`), or only at extraction time (`POST /start-extraction`)? Running at upload gives earlier feedback but adds latency to the upload endpoint.
-3. Should the cross-field verification fuzzy-match name with case sensitivity? Indian documents often have inconsistent name casing — this could produce false positives.
-4. The field weights for composite confidence (w1..w6 in Stage 7) — should they be equal, or should certain stages weigh more? E.g., if OCR confidence is high (0.95) but cross-field finds a name mismatch, which takes precedence?
-5. Is Ollama vision LM actually available in production? The existing OCR service uses it as a fallback, but if the production deployment doesn't have a vision model, the pipeline should gracefully skip that tier rather than erroring.
+---
+
+## 7. Remaining Gaps
+
+| Gap | Status |
+|---|---|
+| Duplicate detection (perceptual hash) | Not implemented |
+| Quality gate thresholds calibrated | `TODO_CALIBRATE` in `image_quality.py` |
+| Admin auto-verify on high confidence | Not implemented — always requires admin |
+| Structured `verification_errors` JSONB | Partially — `rejection_reason` string only |
+| Cross-user duplicate check | Not implemented |

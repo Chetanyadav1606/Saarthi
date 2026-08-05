@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Calendar, Clock, Plus, Users } from 'lucide-react'
-import BackButton from '@/components/BackButton'
+import AppShell from '@/components/AppShell'
 
 export default function MentorSchedule() {
   const meetings = [
@@ -14,14 +14,12 @@ export default function MentorSchedule() {
   ]
 
   return (
-    <div className="space-y-6">
+    <AppShell>
+      <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Schedule</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Manage mentoring sessions</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Schedule</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Manage mentoring sessions</p>
         </div>
         <Button size="sm"><Plus className="w-4 h-4 mr-1" /> Schedule Meeting</Button>
       </div>
@@ -56,5 +54,6 @@ export default function MentorSchedule() {
         </CardContent>
       </Card>
     </div>
+    </AppShell>
   )
 }

@@ -16,11 +16,8 @@ if TYPE_CHECKING:
 
 
 class DocumentStatus(str, enum.Enum):
-    WAITING_FOR_UPLOAD = "waiting_for_upload"
     UPLOADED = "uploaded"
-    READY = "ready"
     PROCESSING = "processing"
-    OCR_COMPLETED = "ocr_completed"
     EXTRACTION_COMPLETED = "extraction_completed"
     FAILED = "failed"
     VERIFIED = "verified"
@@ -40,6 +37,7 @@ class Document(SQLModel, table=True):
     file_path: str = Field(max_length=500)
     file_type: str = Field(max_length=50)
     file_size_bytes: int = Field(default=0)
+    file_hash: Optional[str] = Field(default=None, max_length=64, index=True)
     document_type: Optional[str] = Field(default=None, max_length=64, index=True)
     document_type_display: Optional[str] = Field(default=None, max_length=128)
     classification_confidence: Optional[float] = Field(default=None)
@@ -47,10 +45,13 @@ class Document(SQLModel, table=True):
     # Verification
     status: DocumentStatus = Field(default=DocumentStatus.UPLOADED)
     rejection_reason: Optional[str] = Field(default=None)
+    verification_errors: Optional[dict] = Field(default=None, sa_type=JSONB)
 
     # OCR results
     ocr_text: Optional[str] = Field(default=None)
     ocr_confidence: Optional[float] = Field(default=None)
+    ocr_engine: Optional[str] = Field(default=None, max_length=16)
+    schema_version: Optional[str] = Field(default=None, max_length=8)
     extracted_fields: Optional[dict] = Field(default=None, sa_type=JSONB)
 
     # Admin verification

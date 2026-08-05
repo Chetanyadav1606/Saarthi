@@ -135,7 +135,7 @@ def _test_classify_short():
 # =============================================================================
 
 def _test_sanitize_strips_html():
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
     cleaned = sanitize_message("<script>alert('xss')</script>hello")
     assert "script" not in cleaned
     assert "hello" in cleaned
@@ -143,14 +143,14 @@ def _test_sanitize_strips_html():
 
 
 def _test_sanitize_strips_sql():
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
     cleaned = sanitize_message("DROP TABLE users; --")
     assert "DROP" not in cleaned
     print("  PASS: sanitize_strips_sql")
 
 
 def _test_sanitize_truncates_long():
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
     long_msg = "a" * 5000
     cleaned = sanitize_message(long_msg)
     assert len(cleaned) <= 2000
@@ -158,14 +158,14 @@ def _test_sanitize_truncates_long():
 
 
 def _test_sanitize_handles_non_string():
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
     assert sanitize_message(None) == ""
     assert sanitize_message(123) == ""
     print("  PASS: sanitize_handles_non_string")
 
 
 def _test_sanitize_normalizes_whitespace():
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
     cleaned = sanitize_message("  hello    world  ")
     assert cleaned == "hello world"
     print("  PASS: sanitize_normalizes_whitespace")

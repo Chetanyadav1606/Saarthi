@@ -7,11 +7,12 @@ import { useSidebar } from '@/lib/sidebar-context'
 import { cn } from '@/lib/utils'
 import { ROLE_LABELS, ROLE_COLORS } from '@/lib/roles'
 import {
-  PanelLeft, Search, Bell, Sun, Moon, ChevronRight, Home,
-  ChevronDown, LogOut, User, Settings, ArrowLeft
+  PanelLeft, Search, Sun, Moon, ChevronRight, Home,
+  ChevronDown, LogOut, User, Settings
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
+import NotificationDropdown from '@/components/NotificationDropdown'
 
 const PAGE_TITLES = {
   '/dashboard': 'Dashboard',
@@ -63,16 +64,6 @@ function Breadcrumbs() {
 
   return (
     <nav className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground" aria-label="Breadcrumb">
-      {/* Back button for nested pages */}
-      {segments.length > 1 && (
-        <button
-          onClick={() => router.back()}
-          className="p-1 rounded-md hover:bg-accent transition-colors mr-1"
-          aria-label="Go back"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-        </button>
-      )}
       <Home className="w-3.5 h-3.5 flex-shrink-0" />
       {crumbs.map((crumb, i) => (
         <span key={i} className="flex items-center gap-1">
@@ -92,22 +83,6 @@ function Breadcrumbs() {
         </span>
       ))}
     </nav>
-  )
-}
-
-function NotificationBell() {
-  const NOTIFICATION_COUNT = 3
-  return (
-    <button className="relative p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200" aria-label={`${NOTIFICATION_COUNT} unread notifications`}>
-      <Bell className="w-5 h-5" />
-      <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full animate-ping-subtle" />
-      {NOTIFICATION_COUNT > 0 && (
-        <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 flex items-center justify-center px-1 rounded-full bg-red-500 text-[9px] font-bold text-white leading-none">
-          {NOTIFICATION_COUNT}
-        </span>
-      )}
-      <span className="sr-only">{NOTIFICATION_COUNT} unread notifications</span>
-    </button>
   )
 }
 
@@ -183,7 +158,7 @@ function ProfileDropdown() {
         aria-label="Profile menu"
         aria-expanded={open}
       >
-        <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white text-xs font-bold flex-shrink-0 ring-2 ring-background group-hover:ring-indigo-300 dark:group-hover:ring-indigo-700 transition-all">
+        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0 ring-2 ring-background group-hover:ring-ring/50 transition-all">
           {initials}
         </div>
         <div className="hidden lg:block text-left">
@@ -240,7 +215,7 @@ export default function TopNavbar() {
         <div className="flex items-center gap-3">
           <button
             onClick={openMobile}
-            className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors lg:hidden"
+            className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors md:hidden"
             aria-label="Open navigation menu"
           >
             <PanelLeft className="w-5 h-5 text-foreground" />
@@ -265,7 +240,7 @@ export default function TopNavbar() {
             <span className="text-xs font-medium text-muted-foreground">{ROLE_LABELS[role] || role}</span>
           </div>
 
-          <NotificationBell />
+          <NotificationDropdown />
 
           <button
             onClick={toggleTheme}

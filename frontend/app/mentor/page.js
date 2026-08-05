@@ -32,7 +32,11 @@ const fadeUp = {
 }
 
 export default function MentorDashboard() {
-  return <AppShell><MentorContent /></AppShell>
+  return (
+    <AppShell>
+      <MentorContent />
+    </AppShell>
+  )
 }
 
 function MentorContent() {
@@ -42,17 +46,29 @@ function MentorContent() {
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
 
-  useEffect(() => {
+useEffect(() => {
     async function load() {
       try {
         const token = localStorage.getItem('token')
         const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [statsRes, studentsRes] = await Promise.all([
+        const [statsRes, studentsRes, notesRes] = await Promise.all([
           fetch(`${API_BASE}/mentor/stats`, { headers }),
           fetch(`${API_BASE}/mentor/students`, { headers }),
+          fetch(`${API_BASE}/mentor/notes`, { headers }),
         ])
         if (statsRes.ok) setStats(await statsRes.json())
         if (studentsRes.ok) setStudents(await studentsRes.json())
+        if (notesRes.ok) {
+          const notes = await notesRes.json()
+          if (notes.length > 0) {
+            const uniqueStudents = notes.slice(0, 5).map(n => ({
+              id: n.student_id,
+              full_name: n.student_name || 'Unknown',
+              email: n.student_email || '',
+            }))
+            setStudents(uniqueStudents)
+          }
+        }
       } catch (e) {
         console.error('Failed to load mentor data', e)
       } finally {
@@ -84,46 +100,39 @@ function MentorContent() {
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
       {/* Welcome Header */}
-      <motion.div variants={fadeUp} className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-600 via-orange-600 to-rose-700 p-6 sm:p-8">
-        <div className="absolute inset-0 bg-grid-pattern opacity-20" />
-        <div className="relative z-10">
-          <div className="flex items-center gap-2 mb-3">
-            <Badge variant="secondary" className="bg-white/10 text-white border-white/20 backdrop-blur-sm">
-              <Star className="w-3 h-3 mr-1" /> Faculty Mentor
-            </Badge>
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5 mb-1">
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+              <Star className="w-4 h-4 text-primary-foreground" />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Mentor Dashboard</h1>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-white">Welcome, Mentor</h1>
-          <p className="text-amber-100 mt-1 max-w-xl">Guide and support your assigned students through their academic journey.</p>
-          <div className="flex gap-2 mt-4">
-            <Button
-              size="sm"
-              className="bg-white text-amber-700 hover:bg-amber-50 shadow-lg"
-              onClick={() => router.push('/mentor/students')}
-            >
-              <Users className="w-3.5 h-3.5 mr-1.5" /> View Students
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              className="bg-white/10 text-white border-white/20 hover:bg-white/20"
-              onClick={() => router.push('/mentor/notes')}
-            >
-              <FileText className="w-3.5 h-3.5 mr-1.5" /> Add Notes
-            </Button>
-          </div>
+          <p className="text-muted-foreground">Guide and support your assigned students through their academic journey.</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button size="sm" onClick={() => router.push('/mentor/students')}>
+            <Users className="w-3.5 h-3.5 mr-1.5" /> View Students
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => router.push('/mentor/notes')}>
+            <FileText className="w-3.5 h-3.5 mr-1.5" /> Add Notes
+          </Button>
         </div>
       </motion.div>
 
       {/* Mentorship Stats */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Assigned Students', value: totalStudents, icon: Users, trend: '+2 this month', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600' },
-          { label: 'Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600' },
-          { label: 'Avg. Progress', value: `${avgProgress}%`, icon: TrendingUp, trend: '+5% this week', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600' },
-          { label: 'Meetings', value: meetingsScheduled, icon: Calendar, trend: 'This month', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' },
+          { label: 'Assigned Students', value: totalStudents, icon: Users, trend: '+2 this month', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600', href: '/mentor/students' },
+          { label: 'Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/mentor/students?status=enrolled' },
+          { label: 'Avg. Progress', value: `${avgProgress}%`, icon: TrendingUp, trend: '+5% this week', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/mentor/students' },
+          { label: 'Meetings', value: meetingsScheduled, icon: Calendar, trend: 'This month', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600', href: '/mentor/schedule' },
         ].map((stat) => (
-          <div key={stat.label} className="stats-card">
+          <div 
+            key={stat.label} 
+            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            onClick={() => router.push(stat.href)}
+          >
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
@@ -179,7 +188,7 @@ function MentorContent() {
                     onClick={() => router.push(`/mentor/students?id=${s.id}`)}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center text-white font-semibold">
+                      <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold">
                         {(s.full_name || s.name || '?')[0]}
                       </div>
                       <div>
@@ -208,9 +217,9 @@ function MentorContent() {
       {/* Tools & Actions */}
       <motion.div variants={fadeUp} className="grid gap-6 lg:grid-cols-3">
         {[
-          { href: '/mentor/notes', icon: FileText, label: 'Mentor Notes', desc: 'Add & review notes', gradient: 'from-blue-500 to-cyan-600', color: 'blue' },
-          { href: '/mentor/schedule', icon: Calendar, label: 'Meeting Schedule', desc: 'Manage sessions', gradient: 'from-emerald-500 to-teal-600', color: 'emerald' },
-          { href: '/mentor/students', icon: Activity, label: 'Track Progress', desc: 'Student performance', gradient: 'from-amber-500 to-orange-600', color: 'amber' },
+          { href: '/mentor/notes', icon: FileText, label: 'Mentor Notes', desc: 'Add & review notes' },
+          { href: '/mentor/schedule', icon: Calendar, label: 'Meeting Schedule', desc: 'Manage sessions' },
+          { href: '/mentor/students', icon: Activity, label: 'Track Progress', desc: 'Student performance' },
         ].map((action) => {
           const Icon = action.icon
           return (
@@ -219,8 +228,8 @@ function MentorContent() {
               onClick={() => router.push(action.href)}
               className="flex items-center gap-3 p-4 bg-card rounded-xl border border-border hover:shadow-elevated hover:-translate-y-0.5 transition-all text-left"
             >
-              <div className={`h-10 w-10 rounded-lg bg-gradient-to-br ${action.gradient} flex items-center justify-center flex-shrink-0`}>
-                <Icon className="w-5 h-5 text-white" />
+              <div className={`h-10 w-10 rounded-lg bg-primary flex items-center justify-center flex-shrink-0`}>
+                <Icon className="w-5 h-5 text-primary-foreground" />
               </div>
               <div className="flex-1">
                 <p className="text-sm font-semibold text-foreground">{action.label}</p>
@@ -234,11 +243,11 @@ function MentorContent() {
 
       {/* Mentor Tips */}
       <motion.div variants={fadeUp}>
-        <Card className="bg-gradient-to-br from-amber-50/50 to-orange-50/50 dark:from-amber-950/20 dark:to-orange-950/20 border-amber-200/50 dark:border-amber-800/50">
+        <Card className="bg-card border-amber-200/50 dark:border-amber-800/50">
           <CardContent className="p-5">
             <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-500 to-orange-600 flex items-center justify-center flex-shrink-0">
-                <Lightbulb className="w-5 h-5 text-white" />
+              <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center flex-shrink-0">
+                <Lightbulb className="w-5 h-5 text-primary-foreground" />
               </div>
               <div>
                 <h3 className="text-sm font-semibold text-foreground">Mentorship Tips</h3>

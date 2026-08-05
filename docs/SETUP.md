@@ -65,7 +65,7 @@ Services: backend, frontend, postgres, ollama.
 Docker DB: `saarthi_user:saarthi_password@postgres:5432/saarthi_db`
 
 ### Kubernetes
-See `backend/deployment/k8s/` for manifests. Adjust resource limits for production.
+See `backend/deployment/kubernetes/` for manifests. Adjust resource limits for production.
 
 ---
 
@@ -77,7 +77,7 @@ See `backend/deployment/k8s/` for manifests. Adjust resource limits for producti
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | |
 | `OLLAMA_MODEL` | `gemma4:e2b` | Change in `.env` |
 | `JWT_SECRET_KEY` | dev placeholder | **Must change in production** |
-| `JWT_EXPIRY_MINUTES` | `60000` (~42 days) | Set to `60` for production |
+| `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `60000` (~42 days) | Set to `60` for production |
 
 Env vars defined in `backend/app/config.py` with defaults. Override via `.env`.
 

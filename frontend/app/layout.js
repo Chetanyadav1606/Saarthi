@@ -2,14 +2,16 @@ import './globals.css'
 import { AuthProvider } from '@/lib/auth'
 import { ThemeProvider } from '@/lib/theme'
 import { ToastProvider } from '@/components/ui/Toast'
+import { SocketProvider } from '@/lib/socket'
+import { NotificationsProvider } from '@/lib/notifications'
 
 export const metadata = {
-  title: 'Saarthi — AI-Powered Engineering Admission Platform',
+  title: 'Saarthi — AI-Powered Institute Onboarding Platform',
   description: 'Enterprise-grade AI-native admission ecosystem for engineering colleges. Smart application processing, document verification, and student onboarding.',
   keywords: 'engineering admission, AI admission, CET, JEE, college admission, student onboarding',
   icons: { icon: '/favicon.ico' },
   openGraph: {
-    title: 'Saarthi — AI-Powered Engineering Admission Platform',
+    title: 'Saarthi — AI-Powered Institute Onboarding Platform',
     description: 'Enterprise AI-native admission ecosystem for engineering colleges.',
     type: 'website',
   },
@@ -35,7 +37,11 @@ export default function RootLayout({ children }) {
         <ThemeProvider>
           <ToastProvider>
             <AuthProvider>
-              {children}
+              <SocketProvider>
+                <NotificationsProvider>
+                  {children}
+                </NotificationsProvider>
+              </SocketProvider>
             </AuthProvider>
           </ToastProvider>
         </ThemeProvider>

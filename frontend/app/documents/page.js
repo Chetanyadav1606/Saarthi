@@ -1,20 +1,22 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
-import { api, documents as docsApi, API_BASE } from '@/lib/api'
+import { api, documents as docsApi, admission as admissionApi, API_BASE } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
+import { useToast } from '@/components/ui/Toast'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   FileText, Upload, CheckCircle, XCircle, Clock, Loader2,
   AlertCircle, Eye, Shield, ChevronDown, ChevronUp,
   Fingerprint, GraduationCap, Building2, Award, BookOpen,
-  Zap, ArrowRight, ArrowLeft, RotateCcw, Download,
+  Zap, ArrowRight, RotateCcw, Download,
   Sparkles, FileCheck, Send, Edit3, RefreshCw, Trash2
 } from 'lucide-react'
 
@@ -32,7 +34,7 @@ const REQUIRED_DOCS = [
     label: 'Aadhaar Card',
     description: 'Government issued identity proof',
     icon: Fingerprint,
-    mandatory: true,
+    mandatory: false,
     extractedFields: ['Name', 'Gender', 'Address', 'Date of Birth'],
   },
   {
@@ -40,7 +42,7 @@ const REQUIRED_DOCS = [
     label: 'School Leaving Certificate',
     description: 'School LC / Transfer Certificate from last school',
     icon: BookOpen,
-    mandatory: true,
+    mandatory: false,
     extractedFields: ["Mother's Name", 'Caste', 'Last School Attended'],
   },
   {
@@ -48,7 +50,7 @@ const REQUIRED_DOCS = [
     label: 'College Leaving Certificate',
     description: 'Junior College / HSC Leaving Certificate',
     icon: Building2,
-    mandatory: true,
+    mandatory: false,
     extractedFields: ['Last School Attended'],
   },
   {
@@ -56,7 +58,7 @@ const REQUIRED_DOCS = [
     label: 'SSC Result',
     description: '10th Board Examination Result',
     icon: Award,
-    mandatory: true,
+    mandatory: false,
     extractedFields: ['Percentage', 'Total Marks', 'Exam Year'],
   },
   {
@@ -64,7 +66,7 @@ const REQUIRED_DOCS = [
     label: 'HSC Result',
     description: '12th Board Examination Result',
     icon: GraduationCap,
-    mandatory: true,
+    mandatory: false,
     extractedFields: ['Percentage', 'Total Marks', 'Exam Year'],
   },
 ]
@@ -97,6 +99,7 @@ export default function DocumentsPage() {
 
 function DocumentsContent() {
   const { user } = useAuth()
+  const { addToast } = useToast()
   const [currentStep, setCurrentStep] = useState(1)
   const [docs, setDocs] = useState([])
   const [loading, setLoading] = useState(true)
@@ -123,6 +126,8 @@ function DocumentsContent() {
   }, [])
 
   useEffect(() => { fetchDocs() }, [fetchDocs]) // eslint-disable-line react-hooks/set-state-in-effect
+
+  const autoTriggeredRef = useRef(false)
 
   // Map uploaded docs to their types
   const getDocForType = (typeKey) => {
@@ -159,7 +164,7 @@ function DocumentsContent() {
       await docsApi.upload(formData)
       await fetchDocs()
     } catch (err) {
-      alert(err.message || 'Upload failed. Please try again.')
+      addToast(err.message || 'Upload failed. Please try again.', 'error')
     } finally {
       setUploading(null)
       e.target.value = ''
@@ -177,9 +182,11 @@ function DocumentsContent() {
       // If all succeeded, auto-advance to step 2
       if (res.failed === 0 && res.successful > 0) {
         setTimeout(() => setCurrentStep(2), 1500)
+      } else if (res.failed > 0) {
+        addToast(`${res.failed} document(s) failed extraction. Check error messages on the cards.`, 'error')
       }
     } catch (err) {
-      alert(err.message || 'Extraction failed.')
+      addToast(err.message || 'Extraction failed.', 'error')
     } finally {
       setExtracting(false)
     }
@@ -197,13 +204,12 @@ function DocumentsContent() {
       const url = URL.createObjectURL(blob)
       window.open(url, '_blank')
     } catch (e) {
-      alert(`Could not view document: ${e.message}`)
+      addToast(`Could not view document: ${e.message}`, 'error')
     }
   }
 
   /* ── Delete Document ── */
   const handleDelete = async (docId) => {
-    if (!confirm('Delete this document? You will need to re-upload it.')) return
     try {
       const token = localStorage.getItem('token')
       await fetch(`${API_BASE}/documents/${docId}`, {
@@ -211,8 +217,9 @@ function DocumentsContent() {
         headers: { Authorization: `Bearer ${token}` }
       })
       await fetchDocs()
+      addToast('Document deleted successfully', 'success')
     } catch (e) {
-      alert(`Could not delete: ${e.message}`)
+      addToast(`Could not delete: ${e.message}`, 'error')
     }
   }
 
@@ -223,9 +230,35 @@ function DocumentsContent() {
       await fetchDocs()
       setChangeTypeModal(null)
     } catch (err) {
-      alert(err.message || 'Failed to change document type.')
+      addToast(err.message || 'Failed to change document type.', 'error')
     }
   }
+
+  /* ── Clear All Documents ── */
+  const [confirmClear, setConfirmClear] = useState(false)
+  const handleClearDocuments = async () => {
+    try {
+      await docsApi.clearAll()
+      setDocs([])
+      setEditedFields({})
+      setProfile(null)
+      setExtractionResults(null)
+      setCurrentStep(1)
+      autoTriggeredRef.current = false
+      addToast('All documents cleared successfully.', 'success')
+    } catch (err) {
+      addToast(err.message || 'Failed to clear documents.', 'error')
+    }
+    setConfirmClear(false)
+  }
+
+  // Auto-trigger extraction when all docs uploaded
+  useEffect(() => {
+    if (allDocsUploaded && !extracting && uploadedCount > 0 && !autoTriggeredRef.current) {
+      autoTriggeredRef.current = true
+      handleStartExtraction()
+    }
+  })
 
   /* ── Generate Profile ── */
   const handleGenerateProfile = async () => {
@@ -234,7 +267,7 @@ function DocumentsContent() {
       const res = await docsApi.generateProfile()
       setProfile(res)
     } catch (err) {
-      alert(err.message || 'Failed to generate profile.')
+      addToast(err.message || 'Failed to generate profile.', 'error')
     } finally {
       setProfileLoading(false)
     }
@@ -271,18 +304,14 @@ function DocumentsContent() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
-              <FileText className="w-4.5 h-4.5 text-white" />
+            <div className="h-9 w-9 rounded-xl bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+              <FileText className="w-4.5 h-4.5 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 dark:from-indigo-400 dark:to-purple-400 bg-clip-text text-transparent">
+            <h1 className="text-2xl sm:text-3xl font-bold text-primary">
               Admission Portal
             </h1>
           </div>
           <p className="text-muted-foreground text-sm">Upload documents, extract data, and submit your admission profile</p>
-        </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Shield className="w-3.5 h-3.5" />
-          <span>AI-Powered OCR Extraction</span>
         </div>
       </div>
 
@@ -320,6 +349,9 @@ function DocumentsContent() {
               setChangeTypeModal={setChangeTypeModal}
               onNextStep={() => setCurrentStep(2)}
               allDocsExtracted={allDocsExtracted}
+              confirmClear={confirmClear}
+              setConfirmClear={setConfirmClear}
+              handleClearDocuments={handleClearDocuments}
             />
           </motion.div>
         )}
@@ -329,7 +361,6 @@ function DocumentsContent() {
               docs={docs}
               editedFields={editedFields}
               handleFieldChange={handleFieldChange}
-              onPrevStep={() => setCurrentStep(1)}
               onNextStep={() => { setCurrentStep(3); handleGenerateProfile() }}
             />
           </motion.div>
@@ -339,7 +370,6 @@ function DocumentsContent() {
             <SubmitStep
               profile={profile}
               profileLoading={profileLoading}
-              onPrevStep={() => setCurrentStep(2)}
               onRegenerate={handleGenerateProfile}
             />
           </motion.div>
@@ -379,7 +409,7 @@ function StepIndicator({ steps, current, onStepClick, allDocsExtracted }) {
         {steps.map((step, idx) => {
           const isActive = current === step.id
           const isCompleted = current > step.id
-          const isClickable = step.id <= current || (step.id === 2 && allDocsExtracted)
+          const isClickable = step.id <= current || step.id === 2
           const Icon = step.icon
 
           return (
@@ -390,7 +420,7 @@ function StepIndicator({ steps, current, onStepClick, allDocsExtracted }) {
               className={`
                 flex-1 flex items-center gap-2.5 px-4 py-3 rounded-xl transition-all duration-300
                 ${isActive
-                  ? 'bg-gradient-to-r from-indigo-500 to-purple-500 text-white shadow-lg shadow-indigo-500/25'
+                  ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/25'
                   : isCompleted
                     ? 'bg-emerald-50 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
                     : 'text-muted-foreground hover:bg-accent/50'}
@@ -427,11 +457,12 @@ function UploadStep({
   docs, getDocForType, getDocStatus, uploading, extracting, extractionResults,
   allDocsUploaded, uploadedCount, handleUpload, handleStartExtraction,
   handleView, handleDelete, setChangeTypeModal, onNextStep, allDocsExtracted,
+  confirmClear, setConfirmClear, handleClearDocuments,
 }) {
   return (
     <div className="space-y-6">
       {/* Progress Bar */}
-      <Card className="border-dashed border-2 border-indigo-200 dark:border-indigo-800/50 bg-gradient-to-br from-indigo-50/30 to-purple-50/30 dark:from-indigo-950/20 dark:to-purple-950/20">
+      <Card className="border-dashed border-2 border-indigo-200 dark:border-indigo-800/50 bg-card">
         <CardContent className="p-5">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
@@ -444,7 +475,7 @@ function UploadStep({
           </div>
           <div className="w-full h-3 rounded-full bg-indigo-100 dark:bg-indigo-900/30 overflow-hidden">
             <motion.div
-              className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-purple-500"
+              className="h-full rounded-full bg-primary"
               initial={{ width: 0 }}
               animate={{ width: `${(uploadedCount / REQUIRED_DOCS.length) * 100}%` }}
               transition={{ duration: 0.5, ease: 'easeOut' }}
@@ -453,7 +484,7 @@ function UploadStep({
           <p className="text-xs text-muted-foreground mt-2">
             {allDocsUploaded
               ? '✅ All documents uploaded! Click "Start Extraction" to begin OCR processing.'
-              : `Upload all ${REQUIRED_DOCS.length} required documents to proceed.`}
+              : `Uploaded ${uploadedCount} of ${REQUIRED_DOCS.length}. Start extraction anytime.`}
           </p>
         </CardContent>
       </Card>
@@ -480,8 +511,8 @@ function UploadStep({
               }`}>
                 {/* Gradient accent at top */}
                 <div className={`h-1 ${uploadedDoc
-                  ? status === 'extraction_completed' ? 'bg-gradient-to-r from-emerald-400 to-teal-400' : 'bg-gradient-to-r from-blue-400 to-cyan-400'
-                  : 'bg-gradient-to-r from-slate-200 to-slate-300 dark:from-slate-700 dark:to-slate-800'
+                  ? 'bg-primary'
+                  : 'bg-muted'
                 }`} />
 
                 <CardContent className="p-5 space-y-4">
@@ -490,8 +521,8 @@ function UploadStep({
                     <div className="flex items-center gap-3">
                       <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${
                         uploadedDoc
-                          ? 'bg-gradient-to-br from-emerald-100 to-teal-100 dark:from-emerald-900/30 dark:to-teal-900/30'
-                          : 'bg-gradient-to-br from-slate-100 to-slate-200 dark:from-slate-800 dark:to-slate-900'
+                          ? 'bg-emerald-100 dark:bg-emerald-900/30'
+                          : 'bg-accent'
                       }`}>
                         <DocIcon className={`w-5 h-5 ${uploadedDoc ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`} />
                       </div>
@@ -500,11 +531,7 @@ function UploadStep({
                         <p className="text-[10px] text-muted-foreground mt-0.5">{docDef.description}</p>
                       </div>
                     </div>
-                    {docDef.mandatory && (
-                      <Badge className="text-[9px] bg-red-100 text-red-700 dark:bg-red-500/10 dark:text-red-400 border-0 font-bold tracking-wider">
-                        MANDATORY
-                      </Badge>
-                    )}
+
                   </div>
 
                   {/* Status Badge */}
@@ -518,7 +545,21 @@ function UploadStep({
                         Low Confidence
                       </Badge>
                     )}
+                    {uploadedDoc?.ocr_engine && (
+                      <Badge variant={uploadedDoc.ocr_engine.startsWith('vlm') ? 'info' : 'secondary'} className="text-[9px] py-0.5">
+                        {uploadedDoc.ocr_engine}
+                      </Badge>
+                    )}
                   </div>
+
+                  {/* Failure reason */}
+                  {uploadedDoc && (uploadedDoc.rejection_reason || (status === 'failed' && uploadedDoc.error)) && (
+                    <div className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
+                      <p className="text-[10px] text-red-600 dark:text-red-400">
+                        {uploadedDoc.rejection_reason || uploadedDoc.error}
+                      </p>
+                    </div>
+                  )}
 
                   {/* Extracted Fields Preview */}
                   <div className="space-y-1">
@@ -533,21 +574,33 @@ function UploadStep({
                   </div>
 
                   {/* Extracted Data (after OCR) */}
-                  {uploadedDoc && uploadedDoc.extracted_fields && Object.keys(uploadedDoc.extracted_fields).length > 0 && (
+                  {uploadedDoc && uploadedDoc.extracted_fields && uploadedDoc.extracted_fields.fields && typeof uploadedDoc.extracted_fields.fields === 'object' && Object.keys(uploadedDoc.extracted_fields.fields).length > 0 && (
                     <div className="p-3 rounded-lg bg-emerald-50/50 dark:bg-emerald-950/20 border border-emerald-200/50 dark:border-emerald-800/30 space-y-1.5">
                       <p className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
                         <Sparkles className="w-3 h-3" /> OCR Successfully Parsed
                       </p>
-                      {Object.entries(uploadedDoc.extracted_fields).map(([key, val]) => {
-                        const displayVal = typeof val === 'object' && val?.value !== undefined ? val.value : val
-                        if (displayVal == null || displayVal === '') return null
-                        return (
+                      {(() => {
+                        const raw = uploadedDoc.extracted_fields
+                        const f = raw.fields && typeof raw.fields === 'object' && !Array.isArray(raw.fields) ? raw.fields : raw
+                        const entries = []
+                        for (const [k, v] of Object.entries(f)) {
+                          if (v && typeof v === 'object' && !Array.isArray(v) && v.value === undefined) {
+                            for (const [sk, sv] of Object.entries(v)) {
+                              const dv = typeof sv === 'object' && sv?.value !== undefined ? sv.value : sv
+                              if (dv != null && dv !== '') entries.push({ key: `${k} ${sk}`, val: dv })
+                            }
+                          } else {
+                            const dv = typeof v === 'object' && v?.value !== undefined ? v.value : v
+                            if (dv != null && dv !== '') entries.push({ key: k, val: dv })
+                          }
+                        }
+                        return entries.map(({ key, val }) => (
                           <div key={key} className="flex justify-between text-[11px]">
-                            <span className="text-muted-foreground capitalize">{key.replace(/_/g, ' ')}</span>
-                            <span className="text-foreground font-medium truncate ml-2 max-w-[60%] text-right">{String(displayVal)}</span>
+                            <span className="text-muted-foreground capitalize">{key.replace(/_/g, ' ').replace(/([A-Z])/g, ' $1').trim()}</span>
+                            <span className="text-foreground font-medium truncate ml-2 max-w-[60%] text-right">{String(val)}</span>
                           </div>
-                        )
-                      })}
+                        ))
+                      })()}
                     </div>
                   )}
 
@@ -564,7 +617,7 @@ function UploadStep({
                           disabled={isUploading}
                         />
                         <Button
-                          className="flex-1 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white shadow-md shadow-indigo-500/20"
+                          className="flex-1 bg-primary hover:bg-primary/90 text-primary-foreground shadow-md shadow-primary/20"
                           size="sm"
                           onClick={() => document.getElementById(`upload-${docDef.key}`).click()}
                           disabled={isUploading}
@@ -633,38 +686,56 @@ function UploadStep({
       {/* Start Extraction Button */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-2xl bg-card border border-border">
         <div className="flex items-center gap-3">
-          <Zap className={`w-5 h-5 ${allDocsUploaded ? 'text-indigo-500' : 'text-muted-foreground'}`} />
+          <Zap className={`w-5 h-5 ${uploadedCount > 0 ? 'text-indigo-500' : 'text-muted-foreground'}`} />
           <div>
             <p className="text-sm font-semibold text-foreground">
-              {allDocsExtracted ? 'Extraction Complete!' : allDocsUploaded ? 'Ready to Extract' : 'Upload All Documents First'}
+              {allDocsExtracted ? 'Extraction Complete!' : uploadedCount > 0 ? 'Ready to Extract' : 'No Documents Uploaded'}
             </p>
             <p className="text-xs text-muted-foreground">
               {allDocsExtracted
                 ? 'All documents have been processed. Proceed to review.'
-                : allDocsUploaded
-                  ? 'Click to start AI-powered OCR extraction on all documents.'
-                  : `${REQUIRED_DOCS.length - uploadedCount} document(s) still missing.`}
+                : `${uploadedCount} of ${REQUIRED_DOCS.length} documents uploaded. Click to start extraction.`}
             </p>
           </div>
         </div>
         <div className="flex gap-2">
-          {!allDocsExtracted && (
-            <Button
-              onClick={handleStartExtraction}
-              disabled={!allDocsUploaded || extracting}
-              className="bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white px-6 shadow-lg shadow-indigo-500/20"
-            >
-              {extracting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Zap className="w-4 h-4 mr-2" />}
-              {extracting ? 'Processing...' : 'Start Extraction'}
-            </Button>
-          )}
-          {allDocsExtracted && (
-            <Button onClick={onNextStep} className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white px-6">
-              <ArrowRight className="w-4 h-4 mr-2" />
-              Review & Verify
-            </Button>
-          )}
+          <Button variant="outline" size="sm" className="text-red-600 border-red-200 hover:bg-red-50 dark:border-red-800/30 dark:hover:bg-red-950/20"
+            onClick={() => setConfirmClear(true)} disabled={docs.length === 0}>
+            <Trash2 className="w-4 h-4 mr-1.5" />
+            Reset All
+          </Button>
+          <Button
+            onClick={handleStartExtraction}
+            disabled={uploadedCount === 0 || extracting}
+            className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 shadow-lg shadow-primary/20"
+          >
+            {extracting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Zap className="w-4 h-4 mr-2" />}
+            {extracting ? 'Processing...' : 'Start Extraction'}
+          </Button>
+          <Button onClick={onNextStep} disabled={!allDocsExtracted} className="bg-primary text-primary-foreground px-6">
+            <ArrowRight className="w-4 h-4 mr-2" />
+            Review & Verify
+          </Button>
         </div>
+
+      {/* Clear All Confirmation */}
+      <Dialog open={confirmClear} onOpenChange={setConfirmClear}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogHeader>
+            <DialogTitle>Clear All Documents?</DialogTitle>
+            <DialogDescription>
+              This will permanently delete all uploaded files and extracted data. This action cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="outline" onClick={() => setConfirmClear(false)}>Cancel</Button>
+            <Button variant="destructive" onClick={handleClearDocuments}>
+              <Trash2 className="w-4 h-4 mr-2" />
+              Delete Everything
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
       </div>
 
       {/* Extraction Results */}
@@ -689,6 +760,35 @@ function UploadStep({
                 <p className="text-[10px] text-muted-foreground">Failed</p>
               </div>
             </div>
+            {/* Per-document engine breakdown */}
+            {extractionResults?.results?.length > 0 && (
+              <div className="mt-3 pt-3 border-t border-border space-y-1">
+                <p className="text-[10px] font-medium text-muted-foreground">Engine per document:</p>
+                {extractionResults.results.filter(r => r.ocr_engine).map(r => (
+                  <div key={r.document_id} className="flex items-center gap-2 text-[11px]">
+                    <span className="text-muted-foreground">{r.document_type_display || r.document_type}:</span>
+                    <Badge variant={r.ocr_engine.startsWith('vlm') ? 'info' : 'secondary'} className="text-[9px] py-0.5">
+                      {r.ocr_engine}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Per-document errors */}
+            {extractionResults.results && extractionResults.results.filter(r => r.error).length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <p className="text-xs font-medium text-red-600 dark:text-red-400">Errors:</p>
+                {extractionResults.results.filter(r => r.error).map((r, i) => (
+                  <div key={i} className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
+                    <p className="text-xs font-medium text-red-700 dark:text-red-300">
+                      {r.document_type_display || r.document_type || 'Document'}:
+                    </p>
+                    <p className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">{r.error}</p>
+                  </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -698,15 +798,38 @@ function UploadStep({
 
 /* ────────────── STEP 2: Review & Verify ────────────── */
 
-function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextStep }) {
+function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
+  const { addToast } = useToast()
+  const [saving, setSaving] = useState(false)
+  const [saveStatus, setSaveStatus] = useState('idle') // idle | saved | error
+
   const extractedDocs = docs.filter(d =>
-    d.extracted_fields && Object.keys(d.extracted_fields).length > 0 &&
+    d.extracted_fields &&
     (d.status === 'extraction_completed' || d.status === 'verified')
   )
 
+  const saveFieldEdits = async () => {
+    setSaving(true)
+    setSaveStatus('idle')
+    try {
+      for (const docId of Object.keys(editedFields)) {
+        if (Object.keys(editedFields[docId]).length > 0) {
+          await docsApi.updateFields(docId, editedFields[docId])
+        }
+      }
+      setSaveStatus('saved')
+      addToast('Field changes saved successfully.', 'success')
+    } catch (err) {
+      setSaveStatus('error')
+      addToast(err.message || 'Failed to save field changes.', 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <div className="space-y-6">
-      <Card className="bg-gradient-to-br from-indigo-50/30 to-purple-50/30 dark:from-indigo-950/20 dark:to-purple-950/20 border-indigo-200/50 dark:border-indigo-800/50">
+      <Card className="bg-card border-indigo-200/50 dark:border-indigo-800/50">
         <CardContent className="p-5">
           <div className="flex items-center gap-3">
             <FileCheck className="w-5 h-5 text-indigo-500" />
@@ -726,10 +849,6 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
             <AlertCircle className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
             <p className="text-sm font-medium text-foreground">No extracted data found</p>
             <p className="text-xs text-muted-foreground mt-1">Go back and run extraction first.</p>
-            <Button variant="outline" className="mt-4" onClick={onPrevStep}>
-              <ArrowLeft className="w-4 h-4 mr-2" />
-              Back to Upload
-            </Button>
           </CardContent>
         </Card>
       ) : (
@@ -737,58 +856,134 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
           {extractedDocs.map(doc => {
             const docDef = REQUIRED_DOCS.find(rd => rd.key === doc.document_type)
             const DocIcon = docDef?.icon || FileText
-            const fields = doc.extracted_fields || {}
+            const raw = doc.extracted_fields || {}
             const edits = editedFields[doc.id] || {}
+
+            // Support both old (flat) and new (nested with schemaVersion/documentMatch) formats
+            const fields = raw.fields && typeof raw.fields === 'object' && !Array.isArray(raw.fields)
+              ? raw.fields
+              : raw
+
+            function flattenFields(obj, prefix = '') {
+              const entries = []
+              for (const [k, v] of Object.entries(obj)) {
+                const key = prefix ? `${prefix}.${k}` : k
+                if (v && typeof v === 'object' && !Array.isArray(v) && v.value === undefined) {
+                  entries.push(...flattenFields(v, key))
+                } else if (Array.isArray(v)) {
+                  v.forEach((item, i) => {
+                    if (item && typeof item === 'object') {
+                      entries.push(...flattenFields(item, `${key}[${i}]`))
+                    } else if (item != null && (typeof item !== 'string' || item.trim() !== '')) {
+                      entries.push({ key: `${key}[${i}]`, val: item })
+                    }
+                  })
+                } else {
+                  if (v == null || (typeof v === 'string' && v.trim() === '')) continue
+                  entries.push({ key, val: v })
+                }
+              }
+              return entries
+            }
+
+            function fieldLabel(key) {
+              const last = key.split('.').pop()
+              return last
+                .replace(/_/g, ' ')
+                .replace(/([A-Z])/g, ' $1')
+                .replace(/^./, s => s.toUpperCase())
+                .trim()
+            }
+
+            const flatFields = flattenFields(fields)
 
             return (
               <Card key={doc.id} className="overflow-hidden">
-                <div className="h-1 bg-gradient-to-r from-indigo-400 to-purple-400" />
+                <div className="h-1 bg-primary" />
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-indigo-100 to-purple-100 dark:from-indigo-900/30 dark:to-purple-900/30 flex items-center justify-center">
+                    <div className="h-9 w-9 rounded-xl bg-accent flex items-center justify-center">
                       <DocIcon className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
                     </div>
                     <div>
                       <CardTitle className="text-base">{docDef?.label || doc.document_type_display || doc.document_type}</CardTitle>
                       <CardDescription className="text-[10px]">{doc.original_filename}</CardDescription>
                     </div>
-                    {doc.ocr_confidence != null && (
+                    {raw.confidence != null && raw.confidence > 0 && (
                       <Badge variant="info" className="ml-auto text-[10px]">
-                        OCR: {(doc.ocr_confidence * 100).toFixed(0)}%
+                        {raw.confidence}%
                       </Badge>
                     )}
                   </div>
                 </CardHeader>
                 <CardContent className="space-y-3">
-                  {Object.entries(fields).map(([key, val]) => {
-                    const isStructured = typeof val === 'object' && val?.value !== undefined
+                  {flatFields.length === 0 ? (
+                    <div className="py-3 text-center">
+                      <AlertCircle className="w-8 h-8 text-muted-foreground/30 mx-auto mb-2" />
+                      <p className="text-xs text-muted-foreground">No fields could be extracted from this document.</p>
+                      <p className="text-[10px] text-muted-foreground/60 mt-1">The document may be unreadable or an unsupported type.</p>
+                    </div>
+                  ) : flatFields.map(({ key, val }) => {
+                    const isStructured = typeof val === 'object' && val !== null && val.value !== undefined
                     const displayVal = isStructured ? val.value : val
                     const confidence = isStructured ? val.confidence : null
+                    const isMinorVariation = isStructured && val.minor_variation
+                    const isConflict = isStructured && val.conflict_flag
+                    const sources = isStructured ? val.sources : null
+                    const warning = isStructured ? val.warning : null
                     const editedVal = edits[key]
 
-                    if (displayVal == null && editedVal == null) return null
-
                     return (
-                      <div key={key} className="flex items-center gap-3">
-                        <label className="text-xs font-medium text-muted-foreground capitalize w-36 flex-shrink-0">
-                          {key.replace(/_/g, ' ')}
-                        </label>
-                        <div className="flex-1 relative">
-                          <input
-                            type="text"
-                            value={editedVal !== undefined ? editedVal : (displayVal || '')}
-                            onChange={(e) => handleFieldChange(doc.id, key, e.target.value)}
-                            className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
-                          />
+                      <div key={key} className="space-y-1">
+                        <div className="flex items-center gap-3">
+                          <label className="text-xs font-medium text-muted-foreground w-36 flex-shrink-0" title={key}>
+                            {fieldLabel(key)}
+                          </label>
+                          <div className="flex-1 relative">
+                            <input
+                              type="text"
+                              value={editedVal !== undefined ? editedVal : (displayVal != null ? String(displayVal) : '')}
+                              onChange={(e) => handleFieldChange(doc.id, key, e.target.value)}
+                              className="w-full px-3 py-2 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400 transition-all"
+                            />
+                          </div>
+                          {confidence != null && confidence > 0 && (
+                            <span className={`text-[10px] font-bold px-2 py-1 rounded-md flex-shrink-0 ${
+                              confidence >= 0.9 ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400'
+                              : confidence >= 0.7 ? 'text-amber-700 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'
+                              : 'text-red-700 bg-red-100 dark:bg-red-500/10 dark:text-red-400'
+                            }`}>
+                              {(confidence * 100).toFixed(0)}%
+                            </span>
+                          )}
                         </div>
-                        {confidence != null && confidence > 0 && (
-                          <span className={`text-[10px] font-bold px-2 py-1 rounded-md flex-shrink-0 ${
-                            confidence >= 0.9 ? 'text-emerald-700 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400'
-                            : confidence >= 0.7 ? 'text-amber-700 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'
-                            : 'text-red-700 bg-red-100 dark:bg-red-500/10 dark:text-red-400'
-                          }`}>
-                            {(confidence * 100).toFixed(0)}%
-                          </span>
+
+                        {/* Minor spelling variation warning */}
+                        {isMinorVariation && warning && (
+                          <div className="ml-36 pl-3 text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                            ⚠ {warning}
+                          </div>
+                        )}
+
+                        {/* Real conflict with options */}
+                        {isConflict && sources && (
+                          <div className="ml-36 pl-3 space-y-1">
+                            <p className="text-[10px] text-red-500 font-medium">
+                              ❌ Mismatched values found. Click to select correct value:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {sources.map((src, sIdx) => (
+                                <button
+                                  key={sIdx}
+                                  type="button"
+                                  onClick={() => handleFieldChange(doc.id, key, src.value)}
+                                  className="text-[9px] font-medium px-2 py-1 rounded-md bg-accent hover:bg-primary hover:text-primary-foreground border border-border transition-all"
+                                >
+                                  "{src.value}" ({src.document_type_display || src.document_type})
+                                </button>
+                              ))}
+                            </div>
+                          </div>
                         )}
                       </div>
                     )
@@ -802,18 +997,28 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
 
       {/* Navigation */}
       <div className="flex justify-between items-center p-4 rounded-2xl bg-card border border-border">
-        <Button variant="outline" onClick={onPrevStep}>
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Upload
-        </Button>
-        <Button
-          onClick={onNextStep}
-          disabled={extractedDocs.length === 0}
-          className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-6"
-        >
-          <Send className="w-4 h-4 mr-2" />
-          Submit Draft
-        </Button>
+        <div className="flex gap-2">
+          <Button
+            variant="secondary"
+            onClick={saveFieldEdits}
+            disabled={saving || Object.keys(editedFields).length === 0}
+          >
+            {saving ? (
+              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+            ) : (
+              <FileCheck className="w-4 h-4 mr-2" />
+            )}
+            Save Changes
+          </Button>
+          <Button
+            onClick={onNextStep}
+            disabled={extractedDocs.length === 0}
+            className="bg-primary text-primary-foreground px-6"
+          >
+            <Send className="w-4 h-4 mr-2" />
+            Submit Draft
+          </Button>
+        </div>
       </div>
     </div>
   )
@@ -821,14 +1026,36 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onPrevStep, onNextS
 
 /* ────────────── STEP 3: Submit Draft ────────────── */
 
-function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
+function SubmitStep({ profile, profileLoading, onRegenerate }) {
   const [copied, setCopied] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [saveResult, setSaveResult] = useState(null)
+  const [saveError, setSaveError] = useState(null)
+  const { addToast } = useToast()
+  const router = useRouter()
 
   const handleCopy = () => {
     if (profile) {
       navigator.clipboard.writeText(JSON.stringify(profile.profile, null, 2))
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
+    }
+  }
+
+  const handleSaveToApplication = async () => {
+    if (!profile) return
+    setSaving(true)
+    setSaveError(null)
+    setSaveResult(null)
+    try {
+      const res = await admissionApi.applyProfile(profile.profile)
+      setSaveResult(res)
+      addToast(`Profile saved to application — ${res.auto_filled_fields.length} fields auto-filled.`, 'success')
+    } catch (e) {
+      setSaveError(e.message || 'Failed to save profile')
+      addToast(`Save failed: ${e.message || 'Something went wrong'}`, 'error')
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -846,7 +1073,7 @@ function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
 
   return (
     <div className="space-y-6">
-      <Card className="bg-gradient-to-br from-emerald-50/30 to-teal-50/30 dark:from-emerald-950/20 dark:to-teal-950/20 border-emerald-200/50 dark:border-emerald-800/50">
+      <Card className="bg-card border-emerald-200/50 dark:border-emerald-800/50">
         <CardContent className="p-5">
           <div className="flex items-center gap-3">
             <Send className="w-5 h-5 text-emerald-500" />
@@ -881,9 +1108,9 @@ function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
               <div className="w-full h-3 rounded-full bg-accent overflow-hidden">
                 <motion.div
                   className={`h-full rounded-full ${
-                    profile.completeness >= 80 ? 'bg-gradient-to-r from-emerald-400 to-teal-400'
-                    : profile.completeness >= 50 ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                    : 'bg-gradient-to-r from-red-400 to-rose-400'
+                    profile.completeness >= 80 ? 'bg-emerald-500'
+                    : profile.completeness >= 50 ? 'bg-amber-500'
+                    : 'bg-red-500'
                   }`}
                   initial={{ width: 0 }}
                   animate={{ width: `${profile.completeness}%` }}
@@ -905,7 +1132,77 @@ function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
             </CardContent>
           </Card>
 
-          {/* JSON Preview */}
+          {/* Section Overview */}
+          <Card>
+            <CardContent className="p-5 space-y-3">
+              <h4 className="text-xs font-semibold text-foreground uppercase tracking-wider">Extracted Sections</h4>
+              {Object.entries(profile.profile).map(([section, fields]) => {
+                const sectionLabel = section.replace(/_/g, ' ').replace(/\b\w/g, s => s.toUpperCase())
+                const entries = Object.entries(fields).filter(([_, v]) => v && String(v).trim())
+                const filled = entries.length
+                const total = Object.keys(fields).length
+                return (
+                  <div key={section} className="flex items-center gap-3 p-2.5 rounded-xl bg-accent/50">
+                    <div className={`w-1.5 h-8 rounded-full ${filled > 0 ? 'bg-emerald-500' : 'bg-muted-foreground/30'}`} />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-foreground">{sectionLabel}</p>
+                      {filled > 0 ? (
+                        <p className="text-[10px] text-muted-foreground truncate">
+                          {entries.map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim()}: ${v}`).join(' · ')}
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-muted-foreground/50 italic">No data extracted — fill in Step 2</p>
+                      )}
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${filled === total ? 'text-emerald-600 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400' : 'text-amber-600 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'}`}>
+                      {filled}/{total}
+                    </span>
+                  </div>
+                )
+              })}
+            </CardContent>
+          </Card>
+
+          {/* Save to Application Form */}
+      <Card className="border-emerald-200/50 dark:border-emerald-800/50">
+        <CardContent className="p-5">
+          <div className="flex items-center justify-between gap-4 flex-wrap">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground">Save to Application Form</h4>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Pre-fill the final admission application with this profile. Your manual edits in the form are never overwritten.
+              </p>
+            </div>
+            <Button onClick={handleSaveToApplication} disabled={saving}>
+              {saving ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Send className="w-4 h-4 mr-2" />}
+              {saving ? 'Saving...' : saveResult ? 'Saved' : 'Save to Application Form'}
+            </Button>
+          </div>
+          {saveResult && (
+            <div className="mt-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50 dark:border-emerald-800/50 p-3 text-xs">
+              <p className="font-semibold text-emerald-700 dark:text-emerald-400">
+                Saved! {saveResult.auto_filled_fields.length} fields auto-filled · application now {saveResult.application.pipeline_percent}% complete.
+              </p>
+              {saveResult.auto_filled_fields.length > 0 && (
+                <p className="mt-1 text-muted-foreground">
+                  Filled: {saveResult.auto_filled_fields.map(f => f.replace(/_/g, ' ')).join(', ')}
+                </p>
+              )}
+              <button
+                className="mt-2 inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                onClick={() => router.push('/admission')}
+              >
+                Open application form <ArrowRight className="w-3 h-3" />
+              </button>
+            </div>
+          )}
+          {saveError && (
+            <p className="mt-3 text-xs text-red-600 dark:text-red-400">{saveError}</p>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* JSON Preview */}
           <Card>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
@@ -944,17 +1241,13 @@ function SubmitStep({ profile, profileLoading, onPrevStep, onRegenerate }) {
 
       {/* Navigation */}
       <div className="flex justify-between items-center p-4 rounded-2xl bg-card border border-border">
-        <Button variant="outline" onClick={onPrevStep}>
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Review
-        </Button>
         <div className="flex gap-2">
           <Button variant="outline" onClick={onRegenerate} disabled={profileLoading}>
             <RefreshCw className={`w-4 h-4 mr-2 ${profileLoading ? 'animate-spin' : ''}`} />
             Regenerate
           </Button>
           {profile && (
-            <Button className="bg-gradient-to-r from-emerald-500 to-teal-500 text-white px-6" onClick={handleDownload}>
+            <Button className="bg-primary text-primary-foreground px-6" onClick={handleDownload}>
               <Download className="w-4 h-4 mr-2" />
               Download Profile
             </Button>

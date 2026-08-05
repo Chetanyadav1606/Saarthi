@@ -1,5 +1,4 @@
-'use client'
-
+'use client';
 import { useState, useEffect } from 'react'
 import { useAuth } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -53,7 +52,7 @@ function Mail(props) {
   )
 }
 
-function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0 }) {
+function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0, onClick }) {
   const colors = {
     indigo: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
     purple: 'bg-purple-100 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400',
@@ -61,8 +60,11 @@ function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay 
     emerald: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400',
     rose: 'bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400',
   }
+  
+  const interactiveStyles = onClick ? 'cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200' : ''
+  
   return (
-    <motion.div variants={fadeUp} className="stats-card">
+    <motion.div variants={fadeUp} className={`stats-card ${interactiveStyles}`} onClick={onClick}>
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
@@ -86,6 +88,8 @@ function SystemAdminContent() {
   const router = useRouter()
   const [dashboard, setDashboard] = useState(null)
   const [roles, setRoles] = useState([])
+  const [health, setHealth] = useState(null)
+  const [config, setConfig] = useState(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -93,12 +97,16 @@ function SystemAdminContent() {
       try {
         const token = localStorage.getItem('token')
         const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [dashRes, rolesRes] = await Promise.all([
+        const [dashRes, rolesRes, healthRes, configRes] = await Promise.all([
           fetch(`${API_BASE}/sysadmin/dashboard`, { headers }),
           fetch(`${API_BASE}/sysadmin/roles`, { headers }),
+          fetch(`${API_BASE}/health`), // Health is public, no token needed
+          fetch(`${API_BASE}/sysadmin/config`, { headers }),
         ])
         if (dashRes.ok) setDashboard(await dashRes.json())
         if (rolesRes.ok) setRoles(await rolesRes.json())
+        if (healthRes.ok) setHealth(await healthRes.json())
+        if (configRes.ok) setConfig(await configRes.json())
       } catch (e) {
         console.error('Failed to load sysadmin data', e)
       } finally {
@@ -119,12 +127,26 @@ function SystemAdminContent() {
     )
   }
 
-  const totalUsers = dashboard?.total_users || 0
-  const totalRoles = dashboard?.total_roles || roles.length || 5
-  const totalPermissions = dashboard?.total_permissions || 30
+  const totalUsers = dashboard?.users?.total || 0
+  const totalRoles = dashboard?.roles?.total || roles.length || 0
+  const totalPermissions = dashboard?.permissions?.total || 0
   const auditEntries = dashboard?.audit_entries || 0
   const activeSessions = dashboard?.active_sessions || 0
-  const dbSize = dashboard?.db_size || '2.4 GB'
+
+  const getStatus = (backendStatus) => {
+    if (backendStatus === 'connected' || backendStatus === 'healthy') return 'operational'
+    if (backendStatus === 'not_configured') return 'offline'
+    return 'degraded'
+  }
+
+  const dynamicServices = [
+    { name: 'API Gateway', icon: Globe, status: 'operational', uptime: '99.9%', latency: 'Live' },
+    { name: 'PostgreSQL DB', icon: Database, status: getStatus(health?.database), uptime: 'Live', latency: 'Live' },
+    { name: 'Vector Store (ChromaDB)', icon: HardDrive, status: getStatus(health?.vector_store?.status || 'connected'), uptime: 'Live', latency: 'Live' },
+    { name: 'Auth Service (JWT)', icon: Lock, status: 'operational', uptime: '99.9%', latency: 'Live' },
+    { name: 'Redis Cache', icon: Zap, status: getStatus(health?.redis), uptime: 'Live', latency: 'Live' },
+    { name: 'AI Pipeline (Ollama)', icon: Cpu, status: getStatus(health?.ollama?.status), uptime: 'Live', latency: 'Live' },
+  ]
 
   const roleColors = {
     student: 'bg-indigo-500',
@@ -140,8 +162,8 @@ function SystemAdminContent() {
       <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shadow-lg shadow-rose-500/20">
-              <Terminal className="w-4 h-4 text-white" />
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-lg shadow-primary/20">
+              <Terminal className="w-4 h-4 text-primary-foreground" />
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold text-foreground">System Administration</h1>
           </div>
@@ -151,7 +173,7 @@ function SystemAdminContent() {
           <Badge variant="destructive" className="gap-1.5 text-[10px]">
             <Lock className="w-3 h-3" /> Restricted Access
           </Badge>
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
           </Button>
         </div>
@@ -159,10 +181,10 @@ function SystemAdminContent() {
 
       {/* Platform Metrics */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard label="Total Users" value={totalUsers} icon={Users} color="indigo" change="Across all roles" />
-        <MetricCard label="System Roles" value={totalRoles} icon={Key} color="purple" change={`${totalPermissions} permissions`} />
+        <MetricCard label="Total Users" value={totalUsers} icon={Users} color="indigo" change="Across all roles" onClick={() => router.push('/system-admin/users')} />
+        <MetricCard label="System Roles" value={totalRoles} icon={Key} color="purple" change={`${totalPermissions} permissions`} onClick={() => router.push('/system-admin/roles')} />
         <MetricCard label="Active Sessions" value={activeSessions} icon={Activity} color="emerald" change="Currently online" />
-        <MetricCard label="Audit Entries" value={auditEntries} icon={FileText} color="blue" change="Total logged actions" />
+        <MetricCard label="Audit Entries" value={auditEntries} icon={FileText} color="blue" change="Total logged actions" onClick={() => router.push('/system-admin/audit')} />
       </motion.div>
 
       {/* Infrastructure Grid */}
@@ -172,16 +194,28 @@ function SystemAdminContent() {
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="section-title">Infrastructure Health</h2>
-              <p className="section-desc">Real-time system status</p>
+              <p className="section-desc">Real-time system status from /api/v1/health</p>
             </div>
             <Button variant="outline" size="sm" onClick={() => router.push('/system-admin/monitoring')}>
               <Activity className="w-3.5 h-3.5 mr-1.5" /> Monitoring
             </Button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            {SERVICES.map((svc, i) => {
+            {dynamicServices.map((svc, i) => {
               const SvgIcon = svc.icon
               const isOp = svc.status === 'operational'
+              const isOff = svc.status === 'offline'
+              
+              let statusColor = 'bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400'
+              let dotColor = 'bg-amber-500'
+              if (isOp) {
+                statusColor = 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                dotColor = 'bg-emerald-500'
+              } else if (isOff) {
+                statusColor = 'bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400'
+                dotColor = 'bg-rose-500'
+              }
+              
               return (
                 <motion.div
                   key={svc.name}
@@ -189,15 +223,15 @@ function SystemAdminContent() {
                   className="bg-card rounded-xl border border-border p-4 hover:shadow-elevated transition-all"
                 >
                   <div className="flex items-center gap-3 mb-2">
-                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${isOp ? 'bg-emerald-100 dark:bg-emerald-500/10' : 'bg-amber-100 dark:bg-amber-500/10'}`}>
-                      <SvgIcon className={`w-4 h-4 ${isOp ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`} />
+                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center ${statusColor.split(' ')[0]} ${statusColor.split(' ')[1]}`}>
+                      <SvgIcon className={`w-4 h-4 ${statusColor.split(' ')[2]} ${statusColor.split(' ')[3]}`} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <p className="text-sm font-medium text-foreground truncate">{svc.name}</p>
                       <div className="flex items-center gap-2 mt-0.5">
-                        <span className={`w-1.5 h-1.5 rounded-full ${isOp ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-                        <span className={`text-xs font-medium ${isOp ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
-                          {isOp ? 'Operational' : 'Degraded'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                        <span className={`text-xs font-medium capitalize ${statusColor.split(' ')[2]} ${statusColor.split(' ')[3]}`}>
+                          {svc.status}
                         </span>
                       </div>
                     </div>
@@ -247,15 +281,15 @@ function SystemAdminContent() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>Security Status</CardTitle>
-              <CardDescription>Platform protection</CardDescription>
+              <CardDescription>Live Platform Configuration</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {[
-                { label: 'Authentication', status: 'Active', icon: Lock },
-                { label: 'JWT Expiry', status: '60 min', icon: Clock },
-                { label: 'Rate Limiting', status: '200 req/min', icon: Activity },
-                { label: 'RBAC', status: '5 roles / 30 perms', icon: Shield },
-                { label: 'Audit Logging', status: 'Active', icon: FileText },
+                { label: 'Authentication', status: 'Active', icon: Lock, active: true },
+                { label: 'JWT Expiry', status: config?.limits?.jwt_expiry_minutes ? `${config.limits.jwt_expiry_minutes} min` : 'Loading', icon: Clock, active: true },
+                { label: 'Max Upload Size', status: config?.limits?.max_upload_mb ? `${config.limits.max_upload_mb} MB` : 'Loading', icon: HardDrive, active: true },
+                { label: 'Document Verification', status: config?.features?.document_verification ? 'Enabled' : 'Disabled', icon: Shield, active: config?.features?.document_verification },
+                { label: 'RAG Search', status: config?.features?.rag_search ? 'Enabled' : 'Disabled', icon: FileText, active: config?.features?.rag_search },
               ].map((item) => {
                 const Icon = item.icon
                 return (
@@ -264,7 +298,9 @@ function SystemAdminContent() {
                       <Icon className="w-3.5 h-3.5 text-muted-foreground" />
                       <span className="text-xs text-muted-foreground">{item.label}</span>
                     </div>
-                    <Badge variant="success" className="text-[10px] px-1.5 py-0">{item.status}</Badge>
+                    <Badge variant={item.active ? "success" : "secondary"} className="text-[10px] px-1.5 py-0">
+                      {item.status}
+                    </Badge>
                   </div>
                 )
               })}
@@ -278,12 +314,12 @@ function SystemAdminContent() {
         <h2 className="section-title mb-3">Platform Management</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { label: 'User Management', href: '/system-admin/users', icon: Users, desc: 'Create, edit, delete users', color: 'from-indigo-500 to-purple-600' },
-            { label: 'Roles & Permissions', href: '/system-admin/roles', icon: Key, desc: 'Configure RBAC matrix', color: 'from-purple-500 to-pink-600' },
-            { label: 'Audit Logs', href: '/system-admin/audit', icon: FileText, desc: 'View activity trail', color: 'from-blue-500 to-cyan-600' },
-            { label: 'System Monitoring', href: '/system-admin/monitoring', icon: Activity, desc: 'Infrastructure health', color: 'from-emerald-500 to-teal-600' },
-            { label: 'Platform Settings', href: '/system-admin/settings', icon: Settings, desc: 'Configure platform', color: 'from-amber-500 to-orange-600' },
-            { label: 'Database Management', href: '/system-admin/monitoring', icon: Database, desc: 'DB stats & backups', color: 'from-rose-500 to-pink-600' },
+            { label: 'User Management', href: '/system-admin/users', icon: Users, desc: 'Create, edit, delete users' },
+            { label: 'Roles & Permissions', href: '/system-admin/roles', icon: Key, desc: 'Configure RBAC matrix' },
+            { label: 'Audit Logs', href: '/system-admin/audit', icon: FileText, desc: 'View activity trail' },
+            { label: 'System Monitoring', href: '/system-admin/monitoring', icon: Activity, desc: 'Infrastructure health' },
+            { label: 'Platform Settings', href: '/system-admin/settings', icon: Settings, desc: 'Configure platform' },
+            { label: 'Database Management', href: '/system-admin/monitoring', icon: Database, desc: 'DB stats & backups' },
           ].map((action) => {
             const Icon = action.icon
             return (
@@ -292,8 +328,8 @@ function SystemAdminContent() {
                 onClick={() => router.push(action.href)}
                 className="flex items-center gap-3 p-4 rounded-xl border border-border bg-card hover:shadow-elevated hover:-translate-y-0.5 transition-all text-left"
               >
-                <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${action.color} flex items-center justify-center flex-shrink-0 shadow-sm`}>
-                  <Icon className="w-5 h-5 text-white" />
+                <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <Icon className="w-5 h-5 text-primary-foreground" />
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-semibold text-foreground">{action.label}</p>
