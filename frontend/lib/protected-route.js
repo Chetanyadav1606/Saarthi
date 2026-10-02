@@ -71,6 +71,76 @@ export function withAdminRoute(Component) {
 }
 
 /**
+ * Mentor-only route wrapper
+ */
+export function withMentorRoute(Component) {
+  return function MentorComponent(props) {
+    const { user, loading } = useAuth()
+    const router = useRouter()
+
+    useEffect(() => {
+      if (!loading) {
+        if (!user) {
+          router.push('/login')
+        } else if (user.role !== 'mentor' && user.role !== 'admin' && user.role !== 'system_admin') {
+          router.push('/dashboard')
+        }
+      }
+    }, [user, loading, router])
+
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center h-screen bg-gray-50">
+          <div className="text-center">
+            <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4"></div>
+            <p className="text-gray-600">Loading...</p>
+          </div>
+        </div>
+      )
+    }
+
+    if (!user || (user.role !== 'mentor' && user.role !== 'admin' && user.role !== 'system_admin')) return null
+
+    return <Component {...props} />
+  }
+}
+
+/**
+ * System-admin-only route wrapper
+ */
+export function withSystemAdminRoute(Component) {
+  return function SystemAdminComponent(props) {
+    const { user, loading } = useAuth()
+    const router = useRouter()
+
+    useEffect(() => {
+      if (!loading) {
+        if (!user) {
+          router.push('/login')
+        } else if (user.role !== 'system_admin') {
+          router.push('/dashboard')
+        }
+      }
+    }, [user, loading, router])
+
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center h-screen bg-gray-50">
+          <div className="text-center">
+            <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4"></div>
+            <p className="text-gray-600">Loading...</p>
+          </div>
+        </div>
+      )
+    }
+
+    if (!user || user.role !== 'system_admin') return null
+
+    return <Component {...props} />
+  }
+}
+
+/**
  * Error boundary component for better error handling
  */
 export function ErrorBoundary({ error, reset, children }) {

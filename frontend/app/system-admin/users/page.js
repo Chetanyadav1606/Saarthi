@@ -9,17 +9,12 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Search, Shield, Pencil, Trash2, UserCog, Loader2 } from 'lucide-react'
-import AppShell from '@/components/AppShell'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
 const ROLES = ['student', 'admin', 'mentor', 'system_admin', 'department_coordinator']
 
-export default function SysAdminUsers() {
-  return <AppShell><SysAdminUsersContent /></AppShell>
-}
-
-function SysAdminUsersContent() {
+function SysAdminUsers() {
   const [users, setUsers] = useState([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -38,9 +33,7 @@ function SysAdminUsersContent() {
 
   async function loadUsers() {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/sysadmin/users`, { headers: { Authorization: `Bearer ${token}` } })
-      if (res.ok) setUsers(await res.json())
+      setUsers(await sysadminApi.users())
     } catch (e) { console.error(e) } finally {
       setLoading(false)
     }
@@ -50,22 +43,15 @@ function SysAdminUsersContent() {
     if (!selectedUser) return
     setActionLoading(true)
     try {
-      const token = localStorage.getItem('token')
       const body = {}
       if (editName) body.full_name = editName
       if (editPhone) body.phone = editPhone
-      const res = await fetch(`${API_BASE}/sysadmin/users/${selectedUser.id}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      if (res.ok) {
-        setEditModal(false)
-        setSelectedUser(null)
-        setEditName('')
-        setEditPhone('')
-        loadUsers()
-      }
+      await sysadminApi.updateUser(selectedUser.id, body)
+      setEditModal(false)
+      setSelectedUser(null)
+      setEditName('')
+      setEditPhone('')
+      loadUsers()
     } catch (e) { console.error(e) } finally {
       setActionLoading(false)
     }
@@ -75,17 +61,11 @@ function SysAdminUsersContent() {
     if (!selectedUser || !newRole) return
     setActionLoading(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/sysadmin/users/${selectedUser.id}/role?role_name=${newRole}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        setRoleModal(false)
-        setSelectedUser(null)
-        setNewRole('')
-        loadUsers()
-      }
+      await sysadminApi.setUserRole(selectedUser.id, newRole)
+      setRoleModal(false)
+      setSelectedUser(null)
+      setNewRole('')
+      loadUsers()
     } catch (e) { console.error(e) } finally {
       setActionLoading(false)
     }
@@ -95,16 +75,10 @@ function SysAdminUsersContent() {
     if (!selectedUser) return
     setActionLoading(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/sysadmin/users/${selectedUser.id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        setDeleteModal(false)
-        setSelectedUser(null)
-        loadUsers()
-      }
+      await sysadminApi.deleteUser(selectedUser.id)
+      setDeleteModal(false)
+      setSelectedUser(null)
+      loadUsers()
     } catch (e) { console.error(e) } finally {
       setActionLoading(false)
     }
@@ -284,3 +258,5 @@ function SysAdminUsersContent() {
     </div>
   )
 }
+
+export default withSystemAdminRoute(SysAdminUsers)

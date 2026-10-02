@@ -5,6 +5,7 @@ All endpoints require mentor privileges.
 
 import os
 import uuid
+from fastapi import APIRouter, Depends, HTTPException, Body
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Body
 from fastapi.responses import FileResponse
@@ -281,8 +282,6 @@ async def list_mentor_notes(
         }
         for note, full_name, email in rows
     ]
-
-
 @router.get("/students/{student_id}/notes")
 async def get_student_notes(
     student_id: uuid.UUID,
@@ -327,13 +326,19 @@ async def mentor_stats(
     enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
     pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
 
-    # At-risk: students with low task completion
+    # At-risk: students with low task completion (single batched query)
     at_risk = 0
     progress_values = []
+    student_ids = [s.id for s in students]
+    tasks_by_student = {}
+    if student_ids:
+        all_tasks_result = await session.execute(
+            select(UserTask).where(UserTask.user_id.in_(student_ids))
+        )
+        for t in all_tasks_result.scalars().all():
+            tasks_by_student.setdefault(t.user_id, []).append(t)
     for s in students:
-        tasks_stmt = select(UserTask).where(UserTask.user_id == s.id)
-        tasks_result = await session.execute(tasks_stmt)
-        tasks = tasks_result.scalars().all()
+        tasks = tasks_by_student.get(s.id, [])
         if tasks:
             completed = sum(1 for t in tasks if t.status == TaskStatus.COMPLETED)
             pct = round(completed / len(tasks) * 100)

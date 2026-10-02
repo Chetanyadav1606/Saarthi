@@ -2,18 +2,18 @@
 
 import { useState, useEffect } from 'react'
 import AppShell from '@/components/AppShell'
+import { sysadmin as sysadminApi } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   Key, Shield, Users, ChevronRight, ArrowLeft, Plus, Trash2,
-  Check, X, Edit2, GraduationCap, Terminal, ClipboardList, Eye, Loader2
+  Check, X, Edit2, GraduationCap, Terminal, ClipboardList, Eye
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { ROLE_PERMISSIONS } from '@/lib/roles'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
 const ROLE_ICONS = {
   student: GraduationCap,
@@ -24,19 +24,19 @@ const ROLE_ICONS = {
 }
 
 const ROLE_GRADIENTS = {
-  student: 'bg-primary',
-  admin: 'bg-primary',
-  mentor: 'bg-primary',
-  department_coordinator: 'bg-primary',
-  system_admin: 'bg-primary',
+  student: 'from-indigo-500 to-purple-600',
+  admin: 'from-blue-500 to-cyan-600',
+  mentor: 'from-amber-500 to-orange-600',
+  department_coordinator: 'from-emerald-500 to-teal-600',
+  system_admin: 'from-rose-500 to-pink-600',
 }
 
 const ROLES_DATA = [
-  { name: 'student', description: 'Admission applicants and enrolled students', users: 245, system: false },
-  { name: 'admin', description: 'Admission operations managers, document verification', users: 8, system: false },
-  { name: 'mentor', description: 'Faculty mentors guiding assigned students', users: 25, system: false },
-  { name: 'department_coordinator', description: 'Department-level admission coordinators', users: 6, system: false },
-  { name: 'system_admin', description: 'Full platform administration and infrastructure', users: 2, system: true },
+  { name: 'student', description: 'Admission applicants and enrolled students', system: false },
+  { name: 'admin', description: 'Admission operations managers, document verification', system: false },
+  { name: 'mentor', description: 'Faculty mentors guiding assigned students', system: false },
+  { name: 'department_coordinator', description: 'Department-level admission coordinators', system: false },
+  { name: 'system_admin', description: 'Full platform administration and infrastructure', system: true },
 ]
 
 const ALL_PERMISSIONS = [
@@ -54,52 +54,26 @@ const ALL_PERMISSIONS = [
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } }
 const fadeUp = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }
 
-export default function SysAdminRolesPage() {
+function SysAdminRolesPage() {
   return <AppShell><SysAdminRolesContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SysAdminRolesPage)
 
 function SysAdminRolesContent() {
   const router = useRouter()
   const [selectedRole, setSelectedRole] = useState(null)
   const [showMatrix, setShowMatrix] = useState(false)
-  const [rolesData, setRolesData] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [roleStats, setRoleStats] = useState([])
 
   useEffect(() => {
-    async function load() {
-      try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/sysadmin/roles`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          const data = await res.json()
-          const mapped = data.map(r => ({
-            name: r.name,
-            description: r.description || (ROLES_DATA.find(d => d.name === r.name)?.description || ''),
-            users: r.user_count,
-            system: r.is_system,
-          }))
-          setRolesData(mapped)
-        }
-      } catch (e) {
-        console.error('Failed to load roles', e)
-        setRolesData(ROLES_DATA)
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
+    sysadminApi.roles()
+      .then(setRoleStats)
+      .catch(e => console.error('Failed to load role stats', e))
   }, [])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Loading roles...</span>
-      </div>
-    )
-  }
+  const userCountFor = (name) =>
+    roleStats.find(r => r.name === name)?.user_count
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
@@ -129,9 +103,9 @@ function SysAdminRolesContent() {
 
       {/* Role Cards */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {rolesData.map(role => {
+        {ROLES_DATA.map(role => {
           const Icon = ROLE_ICONS[role.name] || Shield
-          const gradient = ROLE_GRADIENTS[role.name] || 'bg-primary'
+          const gradient = ROLE_GRADIENTS[role.name] || 'from-slate-500 to-slate-600'
           const permissions = ROLE_PERMISSIONS[role.name] || []
           const isSelected = selectedRole === role.name
 
@@ -145,14 +119,14 @@ function SysAdminRolesContent() {
               >
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between mb-3">
-                    <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center shadow-sm">
-                      <Icon className="w-5 h-5 text-primary-foreground" />
+                    <div className={`h-10 w-10 rounded-xl bg-gradient-to-br ${gradient} flex items-center justify-center shadow-sm`}>
+                      <Icon className="w-5 h-5 text-white" />
                     </div>
                     <div className="flex items-center gap-1.5">
                       {role.system && (
                         <Badge variant="destructive" className="text-[10px]">System</Badge>
                       )}
-                      <Badge variant="secondary" className="text-[10px]">{role.users} users</Badge>
+                      <Badge variant="secondary" className="text-[10px]">{userCountFor(role.name) ?? '—'} users</Badge>
                     </div>
                   </div>
                   <h3 className="text-base font-semibold text-foreground capitalize mb-0.5">
@@ -225,7 +199,7 @@ function SysAdminRolesContent() {
                     <thead>
                       <tr className="border-b border-border">
                         <th className="text-left py-2 px-3 font-medium text-muted-foreground sticky left-0 bg-card z-10 min-w-[180px]">Permission</th>
-                        {rolesData.map(r => (
+                        {ROLES_DATA.map(r => (
                           <th key={r.name} className="text-center py-2 px-2 font-medium text-muted-foreground capitalize whitespace-nowrap">
                             {r.name.replace(/_/g, ' ')}
                           </th>
@@ -236,7 +210,7 @@ function SysAdminRolesContent() {
                       {ALL_PERMISSIONS.map(group => (
                         <>
                           <tr key={group.group}>
-                            <td colSpan={rolesData.length + 1} className="py-2 px-3 font-semibold text-foreground bg-accent/30 text-[11px] uppercase tracking-wider">
+                            <td colSpan={ROLES_DATA.length + 1} className="py-2 px-3 font-semibold text-foreground bg-accent/30 text-[11px] uppercase tracking-wider">
                               {group.group}
                             </td>
                           </tr>
@@ -245,7 +219,7 @@ function SysAdminRolesContent() {
                               <td className="py-1.5 px-3 text-muted-foreground sticky left-0 bg-card z-10">
                                 {perm.replace(/_/g, ' ')}
                               </td>
-                              {rolesData.map(r => {
+                              {ROLES_DATA.map(r => {
                                 const hasIt = (ROLE_PERMISSIONS[r.name] || []).includes(perm) ||
                                   (r.name === 'system_admin' && (ROLE_PERMISSIONS[r.name] || []).includes('full_access'))
                                 return (

@@ -3,61 +3,43 @@
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Activity, Server, Database, Cpu, Wifi, Loader2, RefreshCw } from 'lucide-react'
-import AppShell from '@/components/AppShell'
+import { Button } from '@/components/ui/button'
+import { Activity, Server, Database, Cpu, RefreshCw } from 'lucide-react'
+import { chat as chatApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function SysAdminMonitoring() {
-  return <AppShell><SysAdminMonitoringContent /></AppShell>
-}
-
-function SysAdminMonitoringContent() {
+function SysAdminMonitoring() {
   const [health, setHealth] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
 
-  const loadHealth = async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true)
-    else setLoading(true)
+  async function load() {
+    setLoading(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/health`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (res.ok) {
-        setHealth(await res.json())
-      }
+      setHealth(await chatApi.health())
     } catch (e) {
-      console.error('Failed to load health status', e)
+      console.error('Health check failed', e)
+      setHealth(null)
     } finally {
       setLoading(false)
-      setRefreshing(false)
     }
   }
 
   useEffect(() => {
-    loadHealth() // eslint-disable-line react-hooks/set-state-in-effect
+    async function init() {
+      await load()
+    }
+    init()
   }, [])
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Loading health status...</span>
-      </div>
-    )
-  }
-
-  const dbConnected = health?.database === 'connected'
-  const ollamaConnected = health?.ollama?.status === 'healthy' || health?.ollama?.status === 'connected'
-  const vectorOk = health?.vector_store && typeof health.vector_store === 'object' && !health.vector_store.error
+  const ollama = health?.ollama || {}
+  const vector = health?.vector_store || {}
+  const agent = health?.agent_graph || {}
 
   const services = [
-    { name: 'API Server', status: 'healthy', uptime: '99.9%', icon: Server },
-    { name: 'Database (PostgreSQL)', status: dbConnected ? 'healthy' : 'disconnected', uptime: '99.95%', icon: Database, detail: health?.database },
-    { name: 'Vector Store (ChromaDB)', status: vectorOk ? 'healthy' : 'error', uptime: '99.8%', icon: Cpu, detail: vectorOk ? `Documents: ${health.vector_store.document_count || 0}` : 'Error checking ChromaDB' },
-    { name: 'Ollama Integration', status: ollamaConnected ? 'healthy' : 'disconnected', uptime: '-', icon: Cpu, detail: health?.ollama?.status },
+    { name: 'API Server', status: health ? 'healthy' : 'unreachable', detail: health ? 'responding' : 'backend offline?', icon: Server },
+    { name: 'Vector Store', status: vector.status || 'unknown', detail: vector.document_count != null ? `${vector.document_count} docs · ${vector.embedding_model || ''}` : vector.message || '', icon: Database },
+    { name: 'Ollama', status: ollama.status || 'unknown', detail: (ollama.available_models || []).join(', ') || '', icon: Cpu },
+    { name: 'Agent Graph', status: agent.status || 'unknown', detail: Array.isArray(agent.nodes) ? `${agent.nodes.length} nodes` : '', icon: Activity },
   ]
 
   return (
@@ -65,11 +47,11 @@ function SysAdminMonitoringContent() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">System Monitoring</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Platform health and performance metrics</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Live platform health from backend diagnostics</p>
         </div>
-        <button onClick={() => loadHealth(true)} disabled={refreshing} className="p-2 rounded-lg border hover:bg-accent transition-all">
-          {refreshing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-        </button>
+        <Button variant="outline" size="sm" onClick={load} disabled={loading}>
+          <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} /> Re-check
+        </Button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -79,20 +61,21 @@ function SysAdminMonitoringContent() {
             <CardDescription>Current health of all services</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            {services.map((s) => {
+            {loading ? (
+              <p className="text-sm text-slate-500 text-center py-6">Checking services…</p>
+            ) : services.map((s) => {
               const Icon = s.icon
-              const isHealthy = s.status === 'healthy'
+              const ok = ['healthy', 'connected', 'compiled'].includes(s.status)
               return (
                 <div key={s.name} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50">
-                  <div className="flex items-center gap-3">
-                    <Icon className="w-5 h-5 text-slate-600 dark:text-slate-400" />
-                    <div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <Icon className="w-5 h-5 text-slate-600 dark:text-slate-400 flex-shrink-0" />
+                    <div className="min-w-0">
                       <p className="text-sm font-medium text-slate-900 dark:text-white">{s.name}</p>
-                      {s.detail && <p className="text-xs text-muted-foreground">{s.detail}</p>}
-                      <p className="text-[10px] text-slate-400">Uptime: {s.uptime}</p>
+                      {s.detail && <p className="text-xs text-slate-500 truncate">{s.detail}</p>}
                     </div>
                   </div>
-                  <Badge variant={isHealthy ? 'success' : 'destructive'}>{s.status}</Badge>
+                  <Badge variant={ok ? 'success' : 'warning'}>{s.status}</Badge>
                 </div>
               )
             })}
@@ -101,27 +84,23 @@ function SysAdminMonitoringContent() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Quick Diagnostics</CardTitle>
-            <CardDescription>System administration tasks</CardDescription>
+            <CardTitle>Agent Graph</CardTitle>
+            <CardDescription>LangGraph nodes</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {[
-              { label: 'Clear Cache', desc: 'Flush Redis cache' },
-              { label: 'Re-index Knowledge Base', desc: 'Rebuild ChromaDB vectors' },
-              { label: 'Run DB Backup', desc: 'Manual PostgreSQL backup' },
-              { label: 'System Health Check', desc: 'Run diagnostics' },
-            ].map((action) => (
-              <div key={action.label} className="flex items-center justify-between p-3 rounded-lg bg-slate-50 dark:bg-slate-800/50 cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                <div>
-                  <p className="text-sm font-medium text-slate-900 dark:text-white">{action.label}</p>
-                  <p className="text-xs text-slate-500">{action.desc}</p>
-                </div>
-                <Activity className="w-4 h-4 text-slate-400" />
-              </div>
-            ))}
+          <CardContent>
+            <div className="flex flex-wrap gap-2">
+              {(agent.nodes || []).map((n) => (
+                <Badge key={n} variant="secondary">{n}</Badge>
+              ))}
+              {(!agent.nodes || agent.nodes.length === 0) && (
+                <p className="text-sm text-slate-500">No graph info - {agent.message || 'run a health check'}</p>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
     </div>
   )
 }
+
+export default withSystemAdminRoute(SysAdminMonitoring)

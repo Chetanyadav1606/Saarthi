@@ -4,56 +4,22 @@ import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
-import { Search, Shield, Loader2 } from 'lucide-react'
-import AppShell from '@/components/AppShell'
+import { Search, Shield } from 'lucide-react'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function SysAdminAudit() {
-  return <AppShell><SysAdminAuditContent /></AppShell>
-}
-
-function SysAdminAuditContent() {
+function SysAdminAudit() {
   const [logs, setLogs] = useState([])
-  const [message, setMessage] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [search, setSearch] = useState('')
+  const [notice, setNotice] = useState(null)
 
   useEffect(() => {
-    async function load() {
-      try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/sysadmin/audit`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          const data = await res.json()
-          setLogs(data.logs || [])
-          setMessage(data.message || '')
-        }
-      } catch (e) {
-        console.error('Failed to load audit logs', e)
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
+    sysadminApi.audit()
+      .then(data => {
+        setLogs(data.logs || [])
+        setNotice(data.message || null)
+      })
+      .catch(e => console.error('Failed to load audit logs', e))
   }, [])
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Loading audit logs...</span>
-      </div>
-    )
-  }
-
-  const filtered = logs.filter(log =>
-    (log.user || '').toLowerCase().includes(search.toLowerCase()) ||
-    (log.action || '').toLowerCase().includes(search.toLowerCase()) ||
-    (log.resource || '').toLowerCase().includes(search.toLowerCase())
-  )
 
   return (
     <div className="space-y-6">
@@ -67,7 +33,7 @@ function SysAdminAuditContent() {
 
       <div className="relative max-w-sm">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <Input placeholder="Search audit logs..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
+        <Input placeholder="Search audit logs..." className="pl-9" />
       </div>
 
       <Card>
@@ -85,7 +51,14 @@ function SysAdminAuditContent() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((log, i) => (
+                {logs.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                      {notice || 'No audit entries yet'}
+                    </td>
+                  </tr>
+                )}
+                {logs.map((log, i) => (
                   <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
                     <td className="py-3 px-4 text-slate-900 dark:text-white">{log.user}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{log.action}</td>
@@ -97,14 +70,6 @@ function SysAdminAuditContent() {
                     </td>
                   </tr>
                 ))}
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                      <p>No audit logs found.</p>
-                      {message && <p className="text-xs mt-1 text-slate-400">({message})</p>}
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
@@ -113,3 +78,5 @@ function SysAdminAuditContent() {
     </div>
   )
 }
+
+export default withSystemAdminRoute(SysAdminAudit)

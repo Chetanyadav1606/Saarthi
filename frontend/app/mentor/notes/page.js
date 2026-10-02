@@ -8,33 +8,29 @@ import { Textarea } from '@/components/ui/textarea'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FileText, Plus, Loader2 } from 'lucide-react'
-import AppShell from '@/components/AppShell'
+import BackButton from '@/components/BackButton'
+import { mentor as mentorApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function MentorNotes() {
+function MentorNotes() {
   const [notes, setNotes] = useState([])
   const [students, setStudents] = useState([])
-  const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [selectedStudent, setSelectedStudent] = useState('')
   const [noteContent, setNoteContent] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}` }
-        const [notesRes, studentsRes, statsRes] = await Promise.all([
-          fetch(`${API_BASE}/mentor/notes`, { headers }),
-          fetch(`${API_BASE}/mentor/students`, { headers }),
-          fetch(`${API_BASE}/mentor/stats`, { headers }),
+        const [notesData, studentsData] = await Promise.all([
+          mentorApi.notes(),
+          mentorApi.students(),
         ])
-        if (notesRes.ok) setNotes(await notesRes.json())
-        if (studentsRes.ok) setStudents(await studentsRes.json())
-        if (statsRes.ok) setStats(await statsRes.json())
+        setNotes(notesData || [])
+        setStudents(studentsData || [])
       } catch (e) {
         console.error('Failed to load data', e)
       } finally {
@@ -47,36 +43,30 @@ export default function MentorNotes() {
   async function handleAddNote() {
     if (!selectedStudent || !noteContent.trim()) return
     setSubmitting(true)
+    setSaveError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/mentor/students/${selectedStudent}/notes`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(noteContent),
-      })
-      if (res.ok) {
-        setNoteContent('')
-        setSelectedStudent('')
-        setShowModal(false)
-        const notesRes = await fetch(`${API_BASE}/mentor/notes`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        if (notesRes.ok) setNotes(await notesRes.json())
-      }
+      await mentorApi.addNote(selectedStudent, noteContent.trim())
+      setNoteContent('')
+      setSelectedStudent('')
+      setShowModal(false)
+      setNotes(await mentorApi.notes() || [])
     } catch (e) {
       console.error('Failed to add note', e)
+      setSaveError(e.message || 'Failed to save note')
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <AppShell>
-      <div className="space-y-6">
+    <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
+        <div className="flex items-center gap-3">
+          <BackButton />
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
+            <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
+          </div>
         </div>
         <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Add Note</Button>
       </div>
@@ -107,6 +97,9 @@ export default function MentorNotes() {
                 rows={4}
               />
             </div>
+            {saveError && (
+              <p className="text-sm text-rose-600 dark:text-rose-400">{saveError}</p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
@@ -128,27 +121,28 @@ export default function MentorNotes() {
           </CardContent>
         </Card>
       ) : (
-          <div className="space-y-3">
-            {notes.map((note) => (
-              <Card key={note.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-3">
-                      <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
-                      <div>
-                        <p className="font-medium text-slate-900 dark:text-white">{note.student_name}</p>
-                        <p className="text-xs text-slate-400">{note.student_email}</p>
-                        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{note.content}</p>
-                      </div>
+        <div className="space-y-3">
+          {notes.map((note) => (
+            <Card key={note.id}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between">
+                  <div className="flex items-start gap-3">
+                    <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
+                    <div>
+                      <p className="font-medium text-slate-900 dark:text-white">{note.student_name}</p>
+                      <p className="text-xs text-slate-400">{note.student_email}</p>
+                      <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{note.content}</p>
                     </div>
-                    <span className="text-xs text-slate-400">{note.created_at?.slice(0, 10)}</span>
                   </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
-    </AppShell>
+                  <span className="text-xs text-slate-400">{note.created_at?.slice(0, 10)}</span>
+                </div>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
+
+export default withMentorRoute(MentorNotes)

@@ -1,5 +1,5 @@
 import uuid
-from typing import Callable
+from typing import Optional, Callable
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -10,14 +10,29 @@ from app.services.auth.auth_service import decode_access_token, get_user_by_id
 from app.models.user import User, UserRole
 from app.services.auth.rbac_service import get_user_permissions
 
-security_scheme = HTTPBearer()
+from starlette.requests import Request
+
+security_scheme = HTTPBearer(auto_error=False)
 
 
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(security_scheme),
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
     session: AsyncSession = Depends(get_session),
 ) -> User:
-    token = credentials.credentials
+    token: Optional[str] = None
+    if credentials:
+        token = credentials.credentials
+    elif "access_token" in request.cookies:
+        token = request.cookies.get("access_token")
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Provide a Bearer token or access_token cookie.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
     payload = decode_access_token(token)
 
     user_id_str = payload.get("sub")
@@ -72,7 +87,7 @@ async def require_admin_or_mentor(
 async def require_system_admin(
     current_user: User = Depends(get_current_user),
 ) -> User:
-    if not current_user.is_system_admin and current_user.role != UserRole.SYSTEM_ADMIN:
+    if current_user.role != UserRole.SYSTEM_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="System admin access required",
@@ -134,8 +149,8 @@ def require_permission(permission_code: str) -> Callable:
         current_user: User = Depends(get_current_user),
         session: AsyncSession = Depends(get_session),
     ) -> User:
-        # System admin bypasses all permission checks
-        if current_user.is_system_admin or current_user.role == UserRole.SYSTEM_ADMIN:
+        # System admin role bypasses permission checks
+        if current_user.role == UserRole.SYSTEM_ADMIN:
             return current_user
 
         # Admin has broad access
