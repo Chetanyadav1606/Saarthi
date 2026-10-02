@@ -5,22 +5,31 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Ticket, CheckCircle } from 'lucide-react'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { admin as adminApi } from '@/lib/api'
 
 export default function AdminTickets() {
   const [tickets, setTickets] = useState([])
+  const [summary, setSummary] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/tickets/stats/summary`, { headers: { Authorization: `Bearer ${token}` } })
-        if (res.ok) setTickets(await res.json())
+        const [ticketList, ticketSummary] = await Promise.all([
+          adminApi.listTickets(),
+          adminApi.ticketSummary(),
+        ])
+        setTickets(ticketList || [])
+        setSummary(ticketSummary)
       } catch (e) { console.error(e) }
     }
     load()
   }, [])
+
+  const stats = [
+    { label: 'Open', value: summary?.open ?? 0, className: 'text-amber-600 dark:text-amber-400' },
+    { label: 'In Progress', value: summary?.in_progress ?? 0, className: 'text-indigo-600 dark:text-indigo-400' },
+    { label: 'Resolved', value: summary?.resolved ?? 0, className: 'text-emerald-600 dark:text-emerald-400' },
+  ]
 
   return (
     <div className="space-y-6">
@@ -30,24 +39,14 @@ export default function AdminTickets() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <Card>
-          <CardContent className="p-6 text-center">
-            <p className="text-3xl font-bold text-amber-600 dark:text-amber-400">12</p>
-            <p className="text-sm text-slate-500 mt-1">Open</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <p className="text-3xl font-bold text-indigo-600 dark:text-indigo-400">8</p>
-            <p className="text-sm text-slate-500 mt-1">In Progress</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-6 text-center">
-            <p className="text-3xl font-bold text-emerald-600 dark:text-emerald-400">45</p>
-            <p className="text-sm text-slate-500 mt-1">Resolved</p>
-          </CardContent>
-        </Card>
+        {stats.map((s) => (
+          <Card key={s.label}>
+            <CardContent className="p-6 text-center">
+              <p className={`text-3xl font-bold ${s.className}`}>{s.value}</p>
+              <p className="text-sm text-slate-500 mt-1">{s.label}</p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       <Card>
@@ -67,15 +66,11 @@ export default function AdminTickets() {
                 </tr>
               </thead>
               <tbody>
-                {[
-                  { id: 'TKT-1024', subject: 'Document upload issue', dept: 'Technical', priority: 'high', status: 'open' },
-                  { id: 'TKT-1023', subject: 'Fee payment query', dept: 'Accounts', priority: 'medium', status: 'in_progress' },
-                  { id: 'TKT-1022', subject: 'Change of branch request', dept: 'Admissions', priority: 'low', status: 'resolved' },
-                ].map((t) => (
+                {tickets.slice(0, 20).map((t) => (
                   <tr key={t.id} className="border-b border-slate-100 dark:border-slate-800">
-                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{t.id}</td>
+                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{String(t.id).slice(0, 8)}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{t.subject}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{t.dept}</td>
+                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{t.department || '—'}</td>
                     <td className="py-3 px-4">
                       <Badge variant={t.priority === 'high' ? 'destructive' : t.priority === 'medium' ? 'warning' : 'secondary'}>
                         {t.priority}
@@ -83,11 +78,14 @@ export default function AdminTickets() {
                     </td>
                     <td className="py-3 px-4">
                       <Badge variant={t.status === 'resolved' ? 'success' : t.status === 'in_progress' ? 'info' : 'warning'}>
-                        {t.status.replace('_', ' ')}
+                        {(t.status || '').replace('_', ' ')}
                       </Badge>
                     </td>
                   </tr>
                 ))}
+                {tickets.length === 0 && (
+                  <tr><td colSpan={5} className="py-10 text-center text-slate-500">No tickets yet</td></tr>
+                )}
               </tbody>
             </table>
           </div>

@@ -7,8 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Search, Users, FileText, Eye, Loader2, ArrowLeft, Download, AlertCircle } from 'lucide-react'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { admin as adminApi } from '@/lib/api'
 
 export default function AdminStudents() {
   const router = useRouter()
@@ -23,9 +22,7 @@ export default function AdminStudents() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/admin/users?role=student`, { headers: { Authorization: `Bearer ${token}` } })
-        if (res.ok) setStudents(await res.json())
+        setStudents(await adminApi.listUsers({ role: 'student' }))
       } catch (e) { console.error(e) }
     }
     load()
@@ -37,14 +34,8 @@ export default function AdminStudents() {
     setDocsLoading(true)
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/students/${student.id}/documents`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setStudentDocs(data.documents || [])
-      }
+      const data = await adminApi.studentDocuments(student.id)
+      setStudentDocs(data.documents || [])
     } catch (e) {
       console.error('Failed to load documents', e)
       setStudentDocs([])
@@ -56,37 +47,19 @@ export default function AdminStudents() {
   async function viewDocumentFile(docId, filename) {
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!res.ok) {
-        const errText = await res.text()
-        setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
-        return
-      }
-      const blob = await res.blob()
+      const blob = await adminApi.viewDocumentBlob(docId)
       const url = window.URL.createObjectURL(blob)
       window.open(url, '_blank')
     } catch (e) {
       console.error('Failed to view document', e)
-      setFileError(`Failed to view "${filename}"`)
+      setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
     }
   }
 
   async function downloadDocumentFile(docId, filename) {
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!res.ok) {
-        const errText = await res.text()
-        setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
-        return
-      }
-      const blob = await res.blob()
+      const blob = await adminApi.viewDocumentBlob(docId)
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

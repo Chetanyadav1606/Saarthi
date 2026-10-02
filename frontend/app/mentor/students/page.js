@@ -10,8 +10,9 @@ import { Search, MessageCircle, Trash2, Lock, Send } from 'lucide-react'
 import BackButton from '@/components/BackButton'
 import AppShell from '@/components/AppShell'
 import { api, messages as messagesApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
-export default function MentorStudents() {
+function MentorStudents() {
   const [students, setStudents] = useState([])
   const [search, setSearch] = useState('')
   const [messageModalOpen, setMessageModalOpen] = useState(false)
@@ -115,7 +116,7 @@ export default function MentorStudents() {
       </div>
 
       <Dialog open={messageModalOpen} onOpenChange={setMessageModalOpen}>
-        <DialogContent aria-describedby={undefined} className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <MessageCircle className="w-5 h-5 text-indigo-500" />
@@ -158,3 +159,5 @@ export default function MentorStudents() {
     </AppShell>
   )
 }
+
+export default withMentorRoute(MentorStudents)

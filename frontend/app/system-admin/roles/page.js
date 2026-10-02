@@ -1,7 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import AppShell from '@/components/AppShell'
+import { sysadmin as sysadminApi } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { ROLE_PERMISSIONS } from '@/lib/roles'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
 const ROLE_ICONS = {
   student: GraduationCap,
@@ -30,11 +32,11 @@ const ROLE_GRADIENTS = {
 }
 
 const ROLES_DATA = [
-  { name: 'student', description: 'Admission applicants and enrolled students', users: 245, system: false },
-  { name: 'admin', description: 'Admission operations managers, document verification', users: 8, system: false },
-  { name: 'mentor', description: 'Faculty mentors guiding assigned students', users: 25, system: false },
-  { name: 'department_coordinator', description: 'Department-level admission coordinators', users: 6, system: false },
-  { name: 'system_admin', description: 'Full platform administration and infrastructure', users: 2, system: true },
+  { name: 'student', description: 'Admission applicants and enrolled students', system: false },
+  { name: 'admin', description: 'Admission operations managers, document verification', system: false },
+  { name: 'mentor', description: 'Faculty mentors guiding assigned students', system: false },
+  { name: 'department_coordinator', description: 'Department-level admission coordinators', system: false },
+  { name: 'system_admin', description: 'Full platform administration and infrastructure', system: true },
 ]
 
 const ALL_PERMISSIONS = [
@@ -52,14 +54,26 @@ const ALL_PERMISSIONS = [
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } }
 const fadeUp = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }
 
-export default function SysAdminRolesPage() {
+function SysAdminRolesPage() {
   return <AppShell><SysAdminRolesContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SysAdminRolesPage)
 
 function SysAdminRolesContent() {
   const router = useRouter()
   const [selectedRole, setSelectedRole] = useState(null)
   const [showMatrix, setShowMatrix] = useState(false)
+  const [roleStats, setRoleStats] = useState([])
+
+  useEffect(() => {
+    sysadminApi.roles()
+      .then(setRoleStats)
+      .catch(e => console.error('Failed to load role stats', e))
+  }, [])
+
+  const userCountFor = (name) =>
+    roleStats.find(r => r.name === name)?.user_count
 
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
@@ -112,7 +126,7 @@ function SysAdminRolesContent() {
                       {role.system && (
                         <Badge variant="destructive" className="text-[10px]">System</Badge>
                       )}
-                      <Badge variant="secondary" className="text-[10px]">{role.users} users</Badge>
+                      <Badge variant="secondary" className="text-[10px]">{userCountFor(role.name) ?? '—'} users</Badge>
                     </div>
                   </div>
                   <h3 className="text-base font-semibold text-foreground capitalize mb-0.5">

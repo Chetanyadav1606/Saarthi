@@ -1,18 +1,25 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Search, Shield } from 'lucide-react'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-export default function SysAdminAudit() {
-  const logs = [
-    { user: 'admin@college.ac.in', action: 'User Login', resource: 'Auth', details: 'Successful login from 192.168.1.1', time: '2026-05-14 14:32:00', status: 'success' },
-    { user: 'system', action: 'Role Update', resource: 'RBAC', details: 'Permission updated for admin role', time: '2026-05-14 13:15:00', status: 'success' },
-    { user: 'coordinator@college.ac.in', action: 'Document Verify', resource: 'Documents', details: 'Document #1024 verified', time: '2026-05-14 12:00:00', status: 'success' },
-    { user: 'unknown', action: 'Failed Login', resource: 'Auth', details: 'Invalid credentials for admin@college.ac.in', time: '2026-05-14 11:45:00', status: 'error' },
-  ]
+function SysAdminAudit() {
+  const [logs, setLogs] = useState([])
+  const [notice, setNotice] = useState(null)
+
+  useEffect(() => {
+    sysadminApi.audit()
+      .then(data => {
+        setLogs(data.logs || [])
+        setNotice(data.message || null)
+      })
+      .catch(e => console.error('Failed to load audit logs', e))
+  }, [])
 
   return (
     <div className="space-y-6">
@@ -44,6 +51,13 @@ export default function SysAdminAudit() {
                 </tr>
               </thead>
               <tbody>
+                {logs.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                      {notice || 'No audit entries yet'}
+                    </td>
+                  </tr>
+                )}
                 {logs.map((log, i) => (
                   <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
                     <td className="py-3 px-4 text-slate-900 dark:text-white">{log.user}</td>
@@ -64,3 +78,5 @@ export default function SysAdminAudit() {
     </div>
   )
 }
+
+export default withSystemAdminRoute(SysAdminAudit)

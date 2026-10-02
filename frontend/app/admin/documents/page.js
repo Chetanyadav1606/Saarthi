@@ -15,12 +15,7 @@ import {
   Scan, ChevronRight, ExternalLink
 } from 'lucide-react'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-function authHeader() {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
-  return token ? { Authorization: `Bearer ${token}` } : {}
-}
+import { admin as adminApi } from '@/lib/api'
 
 const STATUS_BADGE = {
   verified: 'success',
@@ -50,8 +45,7 @@ function AdminDocumentsContent() {
   const loadDocs = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch(`${API_BASE}/admin/all-documents`, { headers: authHeader() })
-      if (res.ok) setAllDocs(await res.json())
+      setAllDocs(await adminApi.allDocuments())
     } catch (e) { console.error(e) }
     finally { setLoading(false) }
   }, [])
@@ -61,17 +55,10 @@ function AdminDocumentsContent() {
   const handleVerify = async (docId, status) => {
     setVerifying(docId)
     try {
-      const res = await fetch(`${API_BASE}/documents/${docId}/verify`, {
-        method: 'PATCH',
-        headers: { ...authHeader(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, rejection_reason: remarks || undefined }),
-      })
-      if (res.ok) {
-        const updated = await res.json()
-        setAllDocs(prev => prev.map(d => d.id === docId ? { ...d, status: updated.status } : d))
-        setSelectedDoc(null)
-        setRemarks('')
-      }
+      const updated = await adminApi.verifyDocument(docId, status, remarks || undefined)
+      setAllDocs(prev => prev.map(d => d.id === docId ? { ...d, status: updated.status } : d))
+      setSelectedDoc(null)
+      setRemarks('')
     } catch (e) { console.error(e) }
     finally { setVerifying(null) }
   }
@@ -81,20 +68,14 @@ function AdminDocumentsContent() {
     setLookupLoading(true)
     setLookupResult(null)
     try {
-      const res = await fetch(`${API_BASE}/admin/board-result/lookup`, {
-        method: 'POST',
-        headers: { ...authHeader(), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seat_number: seatNumber, mother_name: motherName }),
-      })
-      if (res.ok) setLookupResult(await res.json())
+      setLookupResult(await adminApi.boardResultLookup(seatNumber, motherName))
     } catch (e) { console.error(e) }
     finally { setLookupLoading(false) }
   }
 
   const handleViewDoc = (docId) => {
     // Open file with auth — fetch and create object URL
-    fetch(`${API_BASE}/admin/documents/${docId}/file`, { headers: authHeader() })
-      .then(r => r.blob())
+    adminApi.viewDocumentBlob(docId)
       .then(blob => {
         const url = URL.createObjectURL(blob)
         window.open(url, '_blank')
@@ -103,17 +84,17 @@ function AdminDocumentsContent() {
   }
 
   const handleDownloadDoc = async (docId, filename) => {
-    const res = await fetch(`${API_BASE}/admin/documents/${docId}/download`, { headers: authHeader() })
-    if (!res.ok) return
-    const blob = await res.blob()
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename || 'document'
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+    try {
+      const blob = await adminApi.downloadDocumentBlob(docId)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename || 'document'
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+    } catch (e) { console.error(e) }
   }
 
   if (loading) return (

@@ -5,8 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { BarChart3, TrendingUp, Users, FileText, RefreshCw, Loader2 } from 'lucide-react'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { admin as adminApi } from '@/lib/api'
 
 export default function AdminAnalytics() {
   const [analytics, setAnalytics] = useState(null)
@@ -16,11 +15,7 @@ export default function AdminAnalytics() {
   const loadData = useCallback(async () => {
     setRefreshing(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/analytics`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) setAnalytics(await res.json())
+      setAnalytics(await adminApi.analytics())
     } catch (e) {
       console.error('Failed to load analytics', e)
     } finally {

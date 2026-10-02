@@ -18,6 +18,7 @@ async function refreshTokens() {
   const res = await fetch(`${API_BASE}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify({ refresh_token: refreshToken }),
   })
 
@@ -43,6 +44,7 @@ async function request(endpoint, options = {}) {
   const token = await getToken()
 
   const config = {
+    credentials: 'include',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -97,6 +99,44 @@ async function request(endpoint, options = {}) {
   return res.json()
 }
 
+/** Authenticated binary download (documents, receipts). Returns a Blob. */
+export async function getBlob(endpoint) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+  const headers = {}
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  let res
+  try {
+    res = await fetch(`${API_BASE}${endpoint}`, { headers })
+  } catch {
+    throw new ApiError('Network error — backend may be offline', 0)
+  }
+
+  if (res.status === 401 && typeof window !== 'undefined') {
+    if (!isRefreshing) {
+      isRefreshing = true
+      refreshPromise = refreshTokens().catch(() => {
+        localStorage.removeItem('token')
+        localStorage.removeItem('refresh_token')
+        localStorage.removeItem('user')
+        window.location.href = '/login'
+        throw new ApiError('Session expired', 401)
+      }).finally(() => {
+        isRefreshing = false
+        refreshPromise = null
+      })
+    }
+    if (refreshPromise) {
+      const newToken = await refreshPromise
+      headers['Authorization'] = `Bearer ${newToken}`
+      res = await fetch(`${API_BASE}${endpoint}`, { headers })
+    }
+  }
+
+  if (!res.ok) throw new ApiError('File not available on server', res.status)
+  return res.blob()
+}
+
 export const api = {
   get: (endpoint) => request(endpoint),
   post: (endpoint, body) => request(endpoint, { method: 'POST', body: JSON.stringify(body) }),
@@ -112,6 +152,7 @@ export const auth = {
   resetPassword: (token, password) => api.post('/auth/reset-password', { token, password }),
   me: () => api.get('/auth/me'),
   refresh: (refreshToken) => api.post('/auth/refresh', { refresh_token: refreshToken }),
+  logout: () => api.post('/auth/logout', {}),
 }
 
 export const chat = {
@@ -193,6 +234,8 @@ export const admission = {
   patchApplication: (body) => api.patch('/admission/application', body),
   assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
   autoFill: () => api.post('/admission/auto-fill'),
+  verify: () => api.post('/admission/verify'),
+  verifyStudent: (studentId) => api.get(`/admission/verify/${studentId}`),
 }
 
 export const knowledge = {
@@ -200,6 +243,7 @@ export const knowledge = {
     const params = category ? `?category=${category}` : ''
     return api.get(`/knowledge/entries${params}`)
   },
+  create: (data) => api.post('/knowledge/entries', data),
   ingestDefaults: () => api.post('/knowledge/ingest-defaults'),
   stats: () => api.get('/knowledge/stats'),
 }
@@ -229,18 +273,69 @@ export const admin = {
     const q = status ? `?status=${status}` : ''
     return api.get(`/admin/all-documents${q}`)
   },
-  viewDocument: (docId) => `${API_BASE}/admin/documents/${docId}/file`,
-  downloadDocument: (docId) => `${API_BASE}/admin/documents/${docId}/download`,
+  viewDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/file`),
+  downloadDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/download`),
   verifyDocument: (docId, status, rejectionReason) =>
-    api.patch ? api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }) : null,
+    api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }),
   boardResultLookup: (seatNumber, motherName) =>
     api.post('/admin/board-result/lookup', { seat_number: seatNumber, mother_name: motherName }),
+  resolveDiscrepancy: (userId, data) =>
+    api.post(`/admin/applications/${userId}/resolve-discrepancy`, data),
+  analytics: () => api.get('/admin/analytics'),
+  listMentors: () => api.get('/admin/mentors'),
+  assignMentor: (studentId, mentorId) =>
+    api.post(`/admin/users/${studentId}/assign-mentor?mentor_id=${mentorId}`),
+  studentDocuments: (userId) => api.get(`/admin/students/${userId}/documents`),
+  listTickets: (status = null) =>
+    api.get(`/tickets/${status ? `?status=${status}` : ''}`),
+  ticketSummary: () => api.get('/tickets/stats/summary'),
+  updateTicket: (ticketId, data) => api.patch(`/tickets/${ticketId}`, data),
+}
+
+export const mentor = {
+  dashboard: () => api.get('/mentor/dashboard'),
+  stats: () => api.get('/mentor/stats'),
+  students: () => api.get('/mentor/students'),
+  studentDetail: (studentId) => api.get(`/mentor/students/${studentId}`),
+  removeStudent: (studentId) => api.delete(`/mentor/students/${studentId}`),
+  notes: () => api.get('/mentor/notes'),
+  studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+  addNote: (studentId, content) => api.post(`/mentor/students/${studentId}/notes`, content),
+}
+
+export const payment = {
+  summary: () => api.get('/payment/summary'),
+  createOrder: (amount, feeType = 'admission_full', notes = null) =>
+    api.post('/payment/create-order', { amount, fee_type: feeType, notes }),
+  verifyPayment: (data) => api.post('/payment/verify', data),
+  getReceiptUrl: (paymentId) => `${API_BASE}/payment/receipt/${paymentId}`,
 }
 
 
 export const users = {
   me: () => api.get('/auth/me'),
   update: (data) => api.patch('/users/me', data),
+}
+
+export const sysadmin = {
+  dashboard: () => api.get('/sysadmin/dashboard'),
+  users: (role = null) => api.get(`/sysadmin/users${role ? `?role=${role}` : ''}`),
+  updateUser: (userId, data) => api.patch(`/sysadmin/users/${userId}`, data),
+  setUserRole: (userId, roleName) =>
+    api.post(`/sysadmin/users/${userId}/role?role_name=${roleName}`, {}),
+  deleteUser: (userId) => api.delete(`/sysadmin/users/${userId}`),
+  roles: () => api.get('/sysadmin/roles'),
+  seedRbac: () => api.post('/sysadmin/roles/seed', {}),
+  audit: () => api.get('/sysadmin/audit'),
+  config: () => api.get('/sysadmin/config'),
+}
+
+export const rbac = {
+  roles: () => api.get('/roles/'),
+  permissions: () => api.get('/roles/permissions'),
+  seed: () => api.post('/roles/seed', {}),
+  assign: (userId, roleName) => api.post(`/roles/users/${userId}/assign?role_name=${roleName}`, {}),
+  userRoles: (userId) => api.get(`/roles/users/${userId}`),
 }
 
 export const messages = {

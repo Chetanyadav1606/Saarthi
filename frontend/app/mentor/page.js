@@ -15,8 +15,8 @@ import {
   ArrowUp, ArrowDown, Mail, Phone
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { mentor as mentorApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
 const container = {
   hidden: { opacity: 0 },
@@ -31,9 +31,11 @@ const fadeUp = {
   show: { opacity: 1, y: 0 }
 }
 
-export default function MentorDashboard() {
+function MentorDashboard() {
   return <AppShell><MentorContent /></AppShell>
 }
+
+export default withMentorRoute(MentorDashboard)
 
 function MentorContent() {
   const { user } = useAuth()
@@ -45,14 +47,12 @@ function MentorContent() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [statsRes, studentsRes] = await Promise.all([
-          fetch(`${API_BASE}/mentor/stats`, { headers }),
-          fetch(`${API_BASE}/mentor/students`, { headers }),
+        const [statsData, studentsData] = await Promise.all([
+          mentorApi.stats(),
+          mentorApi.students(),
         ])
-        if (statsRes.ok) setStats(await statsRes.json())
-        if (studentsRes.ok) setStudents(await studentsRes.json())
+        setStats(statsData)
+        setStudents(studentsData || [])
       } catch (e) {
         console.error('Failed to load mentor data', e)
       } finally {
@@ -209,7 +209,6 @@ function MentorContent() {
       <motion.div variants={fadeUp} className="grid gap-6 lg:grid-cols-3">
         {[
           { href: '/mentor/notes', icon: FileText, label: 'Mentor Notes', desc: 'Add & review notes', gradient: 'from-blue-500 to-cyan-600', color: 'blue' },
-          { href: '/mentor/schedule', icon: Calendar, label: 'Meeting Schedule', desc: 'Manage sessions', gradient: 'from-emerald-500 to-teal-600', color: 'emerald' },
           { href: '/mentor/students', icon: Activity, label: 'Track Progress', desc: 'Student performance', gradient: 'from-amber-500 to-orange-600', color: 'amber' },
         ].map((action) => {
           const Icon = action.icon
