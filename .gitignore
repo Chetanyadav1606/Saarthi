@@ -3,26 +3,43 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Virtual Environment
+# Virtual Environment (basename patterns already match at any depth)
 venv/
 env/
 .venv/
 
 # Environment
 .env
+.env.*
+!.env.example
+
+# Secrets / certs
+*.pem
+*.key
+*.p12
+secrets.json
 
 # IDE
 .vscode/
 .idea/
 *.swp
 *.swo
+*.code-workspace
+.history/
 
-# OS
+# OS (macOS / Windows / OneDrive)
 .DS_Store
 Thumbs.db
+Desktop.ini
+*.lnk
+~$*
+*.tmp
 
-# Uploads
+# Uploads (runtime user content)
 uploads/
+storage/
+storage/uploads/
+storage/ocr_debug/
 
 # Vector DB
 chroma_data/
@@ -30,16 +47,33 @@ chroma_data/
 # Node modules (frontend)
 node_modules/
 .next/
+out/
+dist/
+build/
+.vercel/
+.turbo/
+*.tsbuildinfo
+next-env.d.ts
+
+# Test / coverage outputs
+.pytest_cache/
+.mypy_cache/
+.tox/
+.coverage
+coverage.xml
+*.cover
+htmlcov/
+coverage/
+playwright-report/
+test-results/
+blob-report/
 
 # Logs
 *.log
+logs/
 
 # Linter cache
 .ruff_cache/
-
-# Storage
-storage/uploads/
-storage/ocr_debug/
 
 # Generated reports
 eval_report/
@@ -48,12 +82,16 @@ eval_report/
 .VSCodeCounter/
 
 # Distribution
-dist/
-build/
 *.egg-info/
+.eggs/
+*.whl
+pip-wheel-metadata/
 
-# Python virtualenvs
-**/venv/
-**/.venv/
-# Pipeline test fixtures
+# Pipeline test fixtures / scratch dirs
 python_ocr/
+paddle_test/sh-docs/
+paddle_test/*.json
+
+# Local PII test documents (real Aadhaar / mark sheets live here;
+# already-tracked copies stay tracked, but nothing new gets added)
+test pdf/

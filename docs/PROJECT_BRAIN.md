@@ -876,7 +876,7 @@ No CI/CD configuration files were found (no GitHub Actions, GitLab CI, Jenkinsfi
 
 ### Dead Code / Orphaned Scripts
 
-19. **Many test/utility scripts in `backend/` root** — `check_db.py`, `check_docs.py`, `check_enum.py`, `check_ocr_data.py`, `clear_prev_inst.py`, `cleanup_docs.py`, `fix_doc_enum.py`, `fix_regex.py`, `inspect_*.py`, `patch_*.py`, `refactor_extractor.py`, `reset_fields.py`, `dump_*.py` — these appear to be one-off debugging scripts that should be cleaned up.
+19. **One-off repair scripts removed (2026-10-03)** — deleted `clear_prev_inst.py`, `cleanup_docs.py`, `fix_data.py`, `fix_doc_enum.py`, `fix_enum.py`, `fix_regex.py` (targeted the old `app/services/document_extractor.py` location), `patch_*.py`, `refactor_extractor.py` (hardcoded a dead absolute path), `reset_fields.py`. Their fixes are superseded by Alembic migrations. Kept the read-only inspectors (`check_db.py`, `check_enum.py`, `check_ocr_data.py`, `check_uploaded_docs.py`, `dump_ocr.py`, `get_doc_enum.py`) and all `test_*.py` scripts per `AGENTS.md`.
 
 20. **`raw_ocr_dump/`** — contains raw OCR text dumps used for testing.
 
