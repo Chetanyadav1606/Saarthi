@@ -1,9 +1,9 @@
 import asyncio
 import os
 import sys
-from app.services.ocr_service import ocr_service
-from app.services.document_extractor import document_extractor
-from app.services.document_classifier import document_classifier
+from app.services.ocr.ocr_service import ocr_service
+from app.services.extraction.document_extractor import document_extractor
+from app.services.extraction.document_classifier import document_classifier
 
 # Reconfigure output to utf-8
 try:

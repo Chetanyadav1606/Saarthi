@@ -19,12 +19,12 @@ from app.agents.state import AgentState
 from app.database import async_session
 from app.models.user import User
 from app.models.document import Document, DocumentStatus
-from app.services.document_classifier import (
+from app.services.extraction.document_classifier import (
     document_checklist, document_classifier,
     TYPE_DISPLAY_NAMES, REQUIRED_DOCUMENTS,
 )
-from app.services.document_extractor import document_extractor
-from app.services.input_sanitizer import sanitize_message
+from app.services.extraction.document_extractor import document_extractor
+from app.services.conversation.input_sanitizer import sanitize_message
 
 logger = logging.getLogger(__name__)
 

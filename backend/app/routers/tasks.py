@@ -12,7 +12,7 @@ from app.schemas.task import (
     OnboardingTaskCreate, OnboardingTaskRead, OnboardingTaskUpdate,
     UserTaskRead, UserTaskUpdate, UserTaskWithDetails,
 )
-from app.services.task_service import (
+from app.services.core.task_service import (
     create_onboarding_task,
     get_all_onboarding_tasks,
     get_onboarding_task_by_id,
@@ -22,6 +22,7 @@ from app.services.task_service import (
     update_user_task,
     get_onboarding_progress,
     assign_all_tasks_to_user,
+    auto_update_user_tasks,
 )
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
@@ -102,6 +103,7 @@ async def get_my_tasks(
     current_user: User = Depends(get_current_user),
 ):
     """Get the current student's onboarding task list with details."""
+    await auto_update_user_tasks(session, current_user.id)
     user_tasks = await get_user_tasks(session, current_user.id)
     result = []
     for ut in user_tasks:
@@ -124,6 +126,7 @@ async def get_my_progress(
     current_user: User = Depends(get_current_user),
 ):
     """Get the current student's onboarding progress summary."""
+    await auto_update_user_tasks(session, current_user.id)
     return await get_onboarding_progress(session, current_user.id)
 
 
@@ -151,6 +154,7 @@ async def get_user_tasks_admin(
     _admin: User = Depends(require_admin),
 ):
     """Get a specific student's tasks (admin only)."""
+    await auto_update_user_tasks(session, user_id)
     tasks = await get_user_tasks(session, user_id)
     return [UserTaskRead.model_validate(t) for t in tasks]
 
@@ -162,6 +166,7 @@ async def get_user_progress_admin(
     _admin: User = Depends(require_admin),
 ):
     """Get a specific student's progress (admin only)."""
+    await auto_update_user_tasks(session, user_id)
     return await get_onboarding_progress(session, user_id)
 
 

@@ -40,6 +40,14 @@ class DocumentVerify(BaseModel):
     rejection_reason: Optional[str] = None
 
 
+class MentorDocumentVerify(BaseModel):
+    """Mentor action to accept/reject an assigned student's document with guidance."""
+    status: DocumentStatus
+    rejection_reason: Optional[str] = None
+    fix_guidance: Optional[str] = None
+    request_resubmission: bool = True
+
+
 class DocumentChecklistItem(BaseModel):
     """Single item in the document checklist."""
     type: str
@@ -100,6 +108,11 @@ class ChangeDocumentTypeRequest(BaseModel):
     document_type: str
 
 
+class UpdateDocumentFieldsRequest(BaseModel):
+    """Request to update a document's extracted fields."""
+    fields: Dict[str, Any]
+
+
 class AdmissionProfile(BaseModel):
     """Consolidated admission profile JSON."""
     aadhaar_card: Dict[str, Any] = {}
@@ -114,3 +127,16 @@ class GenerateProfileResponse(BaseModel):
     profile: AdmissionProfile
     completeness: float
     missing_fields: List[str]
+
+
+class StudentDocumentSummary(BaseModel):
+    """Per-student document verification summary for admin review."""
+    id: uuid.UUID
+    full_name: str
+    email: str
+    admission_id: Optional[str] = None
+    admission_status: Optional[str] = None
+    documents_total: int = 0
+    documents_verified: int = 0
+    documents_rejected: int = 0
+    documents_pending: int = 0

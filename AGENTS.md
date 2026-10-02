@@ -7,7 +7,7 @@
 cd backend
 python -m venv venv; .\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-python -m app.seed    # creates tables + default tasks + admin user
+python -m app.seed    # creates tables + default tasks + admin/student users
 uvicorn app.main:app --reload --port 8000
 
 # Frontend (Node 18+, Next.js 16.2.6)
@@ -16,66 +16,62 @@ npm install
 npm run dev            # API proxy: /api/v1/* → localhost:8000 (next.config.mjs)
 ```
 
-**Prerequisites:** PostgreSQL with `saarthi` database. Ollama with `gemma4:e2b` (override via `.env`).
+Admin: `admin@saarthi.dev` / `admin123`. Student: `student@saarthi.dev` / `student123` (both seeded in `backend/app/seed.py`).
 
 ## Testing
 
-Tests are standalone scripts in `backend/` root (no `tests/` directory):
+**Backend** — standalone scripts and pytest suites:
 ```powershell
 cd backend
-pytest test_api.py -v           # API integration tests
-pytest test_agents.py -v        # Agent + sanitizer tests
-# etc.
+python test_agents.py -v   # legacy agent + sanitizer tests (run_sync()/run_async())
+uv run pytest test_admin_router.py test_sysadmin_router.py -v # Fastapi pytest suites
+```
+- `test_agents.py` is legacy and not a pytest suite.
+- Scripts require a reachable PostgreSQL (see `app/config.py` `DATABASE_URL`).
+
+**Frontend** — Playwright E2E tests:
+```powershell
+cd frontend
+npx playwright test
 ```
 
-Test conventions: sync functions prefixed `_test_` (run in `run_sync()`), async ones in `run_async()`. No fixtures, no conftest.
-
-Linting: `ruff check .` (backend), `npm run lint` (frontend).
+**Lint**
+- Backend: `ruff check <files you changed>` — the repo baseline is NOT clean (`ruff check .` reports ~170 errors, mostly `app/services/ocr/paddle_regex_extractor.py` + old test scripts). Don't run full-repo ruff as a gate.
+- Frontend: `npm run lint` (ESLint 9) — passes with pre-existing warnings.
 
 ## Architecture
 
-- **No LLM in agents** — all agents are deterministic (keyword/regex/DB queries). Ollama is used only for embeddings + vision OCR.
-- **LangGraph structure:** `supervisor` → intent-based routing → 7 specialized nodes → `END`. `admission_verification` has multi-turn loop back to `supervisor`.
-- **AgentState** is a TypedDict with 49 fields. When adding fields, update BOTH `state.py` AND `graph.py:run_agent()` initializer. Bump `GRAPH_BUILD_ID` when graph topology changes.
-- **Input sanitizer** is wired in `graph.py:run_agent()` — applies to all incoming messages automatically.
-- **Document pipeline:** Upload → `UPLOADED` (no OCR on upload). User clicks "Start Extraction" → PaddleOCR+regex (primary) → VLM fallback → classify → extract → `EXTRACTION_COMPLETED`. Admin verifies → `VERIFIED`/`REJECTED`.
-- **OCR decision:** PaddleOCR only (CPU mode due to GPU memory limits). Tesseract and VLM tiers dropped as primary. Conf < 0.5 → admin review.
-- **24 test files** in `backend/` root (`test_*.py`). Not all are maintained — `test_agents.py` and `test_api.py` are the active ones.
-- **Rate limiter:** In-memory (200 req/60s), resets on restart. NOT Redis-backed.
-- **DB init:** Hybrid — tries Alembic migrations, falls back to `SQLModel.metadata.create_all`. RBAC seeded on startup.
-- **15 routers** registered in `main.py` under `/api/v1`. All async + JWT-protected.
-- **Messaging:** Conversation-based real-time messaging via Socket.IO (`/ws`). Models: `MessageConversation`, `ConversationParticipant`, `Message`. Service layer in `services/message_service.py` with role-based auth in `services/authorization_service.py`. Socket events: `new_message`, `messages_read`, `conversation_updated`, `typing_start/stop`. Frontend at `/messages` with two-panel layout. REST endpoints at `/api/v1/messages/*`.
+### Backend (`backend/`)
+- **FastAPI** + **SQLModel 0.0.22** (== sqlalchemy 2.0.22, pydantic 2.8.2 — newer break `default_factory`).
+- **16 routers** under `/api/v1`, all async + JWT-protected: admin, admission, auth, chat, coordinator, documents, knowledge, mentor, merge, messages, notifications, roles, sysadmin, tasks, tickets, users.
+- **LangGraph** (`app/agents/`): 8 nodes — supervisor, greeting, faq, task, admission, admission_verification, escalation, document_verification. `admission_verification` has a multi-turn loop back to supervisor. `AgentState` TypedDict ~54 fields — update BOTH `state.py` AND `graph.py:run_agent()` initializer (they can drift; the two MUST match).
+- **No LLM in agents** — all deterministic (keyword/regex/DB queries). Ollama used only for embeddings (nomic-embed-text) + vision OCR.
+- **Socket.IO** (`/ws`, wired in `main.py` as `socketio.ASGIApp`): token-based auth, rooms per user (`user:{id}`).
+- **Document states**: `UPLOADED` → `PROCESSING` → `EXTRACTION_COMPLETED` / `FAILED` → `VERIFIED` / `REJECTED`.
+- **Middlewares**: `RateLimitMiddleware` (200 req/60s), `CSRFMiddleware` (double-submit cookies), `AdminAuditMiddleware` (logs sysadmin/admin actions).
+- **Global exception handler** (`main.py`): logs traceback, returns 500 with detail only when `APP_ENV=development`.
+- **Image quality gate** (`app/services/ocr/image_quality.py`): enforced on image upload; thresholds marked `TODO_CALIBRATE` — currently rejects many real scans.
+- **Merge endpoint** `POST /api/v1/merge`: stateless, takes per-doc extraction JSONs, returns unified profile.
+- **Profile → application** `POST /api/v1/admission/apply-profile`: fills step-3 profile into `AdmissionApplication` **fill-if-empty only** (never clobbers manual edits); aadhaar masked `XXXX-XXXX-<last4>`.
+- **Startup** (`main.py` lifespan): seeds knowledge base, auto-resets/rebuilds vector store if empty.
+
+### Frontend (`frontend/`)
+- **Next.js 16.2.6** — breaking changes from 14/15. See `frontend/AGENTS.md` (dead CSS modules) and `node_modules/next/dist/docs/` before writing frontend code.
+- App router, shadcn/ui, Tailwind CSS.
+- **`@/*` alias maps to the repo ROOT, not `app/`** (`jsconfig.json`: `"@/*": ["./*"]`). So `@/components/AppShell` = `frontend/components/AppShell.js`. Never create duplicate components under `frontend/app/components/` — they'd be dead code. The live shell is `frontend/components/AppShell.js` (auth + RBAC redirect via `lib/roles.js`) + `frontend/components/Sidebar.js` (per-role menu in `NAV_CONFIG`).
+- **Sidebar active-state logic** (`components/Sidebar.js`): single-winner longest-prefix match — `pathname === href || pathname.startsWith(href + '/')`, with `/` exact-only. Do NOT regress to bare `pathname.startsWith(href)`; it false-matches `/mentor` (Dashboard) on every `/mentor/*` page.
+- **OneDrive path breaks the Next.js file watcher**: brand-new routes/files can 404 until you touch the file (`(Get-Item $f).LastWriteTime = Get-Date`) or restart `npm run dev`. Stale chunks can also serve old code — hard-refresh after frontend edits.
+- **Theme colors**: `tailwind.config.js` maps `primary`/`accent`/etc. to `hsl(var(--primary))`; the HSL triplets live in `app/globals.css` (`:root` + `.dark`). `app/design_tokens.css` defines an unused `--color-*` scheme — don't extend it; put tokens in `globals.css`.
 
 ## Framework Quirks
-
-- **pydantic < 2.9** — pinned at `2.8.2` because SQLModel 0.0.22 breaks on `default_factory` in 2.9+.
-- **SQLAlchemy pinned at 2.0.22** — newer versions break SQLModel 0.0.22 `default_factory`.
-- **chromadb >= 1.5,<2** — 0.5.x has no cp312 win_amd64 wheel (needs MSVC build tools).
-- **protobuf pinned at 3.20.3** — newer versions break PaddleOCR; `os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"]="python"` must be set before all imports.
-- **Next.js 16.2.6** — breaking changes from 14/15. Read `node_modules/next/dist/docs/` before writing frontend code. See `frontend/AGENTS.md`.
+- **protobuf pinned at 3.20.2** — newer versions break PaddleOCR. `os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"]="python"` must be set BEFORE all imports (done in `main.py:11`, `ocr_service.py:14`).
+- **pydantic < 2.9, SQLAlchemy 2.0.22** — SQLModel 0.0.22 breaks on `default_factory` with newer versions.
+- **PaddleOCR runs on CPU only** (Windows GPU builds incompatible/inoperable). `paddlepaddle==2.6.2` + `paddleocr==2.8.1`.
+- **setuptools** required for PaddlePaddle 2.x on Windows (not bundled in Python 3.12+ venvs).
 - **JWT default expiry:** 60000 min (~42 days). Change to 60 for production.
 
 ## Config
-
-All env vars in `backend/app/config.py` with defaults. `.env` file overrides. Key differences from defaults:
-- DB: `postgres:root` (not `postgres:postgres`) — set in `.env`
-- Docker DB: `saarthi_user:saarthi_password@postgres:5432/saarthi_db`
-- Ollama: `gemma4:e2b` for all models (set in `.env`)
-- `JWT_SECRET_KEY` dev placeholder — **must change in production**
-
-## Task Tracking
-
-Full per-person task list in `docs/PROJECT_TASKS_AND_PROGRESS.md`:
-- **Vishank** — agents & graph
-- **Shubham** — services & data
-- **Chetan** — frontend & deployment
-
-## Tomorrow's Priority
-
-**FIRST task for the next session (🔴 critical): Fix extraction output format mismatch**
-- Task #0.13 in PROJECT_TASKS_AND_PROGRESS.md (Shubham)
-- Both VLM and PaddleOCR+regex paths produce malformed data that breaks downstream consumers
-- Root causes in two files:
-  1. `extraction_schemas.py:build_vlm_prompt_block()` — OUTPUT SCHEMA says wrap in `fields{}`, but Expected JSON structure shows top-level fields (VLM follows the latter)
-  2. `document_extractor.py:extract()` — returns `{value, confidence}` wrapper objects; `_flat_to_nested` in `extraction_pipeline.py` expects plain values
-- Fix both: align VLM prompt to match actual parser, and strip wrapper objects in regex path before nesting
+- `backend/app/config.py` — all env vars with defaults. `.env` overrides.
+- DB: `postgres:postgres@localhost:5432/saarthi` (`.env` overrides to `postgres:root`).
+- Ollama: defaults `gemma4:e2b` (text), `qwen3-vl:4b` (vision).
+- Docker DB: `saarthi_user:saarthi_password@postgres:5432/saarthi_db`.

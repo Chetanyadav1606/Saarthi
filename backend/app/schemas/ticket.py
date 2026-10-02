@@ -27,6 +27,8 @@ class SupportTicketRead(BaseModel):
     status: TicketStatus
     department: Optional[str] = None
     assigned_to: Optional[uuid.UUID] = None
+    assigned_mentor_name: Optional[str] = None
+    student_name: Optional[str] = None
     resolution_notes: Optional[str] = None
     resolved_at: Optional[datetime] = None
     source: str
@@ -38,7 +40,9 @@ class SupportTicketRead(BaseModel):
 
 
 class SupportTicketUpdate(BaseModel):
-    """Update ticket (admin: assign, resolve, close)."""
+    """Update ticket (admin: assign, resolve, close; student: edit content)."""
+    subject: Optional[str] = None
+    description: Optional[str] = None
     status: Optional[TicketStatus] = None
     assigned_to: Optional[uuid.UUID] = None
     department: Optional[str] = None

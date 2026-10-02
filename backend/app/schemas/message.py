@@ -9,6 +9,11 @@ class MessageSend(BaseModel):
     content: str
 
 
+class BatchMessageSend(BaseModel):
+    content: str
+    student_ids: Optional[list[uuid.UUID]] = None
+
+
 class MessageResponse(BaseModel):
     id: uuid.UUID
     conversation_id: uuid.UUID

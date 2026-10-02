@@ -30,8 +30,8 @@ export default function Home() {
       <div className="text-center space-y-4">
         <div className="relative mx-auto w-12 h-12">
           <div className="absolute inset-0 rounded-full border-2 border-primary/20" />
-          <div className="absolute inset-0 rounded-lg bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center">
-            <span className="text-white font-bold text-sm">S</span>
+          <div className="absolute inset-0 rounded-lg bg-primary flex items-center justify-center">
+            <span className="text-primary-foreground font-bold text-sm">S</span>
           </div>
           <div className="absolute -inset-1 rounded-full border-2 border-primary border-t-transparent animate-spin" />
         </div>

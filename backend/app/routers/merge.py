@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends
 from app.middleware.auth import get_current_user
 from app.models.user import User
 from app.schemas.merge import MergeRequest, MergeResponse
-from app.services.document_merge_service import document_merge_service
+from app.services.extraction.document_merge_service import document_merge_service
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/merge", tags=["Document Merge"])

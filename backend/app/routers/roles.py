@@ -8,7 +8,7 @@ from app.middleware.auth import require_admin, require_system_admin, get_current
 from app.models.user import User, UserRole
 from app.models.role import Role, Permission
 from app.schemas.user import RoleRead, PermissionRead
-from app.services.rbac_service import (
+from app.services.auth.rbac_service import (
     seed_default_roles, seed_permissions, seed_role_permissions,
     assign_role_to_user, get_user_permissions, get_user_roles,
 )

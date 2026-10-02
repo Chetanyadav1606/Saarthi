@@ -12,15 +12,15 @@ import {
   ClipboardList, Calendar, TrendingUp, Bell,
   Terminal, Key, Activity, Database, FileCheck,
   ChevronLeft, ChevronRight, GraduationCap, School, Settings, MessageSquare,
+  MoreVertical,
 } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 const NAV_CONFIG = {
   student: {
     label: 'Student',
     icon: GraduationCap,
-    gradient: 'from-indigo-500 to-purple-600',
     items: [
       { key: 'dashboard', href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'admission', href: '/admission', label: 'Admission Progress', icon: Sparkles },
@@ -28,18 +28,18 @@ const NAV_CONFIG = {
       { key: 'chat', href: '/chat', label: 'AI Assistant', icon: MessageCircle },
       { key: 'tasks', href: '/tasks', label: 'My Tasks', icon: CheckSquare },
       { key: 'payment', href: '/payment', label: 'Payments', icon: CreditCard },
+      { key: 'tickets', href: '/tickets', label: 'Support Tickets', icon: Bell },
       { key: 'messages', href: '/messages', label: 'Messages', icon: MessageCircle },
     ],
   },
   admin: {
     label: 'Admin',
     icon: Shield,
-    gradient: 'from-blue-500 to-cyan-600',
     items: [
       { key: 'dashboard', href: '/admin', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'applications', href: '/admin/applications', label: 'Applications', icon: Inbox },
       { key: 'students', href: '/admin/students', label: 'Student Management', icon: Users },
-      { key: 'documents', href: '/admin/documents', label: 'Verification Queue', icon: FileCheck, badge: '12' },
+      { key: 'documents', href: '/admin/documents', label: 'Verification Queue', icon: FileCheck, badgeKey: 'verificationQueue' },
       { key: 'analytics', href: '/admin/analytics', label: 'Analytics', icon: BarChart3 },
       { key: 'knowledge', href: '/admin/knowledge', label: 'Knowledge Base', icon: BookOpen },
       { key: 'tickets', href: '/admin/tickets', label: 'Support Tickets', icon: Bell },
@@ -50,7 +50,6 @@ const NAV_CONFIG = {
   department_coordinator: {
     label: 'Coordinator',
     icon: ClipboardList,
-    gradient: 'from-emerald-500 to-teal-600',
     items: [
       { key: 'dashboard', href: '/coordinator', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/coordinator/students', label: 'Department Students', icon: Users },
@@ -62,18 +61,17 @@ const NAV_CONFIG = {
   mentor: {
     label: 'Mentor',
     icon: Users,
-    gradient: 'from-amber-500 to-orange-600',
     items: [
       { key: 'dashboard', href: '/mentor', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/mentor/students', label: 'Assigned Students', icon: Users },
       { key: 'notes', href: '/mentor/notes', label: 'Mentor Notes', icon: FileText },
+      { key: 'tickets', href: '/mentor/tickets', label: 'Active Tickets', icon: Bell },
       { key: 'messages', href: '/messages', label: 'Messages', icon: MessageSquare },
     ],
   },
   system_admin: {
     label: 'System Admin',
     icon: Terminal,
-    gradient: 'from-rose-500 to-pink-600',
     items: [
       { key: 'overview', href: '/system-admin', label: 'System Overview', icon: LayoutDashboard },
       { key: 'users', href: '/system-admin/users', label: 'Users', icon: Users },
@@ -85,12 +83,12 @@ const NAV_CONFIG = {
   },
 }
 
-const roleGradients = {
-  student: { bg: 'from-indigo-500 to-purple-600', text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
-  admin: { bg: 'from-blue-500 to-cyan-600', text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
-  department_coordinator: { bg: 'from-emerald-500 to-teal-600', text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
-  mentor: { bg: 'from-amber-500 to-orange-600', text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
-  system_admin: { bg: 'from-rose-500 to-pink-600', text: 'text-rose-600 dark:text-rose-400', activeBg: 'bg-rose-50 dark:bg-rose-500/10', activeBar: 'bg-rose-500' },
+const roleColors = {
+  student: { text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
+  admin: { text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
+  department_coordinator: { text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
+  mentor: { text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
+  system_admin: { text: 'text-rose-600 dark:text-rose-400', activeBg: 'bg-rose-50 dark:bg-rose-500/10', activeBar: 'bg-rose-500' },
 }
 
 function Tooltip({ children, content, collapsed }) {
@@ -121,6 +119,19 @@ export default function Sidebar() {
   const { collapsed, mobileOpen, toggleCollapsed, closeMobile } = useSidebar()
   const [hoveredItem, setHoveredItem] = useState(null)
   const [unreadCount, setUnreadCount] = useState(0)
+  const [queueCount, setQueueCount] = useState(0)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const profileMenuRef = useRef(null)
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
 
   useEffect(() => {
     if (!user) return
@@ -137,12 +148,26 @@ export default function Sidebar() {
   }, [user])
 
   useEffect(() => {
+    if (!user || user.role !== 'admin') return
+    const fetchQueue = async () => {
+      try {
+        const { admin } = await import('@/lib/api')
+        const data = await admin.verificationQueueCount()
+        setQueueCount(data.count || 0)
+      } catch {}
+    }
+    fetchQueue()
+    const interval = setInterval(fetchQueue, 15000)
+    return () => clearInterval(interval)
+  }, [user])
+
+  useEffect(() => {
     if (pathname === '/messages') setUnreadCount(0) // eslint-disable-line react-hooks/set-state-in-effect
   }, [pathname])
 
   const role = user?.role || 'student'
   const config = NAV_CONFIG[role] || NAV_CONFIG.student
-  const colors = roleGradients[role] || roleGradients.student
+  const colors = roleColors[role] || roleColors.student
   const RoleIcon = config.icon
 
   const handleLogout = () => {
@@ -150,10 +175,14 @@ export default function Sidebar() {
     closeMobile()
   }
 
-  const isActiveRoute = (href) => {
+  const isRouteMatch = (href) => {
     if (href === '/') return pathname === '/'
-    return pathname.startsWith(href)
+    return pathname === href || pathname.startsWith(href + '/')
   }
+
+  const activeHref = config.items
+    .filter((item) => isRouteMatch(item.href))
+    .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null
 
   return (
     <aside
@@ -165,7 +194,7 @@ export default function Sidebar() {
         'flex items-center border-b border-sidebar-border transition-all duration-300',
         collapsed ? 'justify-center px-2 py-4' : 'gap-3 px-4 py-4'
       )}>
-        <div className="w-8 h-8 bg-gradient-to-br from-indigo-500 to-purple-600 rounded-xl flex items-center justify-center text-white font-bold text-sm flex-shrink-0 shadow-sm shadow-indigo-500/20">
+        <div className="w-8 h-8 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0 shadow-sm">
           S
         </div>
         <AnimatePresence mode="wait">
@@ -179,7 +208,7 @@ export default function Sidebar() {
             >
               <div className="min-w-0">
                 <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
-                <p className="text-[10px] text-muted-foreground truncate">Admission Platform</p>
+                <p className="text-[10px] text-muted-foreground truncate">Onboarding Platform</p>
               </div>
               <button
                 onClick={toggleCollapsed}
@@ -211,9 +240,9 @@ export default function Sidebar() {
             exit={{ opacity: 0, height: 0 }}
             className="px-4 pt-4 pb-2 overflow-hidden"
           >
-            <div className={cn('flex items-center gap-2 px-3 py-1.5 rounded-full bg-gradient-to-r', config.gradient, 'shadow-sm')}>
-              <RoleIcon className="w-3.5 h-3.5 text-white" />
-              <span className="text-xs font-semibold text-white">{config.label}</span>
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary shadow-sm">
+              <RoleIcon className="w-3.5 h-3.5 text-primary-foreground" />
+              <span className="text-xs font-semibold text-primary-foreground">{config.label}</span>
             </div>
           </motion.div>
         )}
@@ -224,9 +253,13 @@ export default function Sidebar() {
         <div className="space-y-0.5">
           {config.items.map((item, idx) => {
             const Icon = item.icon
-            const isActive = isActiveRoute(item.href)
+            const isActive = item.href === activeHref
             const isMessages = item.key === 'messages'
-            const badgeValue = isMessages && unreadCount > 0 ? (unreadCount > 99 ? '99+' : String(unreadCount)) : item.badge
+            const badgeValue = isMessages && unreadCount > 0
+              ? (unreadCount > 99 ? '99+' : String(unreadCount))
+              : item.badgeKey === 'verificationQueue' && queueCount > 0
+                ? String(queueCount)
+                : item.badge
 
             return (
               <Tooltip key={item.key} content={item.label} collapsed={collapsed}>
@@ -269,52 +302,94 @@ export default function Sidebar() {
 
       {/* User section */}
       <div className="border-t border-sidebar-border">
-        <div className={cn('transition-all duration-300', collapsed ? 'p-2' : 'p-3')}>
-          <Tooltip content="Profile" collapsed={collapsed}>
-            <div className={cn(
-              'flex items-center rounded-lg transition-all',
-              collapsed ? 'justify-center p-1' : 'gap-3 px-3 py-2 bg-sidebar-accent/50 mb-2'
-            )}>
-              <div className={cn(
-                'rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-white font-bold flex-shrink-0 shadow-sm',
-                collapsed ? 'w-8 h-8 text-xs' : 'w-8 h-8 text-xs'
-              )}>
-                {user?.full_name?.[0] || user?.email?.[0] || '?'}
-              </div>
-              {!collapsed && (
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-sidebar-foreground truncate leading-tight">{user?.full_name || 'User'}</p>
-                  <p className="text-[10px] text-muted-foreground truncate">{user?.email || ''}</p>
+        <div className={cn('transition-all duration-300', collapsed ? 'p-2' : 'p-3')} ref={profileMenuRef}>
+          <Tooltip content="Profile Options" collapsed={collapsed}>
+            <div className="relative">
+              <div
+                onClick={() => collapsed && setProfileMenuOpen(!profileMenuOpen)}
+                className={cn(
+                  'flex items-center rounded-lg transition-all',
+                  collapsed ? 'justify-center p-1 cursor-pointer hover:bg-sidebar-accent/50' : 'gap-3 px-3 py-2 bg-sidebar-accent/50 mb-2'
+                )}
+              >
+                <div className={cn(
+                  'rounded-full bg-primary flex items-center justify-center text-primary-foreground font-bold flex-shrink-0 shadow-sm',
+                  collapsed ? 'w-8 h-8 text-xs' : 'w-8 h-8 text-xs'
+                )}>
+                  {user?.full_name?.[0] || user?.email?.[0] || '?'}
                 </div>
-              )}
+                {!collapsed && (
+                  <>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium text-sidebar-foreground truncate leading-tight">{user?.full_name || 'User'}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{user?.email || ''}</p>
+                    </div>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        setProfileMenuOpen(!profileMenuOpen)
+                      }}
+                      className="p-1 rounded-md hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
+                      aria-label="User actions"
+                      aria-expanded={profileMenuOpen}
+                    >
+                      <MoreVertical className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Dropdown Menu */}
+              <AnimatePresence>
+                {profileMenuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
+                    animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
+                    className={cn(
+                      "absolute bg-popover text-popover-foreground border border-border rounded-xl shadow-elevated p-1.5 z-50 min-w-[200px]",
+                      collapsed ? "left-full bottom-2 ml-2 origin-left" : "bottom-full left-0 mb-2 w-full origin-bottom-left"
+                    )}
+                  >
+                    <div className="px-2.5 py-1.5 border-b border-border/60">
+                      <p className="text-xs font-semibold text-foreground truncate">{user?.full_name || 'User'}</p>
+                      <p className="text-[10px] text-muted-foreground truncate capitalize">{user?.role?.replace(/_/g, ' ') || 'Student'}</p>
+                    </div>
+                    <div className="h-1" />
+                    <Link
+                      href="/settings"
+                      onClick={() => setProfileMenuOpen(false)}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                    >
+                      <Settings className="w-4 h-4" />
+                      <span>Account Settings</span>
+                    </Link>
+                    <Link
+                      href="/chat"
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        closeMobile()
+                      }}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                    >
+                      <HelpCircle className="w-4 h-4" />
+                      <span>Help & Support</span>
+                    </Link>
+                    <div className="my-1 border-t border-border/60" />
+                    <button
+                      onClick={() => {
+                        setProfileMenuOpen(false)
+                        handleLogout()
+                      }}
+                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-all text-left"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
-          </Tooltip>
-          <Tooltip content="Help & Support" collapsed={collapsed}>
-            <Link
-              href="/chat"
-              onClick={closeMobile}
-              className={cn(
-                'flex items-center gap-3 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent transition-all duration-200 mb-1',
-                collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
-              )}
-              aria-label="Help & Support"
-            >
-              <HelpCircle className="w-4 h-4 flex-shrink-0" />
-              {!collapsed && <span className="text-sm">Help & Support</span>}
-            </Link>
-          </Tooltip>
-          <Tooltip content="Sign Out" collapsed={collapsed}>
-            <button
-              onClick={handleLogout}
-              className={cn(
-                'flex items-center gap-3 rounded-lg text-muted-foreground hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-all duration-200 w-full',
-                collapsed ? 'justify-center p-2.5' : 'px-3 py-2'
-              )}
-              aria-label="Sign Out"
-            >
-              <LogOut className="w-4 h-4 flex-shrink-0" />
-              {!collapsed && <span className="text-sm">Sign Out</span>}
-            </button>
           </Tooltip>
         </div>
       </div>

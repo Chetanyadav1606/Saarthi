@@ -173,7 +173,7 @@ async def run_agent(
     """
     import uuid as uuid_mod
     from datetime import datetime, timezone
-    from app.services.input_sanitizer import sanitize_message
+    from app.services.conversation.input_sanitizer import sanitize_message
 
     graph = get_agent_graph()
 
@@ -242,10 +242,11 @@ async def run_agent(
 
     # Run the graph
     try:
-        result = await graph.ainvoke(initial_state)
+        config = {"recursion_limit": 15, "configurable": {"thread_id": conv_id}}
+        result = await graph.ainvoke(initial_state, config)
 
         return {
-            "response": result.get("response", "I'm sorry, I couldn't process your request."),
+            "response": result.get("response") or "I'm sorry, I couldn't process your request.",
             "intent": result.get("intent", "unknown"),
             "query_category": result.get("query_category"),
             "confidence": result.get("confidence", 0.0),
@@ -256,6 +257,9 @@ async def run_agent(
         }
 
     except Exception as e:
+        import traceback
+        error_msg = f"Graph execution error: {str(e)}"
+        print(traceback.format_exc())
         return {
             "response": (
                 "I encountered an unexpected error while processing your request. "
@@ -266,5 +270,5 @@ async def run_agent(
             "sources": [],
             "context": {},
             "messages": [],
-            "error": f"Graph execution error: {str(e)}",
+            "error": error_msg,
         }

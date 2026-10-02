@@ -1,6 +1,6 @@
 import asyncio
-from app.services.document_extractor import document_extractor
-from app.services.ocr_service import ocr_service
+from app.services.extraction.document_extractor import document_extractor
+from app.services.ocr.ocr_service import ocr_service
 
 async def main():
     import json

@@ -1,27 +1,65 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Calendar, Clock, User, Check, X, Plus } from 'lucide-react'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Calendar, Clock, User, Check, X, Plus, Loader2 } from 'lucide-react'
+import AppShell from '@/components/AppShell'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function CoordinatorInterviews() {
-  const [interviews, setInterviews] = useState([
-    { id: 1, student: 'Rahul Sharma', program: 'Computer Engineering', date: '2026-05-20', time: '10:00 AM', status: 'scheduled', panel: 'Dr. Mehta, Prof. Singh' },
-    { id: 2, student: 'Priya Patel', program: 'Information Technology', date: '2026-05-20', time: '11:30 AM', status: 'scheduled', panel: 'Prof. Joshi, Dr. Kulkarni' },
-    { id: 3, student: 'Amit Verma', program: 'Electronics', date: '2026-05-21', time: '9:00 AM', status: 'pending', panel: 'TBD' },
-    { id: 4, student: 'Sneha Gupta', program: 'Computer Engineering', date: '2026-05-21', time: '2:00 PM', status: 'completed', panel: 'Dr. Mehta, Prof. Singh' },
-  ])
+  const [interviews, setInterviews] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
+  const [actionLoading, setActionLoading] = useState(null)
 
-  const handleStatus = (id, status) => {
-    setInterviews(prev => prev.map(i => i.id === id ? { ...i, status } : i))
+  useEffect(() => {
+    async function load() {
+      try {
+        const token = localStorage.getItem('token')
+        const res = await fetch(`${API_BASE}/coordinator/interviews`, { headers: { Authorization: `Bearer ${token}` } })
+        if (res.ok) {
+          setInterviews(await res.json())
+        } else {
+          setError('Failed to load interviews')
+        }
+      } catch (e) {
+        console.error(e)
+        setError('Network error occurred')
+      } finally {
+        setLoading(false)
+      }
+    }
+    load()
+  }, [])
+
+  const handleStatus = async (id, status) => {
+    setActionLoading(id)
+    try {
+      const token = localStorage.getItem('token')
+      const res = await fetch(`${API_BASE}/coordinator/interviews/${id}/status`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+      if (res.ok) {
+        setInterviews(prev => prev.map(i => i.id === id ? { ...i, status } : i))
+      }
+    } catch (e) {
+      console.error(e)
+    } finally {
+      setActionLoading(null)
+    }
   }
 
   const statusMap = { scheduled: 'info', pending: 'warning', completed: 'success', cancelled: 'destructive' }
 
   return (
-    <div className="space-y-6">
+    <AppShell>
+      <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-foreground">Interview Management</h1>
@@ -66,12 +104,28 @@ export default function CoordinatorInterviews() {
                 </tr>
               </thead>
               <tbody>
-                {interviews.map((iv) => (
+                {loading && (
+                  <tr>
+                    <td colSpan={7} className="py-6 px-4">
+                      <div className="space-y-3">
+                        <Skeleton className="h-6 w-full" />
+                        <Skeleton className="h-6 w-full" />
+                        <Skeleton className="h-6 w-full" />
+                      </div>
+                    </td>
+                  </tr>
+                )}
+                {error && (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-red-500">{error}</td>
+                  </tr>
+                )}
+                {!loading && !error && interviews.map((iv) => (
                   <tr key={iv.id} className="border-b hover:bg-accent/30 transition-colors">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2">
                         <User className="w-4 h-4 text-muted-foreground" />
-                        <span className="font-medium text-foreground">{iv.student}</span>
+                        <span className="font-medium text-foreground">{iv.student_name || iv.student}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4 text-muted-foreground">{iv.program}</td>
@@ -94,14 +148,18 @@ export default function CoordinatorInterviews() {
                     <td className="py-3 px-4 text-right">
                       {iv.status === 'scheduled' && (
                         <div className="flex justify-end gap-1">
-                          <Button size="sm" variant="ghost" className="text-emerald-600 h-8 w-8 p-0" onClick={() => handleStatus(iv.id, 'completed')} title="Mark completed"><Check className="w-4 h-4" /></Button>
-                          <Button size="sm" variant="ghost" className="text-red-600 h-8 w-8 p-0" onClick={() => handleStatus(iv.id, 'cancelled')} title="Cancel"><X className="w-4 h-4" /></Button>
+                          <Button size="sm" variant="ghost" disabled={actionLoading === iv.id} className="text-emerald-600 h-8 w-8 p-0" onClick={() => handleStatus(iv.id, 'completed')} title="Mark completed">
+                            {actionLoading === iv.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                          </Button>
+                          <Button size="sm" variant="ghost" disabled={actionLoading === iv.id} className="text-red-600 h-8 w-8 p-0" onClick={() => handleStatus(iv.id, 'cancelled')} title="Cancel">
+                            {actionLoading === iv.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />}
+                          </Button>
                         </div>
                       )}
                     </td>
                   </tr>
                 ))}
-                {interviews.length === 0 && (
+                {!loading && !error && interviews.length === 0 && (
                   <tr><td colSpan={7} className="py-12 text-center text-muted-foreground">No interviews scheduled</td></tr>
                 )}
               </tbody>
@@ -110,5 +168,6 @@ export default function CoordinatorInterviews() {
         </CardContent>
       </Card>
     </div>
+    </AppShell>
   )
 }

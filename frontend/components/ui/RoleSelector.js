@@ -5,11 +5,11 @@ import { GraduationCap, Shield, ClipboardList, Users, Terminal } from 'lucide-re
 import { cn } from '@/lib/utils'
 
 const roles = [
-  { id: 'student', label: 'Student', icon: GraduationCap, description: 'Apply for admission', color: 'from-indigo-500 to-purple-600' },
-  { id: 'admin', label: 'Admin', icon: Shield, description: 'Manage operations', color: 'from-blue-500 to-cyan-600' },
-  { id: 'department_coordinator', label: 'Coordinator', icon: ClipboardList, description: 'Department oversight', color: 'from-emerald-500 to-teal-600' },
-  { id: 'mentor', label: 'Mentor', icon: Users, description: 'Guide students', color: 'from-amber-500 to-orange-600' },
-  { id: 'system_admin', label: 'System Admin', icon: Terminal, description: 'Platform control', color: 'from-rose-500 to-pink-600' },
+  { id: 'student', label: 'Student', icon: GraduationCap, description: 'Apply for admission' },
+  { id: 'admin', label: 'Admin', icon: Shield, description: 'Manage operations' },
+  { id: 'department_coordinator', label: 'Coordinator', icon: ClipboardList, description: 'Department oversight' },
+  { id: 'mentor', label: 'Mentor', icon: Users, description: 'Guide students' },
+  { id: 'system_admin', label: 'System Admin', icon: Terminal, description: 'Platform control' },
 ]
 
 const container = {
@@ -49,8 +49,8 @@ export default function RoleSelector({ selected, onChange, compact }) {
             )}
           >
             <div className={cn(
-              'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 bg-gradient-to-br text-white',
-              isSelected ? role.color : 'from-slate-200 to-slate-300 dark:from-slate-700 dark:to-slate-600'
+              'w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0',
+              isSelected ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
             )}>
               <Icon className="w-4 h-4" />
             </div>

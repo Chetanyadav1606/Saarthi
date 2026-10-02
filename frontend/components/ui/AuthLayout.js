@@ -23,9 +23,9 @@ export default function AuthLayout({ children, title, subtitle }) {
   useEffect(() => { setMounted(true) }, []) // eslint-disable-line react-hooks/set-state-in-effect
 
   return (
-    <div className="min-h-screen flex bg-gradient-to-br from-slate-50 via-indigo-50/30 to-slate-50 dark:from-slate-950 dark:via-indigo-950/20 dark:to-slate-950">
+    <div className="min-h-screen flex bg-background">
       {/* Brand Panel - Left */}
-      <div className="hidden lg:flex lg:w-[480px] xl:w-[520px] flex-col relative overflow-hidden bg-gradient-to-br from-indigo-950 via-indigo-900 to-purple-950">
+      <div className="hidden lg:flex lg:w-[480px] xl:w-[520px] flex-col relative overflow-hidden bg-indigo-950">
         {/* Animated background blobs */}
         {mounted && floatingElements.map((el, i) => (
           <motion.div
@@ -112,12 +112,15 @@ export default function AuthLayout({ children, title, subtitle }) {
       {/* Form Panel - Right */}
       <div className="flex-1 flex items-center justify-center p-4 sm:p-8 relative overflow-hidden">
         {/* Mobile brand header */}
-        <div className="absolute top-0 left-0 right-0 lg:hidden">
+        <div className="absolute top-0 left-0 right-0 lg:hidden border-b border-border bg-primary/5">
           <div className="flex items-center gap-2.5 p-4">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-indigo-600 to-purple-600 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
               <span className="text-white font-bold text-sm">S</span>
             </div>
-            <span className="text-sm font-semibold text-slate-900 dark:text-white">Saarthi</span>
+            <div>
+              <span className="text-sm font-semibold text-foreground">Saarthi</span>
+              <p className="text-[10px] text-muted-foreground leading-tight">AI-Powered Onboarding Platform</p>
+            </div>
           </div>
         </div>
 

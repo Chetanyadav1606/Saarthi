@@ -45,12 +45,13 @@ After `python -m app.seed`:
 
 ## Architecture
 
-- **No LLM in agents** — deterministic keyword/regex routing. Ollama only for embeddings + OCR.
+- **No LLM in agents** — deterministic keyword/regex routing. Ollama only for embeddings.
 - **LangGraph:** `supervisor` → 7 agents → `END`. `admission_verification` loops back for multi-turn interviews.
-- **AgentState:** 43-field TypedDict. Adding fields = update `state.py` + `graph.py:run_agent()`. Bump `GRAPH_BUILD_ID` on topology changes.
-- **Doc pipeline:** Upload → `UPLOADED` → "Start Extraction" → OCR → `EXTRACTION_COMPLETED` → admin → `VERIFIED`/`REJECTED`.
-- **PaddleOCR only.** Conf < 0.5 → admin review.
-- **14 routers** under `/api/v1`, all async + JWT.
+- **AgentState:** 54-field TypedDict. Adding fields = update `state.py` + `graph.py:run_agent()`. Bump `GRAPH_BUILD_ID` on topology changes.
+- **Doc pipeline:** Upload → Quality Gate → PaddleOCR → Regex Extraction → Normalization → 3-Stage Validation → Merge → Auto-fill. No VLM/LLM involved.
+- **PaddleOCR only** (no Tesseract, no VLM). CPU, `paddlepaddle==2.6.2`. Conf < 0.5 → admin review.
+- **15 routers** under `/api/v1`, all async + JWT.
+- **6 services subdirs**: `ocr/`, `extraction/`, `core/`, `admission/`, `auth/`, `conversation/`, `knowledge/`.
 
 ## Framework Quirks
 

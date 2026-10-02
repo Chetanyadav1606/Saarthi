@@ -80,6 +80,8 @@ class UserRead(BaseModel):
     admission_status: AdmissionStatus = AdmissionStatus.NOT_APPLIED
     mentor_id: Optional[uuid.UUID] = None
     is_system_admin: bool = False
+    fee_quota: Optional[str] = None
+    hostel_room_type: Optional[str] = None
     created_at: datetime
     student_count: Optional[int] = 0
 
@@ -96,6 +98,8 @@ class UserUpdate(BaseModel):
     role: Optional[UserRole] = None
     admission_status: Optional[AdmissionStatus] = None
     mentor_id: Optional[uuid.UUID] = None
+    fee_quota: Optional[str] = None
+    hostel_room_type: Optional[str] = None
 
 
 # --- Permission Schemas ---

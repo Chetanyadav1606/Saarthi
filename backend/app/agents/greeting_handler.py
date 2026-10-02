@@ -7,7 +7,7 @@ Fast, deterministic, and saves Ollama calls for real queries.
 
 import random
 from app.agents.state import AgentState
-from app.services.input_sanitizer import sanitize_message
+from app.services.conversation.input_sanitizer import sanitize_message
 
 
 GREETING_RESPONSES = [

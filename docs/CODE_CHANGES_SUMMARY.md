@@ -337,7 +337,7 @@ backend/app/
 
 ### Documentation
 - [x] FRONTEND_REDESIGN.md - Comprehensive guide
-- [x] QUICK_START.md - Quick start guide
+- [x] QUICKSTART.md - Quick start guide
 - [x] CODE_CHANGES_SUMMARY.md - This file
 - [x] Inline code comments
 - [x] Component documentation
@@ -382,7 +382,16 @@ backend/app/
 
 ## 📝 Version History
 
-### Version 2.0 (Current)
+### Version 3.0 (Current — Jul 2026)
+- Phase 11 extraction pipeline rewrite (PaddleOCR primary, VLM fallback)
+- Document merge endpoint for unified student profile
+- 5 core extraction schemas with field-level validation
+- Image quality gate on upload
+- 35 document types with per-category required-doc lists (6 categories)
+- Complete admission workflow with working chat integration
+- Architecture audit & hardening
+
+### Version 2.0 (May 2026)
 - Complete frontend redesign
 - Authentication system implementation
 - Modern UI/UX with Tailwind CSS
@@ -413,5 +422,5 @@ The application now provides an excellent user experience with a clean, professi
 
 ---
 
-**Last Updated**: May 2026
+**Last Updated**: Jul 2026
 **Status**: ✅ Complete and Ready for Testing

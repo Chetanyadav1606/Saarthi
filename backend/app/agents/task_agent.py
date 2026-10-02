@@ -6,8 +6,8 @@ No LLM/Ollama dependency. All responses are built from database data directly.
 import uuid
 from datetime import datetime
 from app.agents.state import AgentState
-from app.services.task_service import get_user_tasks, get_onboarding_progress
-from app.services.input_sanitizer import sanitize_message
+from app.services.core.task_service import get_user_tasks, get_onboarding_progress
+from app.services.conversation.input_sanitizer import sanitize_message
 from app.database import async_session
 
 

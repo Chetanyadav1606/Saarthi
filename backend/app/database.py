@@ -63,7 +63,7 @@ async def init_db():
 
     # Seed RBAC roles and permissions
     try:
-        from app.services.rbac_service import (
+        from app.services.auth.rbac_service import (
             seed_default_roles, seed_permissions, seed_role_permissions,
         )
 
