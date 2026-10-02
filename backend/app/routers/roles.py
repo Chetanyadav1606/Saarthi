@@ -1,12 +1,13 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
 from app.middleware.auth import require_admin, require_system_admin, get_current_user
 from app.models.user import User, UserRole
-from app.models.role import Role, Permission
+from app.models.role import Role, Permission, RolePermission, UserRoleLink
 from app.schemas.user import RoleRead, PermissionRead
 from app.services.auth.rbac_service import (
     seed_default_roles, seed_permissions, seed_role_permissions,
@@ -54,9 +55,9 @@ async def get_my_roles_and_permissions(
 @router.post("/seed")
 async def seed_rbac(
     session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_system_admin),
+    _admin: User = Depends(require_admin),
 ):
-    """Seed default roles, permissions, and role-permission mappings (system admin only)."""
+    """Seed default roles, permissions, and role-permission mappings."""
     try:
         await seed_default_roles(session)
         await seed_permissions(session)
@@ -76,10 +77,8 @@ async def assign_role_to_user_endpoint(
     user_id: uuid.UUID,
     role_name: str,
     session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_system_admin),
+    _admin: User = Depends(require_admin),
 ):
-    if role_name == UserRole.SYSTEM_ADMIN.value and _admin.role != UserRole.SYSTEM_ADMIN:
-        raise HTTPException(status_code=403, detail="Only a system admin can grant system_admin")
     user = await session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")

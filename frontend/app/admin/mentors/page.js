@@ -7,10 +7,15 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Users, Plus, Loader2, UserPlus } from 'lucide-react'
-import BackButton from '@/components/BackButton'
-import { admin as adminApi } from '@/lib/api'
+import AppShell from '@/components/AppShell'
+
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
 
 export default function AdminMentors() {
+  return <AppShell><AdminMentorsContent /></AppShell>
+}
+
+function AdminMentorsContent() {
   const [mentors, setMentors] = useState([])
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
@@ -20,47 +25,68 @@ export default function AdminMentors() {
   const [assigning, setAssigning] = useState(false)
   const [assignMode, setAssignMode] = useState('student')
 
-  async function loadData() {
-    try {
-      const [mentorsData, studentsData] = await Promise.all([
-        adminApi.listMentors(),
-        adminApi.listUsers({ role: 'student' }),
-      ])
-      setMentors(mentorsData)
-      setStudents(studentsData)
-    } catch (e) { console.error(e) }
-  }
-
   useEffect(() => {
-    async function init() {
-      await loadData()
-      setLoading(false)
+    async function load() {
+      try {
+        const token = localStorage.getItem('token')
+        const headers = { Authorization: `Bearer ${token}` }
+        const [mentorsRes, studentsRes] = await Promise.all([
+          fetch(`${API_BASE}/admin/mentors`, { headers }),
+          fetch(`${API_BASE}/admin/users?role=student`, { headers }),
+        ])
+        if (mentorsRes.ok) setMentors(await mentorsRes.json())
+        if (studentsRes.ok) setStudents(await studentsRes.json())
+      } catch (e) { console.error(e) } finally {
+        setLoading(false)
+      }
     }
-    init()
+    load()
   }, [])
 
   async function handleAssign() {
     if (assignMode === 'student' && selectedStudent && selectedMentor) {
       setAssigning(true)
       try {
-        await adminApi.assignMentor(selectedStudent, selectedMentor)
-        setShowModal(false)
-        setSelectedStudent('')
-        setSelectedMentor('')
-        await loadData()
+        const token = localStorage.getItem('token')
+        const res = await fetch(`${API_BASE}/admin/users/${selectedStudent}/assign-mentor?mentor_id=${selectedMentor}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (res.ok) {
+          setShowModal(false)
+          setSelectedStudent('')
+          setSelectedMentor('')
+          const [mentorsRes, studentsRes] = await Promise.all([
+            fetch(`${API_BASE}/admin/mentors`, { headers: { Authorization: `Bearer ${token}` } }),
+            fetch(`${API_BASE}/admin/users?role=student`, { headers: { Authorization: `Bearer ${token}` } }),
+          ])
+          if (mentorsRes.ok) setMentors(await mentorsRes.json())
+          if (studentsRes.ok) setStudents(await studentsRes.json())
+        }
       } catch (e) { console.error(e) } finally {
         setAssigning(false)
       }
     } else if (assignMode === 'bulk' && selectedMentor) {
       setAssigning(true)
       try {
+        const token = localStorage.getItem('token')
         const unassigned = students.filter(s => !s.mentor_id)
-        await Promise.all(unassigned.map(student =>
-          adminApi.assignMentor(student.id, selectedMentor).catch(e => console.error(e))
-        ))
+        let success = 0
+        for (const student of unassigned) {
+          const res = await fetch(`${API_BASE}/admin/users/${student.id}/assign-mentor?mentor_id=${selectedMentor}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          if (res.ok) success++
+        }
         setShowModal(false)
         setSelectedMentor('')
-        await loadData()
+        const [mentorsRes, studentsRes] = await Promise.all([
+          fetch(`${API_BASE}/admin/mentors`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_BASE}/admin/users?role=student`, { headers: { Authorization: `Bearer ${token}` } }),
+        ])
+        if (mentorsRes.ok) setMentors(await mentorsRes.json())
+        if (studentsRes.ok) setStudents(await studentsRes.json())
       } catch (e) { console.error(e) } finally {
         setAssigning(false)
       }
@@ -72,12 +98,9 @@ export default function AdminMentors() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <BackButton />
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentors</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">Manage faculty mentors</p>
-          </div>
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentors</h1>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Manage faculty mentors</p>
         </div>
         <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Assign Mentor</Button>
       </div>
