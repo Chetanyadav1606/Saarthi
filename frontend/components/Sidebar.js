@@ -64,6 +64,7 @@ const NAV_CONFIG = {
     items: [
       { key: 'dashboard', href: '/mentor', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/mentor/students', label: 'Assigned Students', icon: Users },
+      { key: 'schedule', href: '/mentor/schedule', label: 'Meetings', icon: Calendar },
       { key: 'notes', href: '/mentor/notes', label: 'Mentor Notes', icon: FileText },
       { key: 'tickets', href: '/mentor/tickets', label: 'Active Tickets', icon: Bell },
       { key: 'messages', href: '/messages', label: 'Messages', icon: MessageSquare },
@@ -75,7 +76,8 @@ const NAV_CONFIG = {
     items: [
       { key: 'overview', href: '/system-admin', label: 'System Overview', icon: LayoutDashboard },
       { key: 'users', href: '/system-admin/users', label: 'Users', icon: Users },
-      { key: 'roles', href: '/system-admin/roles', label: 'Roles & Permissions', icon: Key },
+      { key: 'roles', href: '/system-admin/roles', label: 'Roles', icon: Key },
+      { key: 'permissions', href: '/system-admin/permissions', label: 'Permissions', icon: Shield },
       { key: 'audit', href: '/system-admin/audit', label: 'Audit Logs', icon: ClipboardList },
       { key: 'monitoring', href: '/system-admin/monitoring', label: 'System Health', icon: Activity },
       { key: 'settings', href: '/system-admin/settings', label: 'Platform Settings', icon: Settings },

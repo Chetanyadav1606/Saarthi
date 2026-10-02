@@ -26,9 +26,9 @@ export default function AdminKnowledgePage() {
   }
 
   useEffect(() => {
-    if (user && user.role !== 'admin' && user.role !== 'system_admin') {
+    if (user && user.role !== 'admin') {
       router.push('/dashboard')
-    } else if (user) {
+    } else {
       loadEntries() // eslint-disable-line react-hooks/set-state-in-effect
     }
   }, [user]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -36,7 +36,8 @@ export default function AdminKnowledgePage() {
   const handleAddEntry = async (e) => {
     e.preventDefault()
     try {
-      await knowledge.create(newEntry)
+      const { knowledge: knowledgeApi } = await import('@/lib/api')
+      await knowledgeApi.post('/entries', newEntry)
       setNewEntry({ question: '', answer: '', category: 'general' })
       loadEntries()
     } catch (err) {
