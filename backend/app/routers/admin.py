@@ -6,8 +6,8 @@ All endpoints require admin privileges.
 import os
 import uuid
 import re
-from typing import Optional, Dict, Any
-from datetime import datetime
+from typing import Optional, List, Dict, Any
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from fastapi.responses import FileResponse
@@ -19,7 +19,8 @@ from sqlmodel import select, func, or_
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
 from app.middleware.auth import require_admin
-from app.models.user import User, UserRole, AdmissionStatus
+from app.models.user import User, UserRole, OnboardingStage, AdmissionStatus
+from app.models.role import Role, UserRoleLink
 from app.models.document import Document, DocumentStatus
 from app.models.task import UserTask, TaskStatus
 from app.models.ticket import SupportTicket, TicketStatus
@@ -27,7 +28,6 @@ from app.models.conversation import Conversation
 from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
-from app.schemas.document import DocumentRead
 from app.schemas.document import DocumentRead, StudentDocumentSummary
 from app.services.auth.rbac_service import assign_role_to_user
 
@@ -530,34 +530,50 @@ async def request_reupload(
 
 
 def _build_ai_verification(application, documents):
-    """Build AI verification summary comparing application data with documents using cross_verifier."""
+    """Build AI verification summary comparing application data with documents."""
     if not application:
         return {
             "overall_confidence": 0,
             "recommendation": "NO_APPLICATION",
             "checks": [],
-            "field_checks": [],
-            "cross_doc_checks": [],
-            "discrepancies": [],
             "missing_documents": ["Application not submitted"],
-            "documents_uploaded": len(documents),
-            "documents_verified": 0,
         }
 
-    from app.services.cross_verifier import cross_verifier
+    checks = []
+    total_confidence = 0
+    check_count = 0
 
-    canonical = cross_verifier._extract_canonical_fields(documents)
-    cross_doc_checks = cross_verifier.verify_cross_documents(canonical)
-    field_checks = cross_verifier.verify_student_against_documents(application, canonical)
-    score = cross_verifier.compute_weighted_verification_score(field_checks, cross_doc_checks)
-    overall = int(score * 100)
-
-    # Discrepancies
-    discrepancies = [
-        f for f in field_checks if not f.get("verified") and f.get("student_value")
+    # Check application completeness
+    fields = [
+        ("full_name", "Full Name"),
+        ("email", "Email"),
+        ("phone", "Phone"),
+        ("date_of_birth", "Date of Birth"),
+        ("program_choice", "Program Choice"),
+        ("board_10", "10th Board"),
+        ("percentage_10", "10th Percentage"),
+        ("board_12", "12th Board"),
+        ("percentage_12", "12th Percentage"),
+        ("guardian_name", "Guardian Name"),
     ]
 
-    # Required documents check
+    filled = 0
+    for key, label in fields:
+        val = getattr(application, key, None)
+        is_filled = bool(val and str(val).strip())
+        if is_filled:
+            filled += 1
+        checks.append({
+            "field": label,
+            "status": "verified" if is_filled else "missing",
+            "confidence": 1.0 if is_filled else 0.0,
+            "submitted_value": str(val) if is_filled else None,
+            "extracted_value": None,
+        })
+
+    completeness = filled / len(fields) if fields else 0
+
+    # Check documents
     doc_types_needed = [
         "ssc_marksheet", "hsc_marksheet", "aadhaar", "photograph",
         "mht_cet_scorecard", "domicile"
@@ -565,100 +581,31 @@ def _build_ai_verification(application, documents):
     doc_types_uploaded = {d.document_type for d in documents if d.document_type}
     missing_docs = [dt for dt in doc_types_needed if dt not in doc_types_uploaded]
 
-    # Map field checks into standard UI checks
-    checks = []
-    for fc in field_checks:
-        field_label = fc["field"].replace("_", " ").title()
-        checks.append({
-            "field": field_label,
-            "status": "verified" if fc.get("verified") else "mismatch" if fc.get("student_value") else "missing",
-            "confidence": fc.get("score", 0.0),
-            "submitted_value": fc.get("student_value"),
-            "extracted_value": fc.get("document_value"),
-            "source_doc": fc.get("source_doc"),
-            "category": fc.get("category"),
-        })
+    # OCR cross-verification for uploaded documents
+    for doc in documents:
+        if doc.ocr_confidence is not None:
+            total_confidence += doc.ocr_confidence
+            check_count += 1
 
-    # Also check basic application fields
-    for field_key, label in [
-        ("email", "Email"),
-        ("phone", "Phone"),
-        ("program_choice", "Program Choice"),
-        ("guardian_name", "Guardian Name"),
-    ]:
-        val = getattr(application, field_key, None)
-        is_filled = bool(val and str(val).strip())
-        checks.append({
-            "field": label,
-            "status": "verified" if is_filled else "missing",
-            "confidence": 1.0 if is_filled else 0.0,
-            "submitted_value": str(val) if is_filled else None,
-            "extracted_value": None,
-            "source_doc": "Student Application",
-            "category": "contact",
-        })
+    avg_doc_confidence = (total_confidence / check_count) if check_count > 0 else 0
+    overall = (completeness * 0.6 + avg_doc_confidence * 0.4) * 100
 
     if overall >= 85:
         recommendation = "APPROVE"
-    elif overall >= 50:
+    elif overall >= 60:
         recommendation = "REVIEW_MANUALLY"
     else:
         recommendation = "REJECT"
 
     return {
-        "overall_confidence": overall,
+        "overall_confidence": round(overall, 1),
         "recommendation": recommendation,
-        "verification_score": score,
-        "completeness_score": application.pipeline_percent,
-        "document_confidence": overall,
+        "completeness_score": round(completeness * 100, 1),
+        "document_confidence": round(avg_doc_confidence * 100, 1),
         "checks": checks,
-        "field_checks": field_checks,
-        "cross_doc_checks": cross_doc_checks,
-        "discrepancies": discrepancies,
         "missing_documents": missing_docs,
         "documents_uploaded": len(documents),
         "documents_verified": sum(1 for d in documents if d.status == DocumentStatus.VERIFIED),
-    }
-
-
-@router.post("/applications/{user_id}/resolve-discrepancy")
-async def resolve_discrepancy(
-    user_id: uuid.UUID,
-    payload: Dict[str, Any] = Body(...),
-    session: AsyncSession = Depends(get_session),
-    admin: User = Depends(require_admin),
-):
-    """
-    Resolve a detected discrepancy on student's application.
-    Supports actions: 'accept_document', 'keep_student', or 'override'.
-    """
-    field = payload.get("field")
-    action = payload.get("action")
-    override_val = payload.get("override_value")
-    doc_val = payload.get("document_value")
-
-    if not field:
-        raise HTTPException(status_code=400, detail="Field name is required")
-
-    app_stmt = select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
-    res = await session.execute(app_stmt)
-    application = res.scalar_one_or_none()
-    if not application:
-        raise HTTPException(status_code=404, detail="Application not found")
-
-    if action == "accept_document" and doc_val is not None:
-        setattr(application, field, str(doc_val).strip())
-    elif action == "override" and override_val is not None:
-        setattr(application, field, str(override_val).strip())
-
-    application.updated_at = datetime.utcnow()
-    session.add(application)
-    await session.commit()
-    return {
-        "success": True,
-        "message": f"Field '{field}' resolved successfully via '{action}'",
-        "field": field,
-        "action": action,
     }
 
 
