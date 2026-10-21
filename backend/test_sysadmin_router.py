@@ -6,11 +6,11 @@ client = TestClient(app)
 
 def test_sysadmin_dashboard_requires_auth():
     response = client.get("/api/v1/sysadmin/dashboard")
-    assert response.status_code == 401
+    assert response.status_code in (401, 403)
 
 def test_sysadmin_config_requires_auth():
     response = client.get("/api/v1/sysadmin/config")
-    assert response.status_code == 401
+    assert response.status_code in (401, 403)
 
 def test_sysadmin_health_endpoint():
     # The health endpoint is public

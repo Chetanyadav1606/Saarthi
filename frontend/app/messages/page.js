@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import AppShell from '@/components/AppShell'
@@ -527,7 +528,7 @@ function ConversationList({ conversations, activeConvId, onSelect, loading, erro
   )
 }
 
-export default function MessagesPage() {
+function MessagesPage() {
   const { user } = useAuth()
 
   return (
@@ -536,3 +537,5 @@ export default function MessagesPage() {
     </AppShell>
   )
 }
+
+export default withStudentRoute(MessagesPage)

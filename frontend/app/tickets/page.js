@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -31,7 +32,7 @@ function statusLabel(s) {
   return String(s).replace(/_/g, ' ')
 }
 
-export default function StudentTickets() {
+function StudentTickets() {
   return <AppShell><StudentTicketsContent /></AppShell>
 }
 
@@ -377,3 +378,5 @@ function StudentTicketsContent() {
     </div>
   )
 }
+
+export default withStudentRoute(StudentTickets)

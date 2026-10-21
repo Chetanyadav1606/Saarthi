@@ -15,8 +15,8 @@ import {
   ArrowUp, ArrowDown, Mail, Phone
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { mentor as mentorApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
 const container = {
   hidden: { opacity: 0 },
@@ -31,13 +31,15 @@ const fadeUp = {
   show: { opacity: 1, y: 0 }
 }
 
-export default function MentorDashboard() {
+function MentorDashboard() {
   return (
     <AppShell>
       <MentorContent />
     </AppShell>
   )
 }
+
+export default withMentorRoute(MentorDashboard)
 
 function MentorContent() {
   const { user } = useAuth()
@@ -46,28 +48,34 @@ function MentorContent() {
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
 
-useEffect(() => {
+  useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [statsRes, studentsRes, notesRes] = await Promise.all([
-          fetch(`${API_BASE}/mentor/stats`, { headers }),
-          fetch(`${API_BASE}/mentor/students`, { headers }),
-          fetch(`${API_BASE}/mentor/notes`, { headers }),
+        const [statsData, studentsData, notesData] = await Promise.all([
+          mentorApi.stats(),
+          mentorApi.students(),
+          mentorApi.notes(),
         ])
-        if (statsRes.ok) setStats(await statsRes.json())
-        if (studentsRes.ok) setStudents(await studentsRes.json())
-        if (notesRes.ok) {
-          const notes = await notesRes.json()
-          if (notes.length > 0) {
-            const uniqueStudents = notes.slice(0, 5).map(n => ({
-              id: n.student_id,
-              full_name: n.student_name || 'Unknown',
-              email: n.student_email || '',
-            }))
-            setStudents(uniqueStudents)
+        setStats(statsData)
+        if (Array.isArray(studentsData) && studentsData.length > 0) {
+          setStudents(studentsData)
+        } else if (Array.isArray(notesData) && notesData.length > 0) {
+          const seen = new Set()
+          const uniqueStudents = []
+          for (const n of notesData) {
+            const sId = n.student_id || n.id
+            if (sId && !seen.has(sId)) {
+              seen.add(sId)
+              uniqueStudents.push({
+                id: sId,
+                full_name: n.student_name || n.full_name || 'Unknown',
+                email: n.student_email || n.email || '',
+              })
+            }
           }
+          setStudents(uniqueStudents)
+        } else {
+          setStudents([])
         }
       } catch (e) {
         console.error('Failed to load mentor data', e)
@@ -181,9 +189,9 @@ useEffect(() => {
               </div>
             ) : (
               <div className="divide-y divide-border">
-                {students.slice(0, 5).map((s) => (
+                {students.slice(0, 5).map((s, index) => (
                   <div
-                    key={s.id}
+                    key={s.id ? `student-${s.id}-${index}` : `student-${index}`}
                     className="flex items-center justify-between p-4 hover:bg-accent/30 transition-colors cursor-pointer"
                     onClick={() => router.push(`/mentor/students?id=${s.id}`)}
                   >
@@ -218,7 +226,6 @@ useEffect(() => {
       <motion.div variants={fadeUp} className="grid gap-6 lg:grid-cols-3">
         {[
           { href: '/mentor/notes', icon: FileText, label: 'Mentor Notes', desc: 'Add & review notes' },
-          { href: '/mentor/schedule', icon: Calendar, label: 'Meeting Schedule', desc: 'Manage sessions' },
           { href: '/mentor/students', icon: Activity, label: 'Track Progress', desc: 'Student performance' },
         ].map((action) => {
           const Icon = action.icon

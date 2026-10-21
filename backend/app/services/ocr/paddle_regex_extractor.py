@@ -185,7 +185,8 @@ LABEL_PATTERNS = {
         r"^\s*name\s+of\s+the\s+pupil\s+in\s+full[:\-]?\s*", re.IGNORECASE,
     ),
     "candidate_name": re.compile(
-        r"^\s*name\s+of\s+the\s+candidate[:\-]?\s*", re.IGNORECASE,
+        r"^\s*(?:name\s+of\s+the\s+candidate|candidate(?:'s)?\s+name)[:\-]?\s*",
+        re.IGNORECASE,
     ),
     "student_name": re.compile(
         r"^\s*student(?:'s)?\s+name\s*(?:of\s+the\s+student\s*)?[:\-]?\s*", re.IGNORECASE,
@@ -1016,7 +1017,7 @@ def extract_ssc(lines):
                     closest_val = right_blocks[0]["text"].strip()
                     if not _is_value_garbage(closest_val, "mother_name"):
                         value = closest_val
-            elif hint in ("student_name", "name"):
+            elif hint in ("student_name", "name", "candidate_name"):
                 right_blocks = [
                     l2 for l2 in sorted_l 
                     if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]
@@ -1276,7 +1277,7 @@ def extract_hsc(lines):
                     closest_val = right_blocks[0]["text"].strip()
                     if not _is_value_garbage(closest_val, "mother_name"):
                         value = closest_val
-            elif hint in ("student_name", "name"):
+            elif hint in ("student_name", "name", "candidate_name"):
                 right_blocks = [
                     l2 for l2 in sorted_l 
                     if l2 != l and abs(l2["y"] - l["y"]) <= 15 and l2["x"] > l["x"]

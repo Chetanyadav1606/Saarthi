@@ -7,6 +7,7 @@ import { Ticket, Loader2, MessageSquare, PlayCircle, CheckCircle } from 'lucide-
 import AppShell from '@/components/AppShell'
 import { useToast } from '@/components/ui/Toast'
 import { tickets as ticketsApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 import TicketActionsMenu from '@/components/TicketActionsMenu'
 import MessageUserDialog from '@/components/MessageUserDialog'
 import { formatRelativeTime } from '@/lib/time'
@@ -32,7 +33,7 @@ const FILTERS = [
   { key: 'resolved', label: 'Resolved' },
 ]
 
-export default function MentorTickets() {
+function MentorTickets() {
   return <AppShell><MentorTicketsContent /></AppShell>
 }
 
@@ -191,3 +192,5 @@ function MentorTicketsContent() {
     </div>
   )
 }
+
+export default withMentorRoute(MentorTickets)

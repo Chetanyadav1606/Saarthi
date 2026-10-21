@@ -14,7 +14,7 @@ import { Mail, Lock, User, Eye, EyeOff, Loader2, ArrowRight, ChromeIcon as Googl
 
 function PasswordStrength({ password }) {
   const checks = [
-    { label: '8+ characters', pass: password.length >= 8 },
+    { label: '8-16 characters', pass: password.length >= 8 && password.length <= 16 },
     { label: 'Uppercase', pass: /[A-Z]/.test(password) },
     { label: 'Number', pass: /[0-9]/.test(password) },
     { label: 'Special char', pass: /[^A-Za-z0-9]/.test(password) },
@@ -75,6 +75,22 @@ export default function SignupPage() {
     e.preventDefault()
     setError('')
 
+    if (password.length < 8 || password.length > 16) {
+      setError('Password must be between 8 and 16 characters')
+      return
+    }
+    if (!/[A-Z]/.test(password)) {
+      setError('Password must contain at least one uppercase letter')
+      return
+    }
+    if (!/[0-9]/.test(password)) {
+      setError('Password must contain at least one number')
+      return
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+      setError('Password must contain at least one special character')
+      return
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match')
       return
@@ -201,12 +217,13 @@ export default function SignupPage() {
                 <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
                 <Input
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Create a strong password"
+                  placeholder="Create a strong password (8-16 chars)"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pl-10 pr-10 h-11"
                   required
                   minLength={8}
+                  maxLength={16}
                 />
                 <button
                   type="button"
@@ -230,6 +247,7 @@ export default function SignupPage() {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   className="pl-10 h-11"
                   required
+                  maxLength={16}
                 />
               </div>
             </div>

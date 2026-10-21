@@ -5,12 +5,14 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Activity, Server, Database, Cpu, Wifi, Loader2, RefreshCw } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { systemHealth } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function SysAdminMonitoring() {
+function SysAdminMonitoring() {
   return <AppShell><SysAdminMonitoringContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SysAdminMonitoring)
 
 function SysAdminMonitoringContent() {
   const [health, setHealth] = useState(null)
@@ -21,13 +23,7 @@ function SysAdminMonitoringContent() {
     if (isRefresh) setRefreshing(true)
     else setLoading(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/health`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (res.ok) {
-        setHealth(await res.json())
-      }
+      setHealth(await systemHealth())
     } catch (e) {
       console.error('Failed to load health status', e)
     } finally {

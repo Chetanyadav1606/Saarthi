@@ -78,8 +78,10 @@ saarthi/
 │   │   │   ├── coordinator.py         # Coordinator functions
 │   │   │   └── sysadmin.py            # System admin
 │   │   ├── services/
-│   │   │   ├── ocr/                     # OCR engine + quality gate
-│   │   │   │   ├── ocr_service.py       # PaddleOCR init, process_document() entry point
+│   │   │   ├── ocr/                     # OCR engines + quality gate
+│   │   │   │   ├── pdf_text_layer.py     # Tier 0: PyMuPDF text-layer read + digital/scan verdict
+│   │   │   │   ├── glm_ocr_service.py    # Tier 1: GLM-OCR perception + Qwen 2.5 structured JSON
+│   │   │   │   ├── ocr_service.py       # Tier 2: PaddleOCR init, process_document() entry point
 │   │   │   │   ├── paddle_regex_extractor.py  # Denoise, classify, extract per doc type
 │   │   │   │   ├── image_quality.py     # Quality gate (TODO_CALIBRATE)
 │   │   │   │   ├── ocr_types.py         # TypedDicts: OcrResult, OcrPage, OcrLine

@@ -12,8 +12,8 @@ import {
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { ROLE_PERMISSIONS } from '@/lib/roles'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
 const ROLE_ICONS = {
   student: GraduationCap,
@@ -32,11 +32,11 @@ const ROLE_GRADIENTS = {
 }
 
 const ROLES_DATA = [
-  { name: 'student', description: 'Admission applicants and enrolled students', users: 245, system: false },
-  { name: 'admin', description: 'Admission operations managers, document verification', users: 8, system: false },
-  { name: 'mentor', description: 'Faculty mentors guiding assigned students', users: 25, system: false },
-  { name: 'department_coordinator', description: 'Department-level admission coordinators', users: 6, system: false },
-  { name: 'system_admin', description: 'Full platform administration and infrastructure', users: 2, system: true },
+  { name: 'student', description: 'Admission applicants and enrolled students', system: false },
+  { name: 'admin', description: 'Admission operations managers, document verification', system: false },
+  { name: 'mentor', description: 'Faculty mentors guiding assigned students', system: false },
+  { name: 'department_coordinator', description: 'Department-level admission coordinators', system: false },
+  { name: 'system_admin', description: 'Full platform administration and infrastructure', system: true },
 ]
 
 const ALL_PERMISSIONS = [
@@ -54,9 +54,11 @@ const ALL_PERMISSIONS = [
 const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.05 } } }
 const fadeUp = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } }
 
-export default function SysAdminRolesPage() {
+function SysAdminRolesPage() {
   return <AppShell><SysAdminRolesContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SysAdminRolesPage)
 
 function SysAdminRolesContent() {
   const router = useRouter()
@@ -68,23 +70,17 @@ function SysAdminRolesContent() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/sysadmin/roles`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          const data = await res.json()
-          const mapped = data.map(r => ({
-            name: r.name,
-            description: r.description || (ROLES_DATA.find(d => d.name === r.name)?.description || ''),
-            users: r.user_count,
-            system: r.is_system,
-          }))
-          setRolesData(mapped)
-        }
+        const data = await sysadminApi.roles()
+        const mapped = (data || []).map(r => ({
+          name: r.name,
+          description: r.description || (ROLES_DATA.find(d => d.name === r.name)?.description || ''),
+          users: r.user_count,
+          system: r.is_system,
+        }))
+        setRolesData(mapped)
       } catch (e) {
         console.error('Failed to load roles', e)
-        setRolesData(ROLES_DATA)
+        setRolesData(ROLES_DATA.map(d => ({ ...d, users: null })))
       } finally {
         setLoading(false)
       }
@@ -152,7 +148,7 @@ function SysAdminRolesContent() {
                       {role.system && (
                         <Badge variant="destructive" className="text-[10px]">System</Badge>
                       )}
-                      <Badge variant="secondary" className="text-[10px]">{role.users} users</Badge>
+                      <Badge variant="secondary" className="text-[10px]">{role.users ?? '—'} users</Badge>
                     </div>
                   </div>
                   <h3 className="text-base font-semibold text-foreground capitalize mb-0.5">

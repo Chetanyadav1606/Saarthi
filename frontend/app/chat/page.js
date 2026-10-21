@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useState, useRef, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -137,7 +138,7 @@ function TypingIndicator() {
   )
 }
 
-export default function ChatPage() {
+function ChatPage() {
   return <AppShell><Suspense fallback={null}><ChatContent /></Suspense></AppShell>
 }
 
@@ -481,3 +482,5 @@ function Mail(props) {
     </svg>
   )
 }
+
+export default withStudentRoute(ChatPage)

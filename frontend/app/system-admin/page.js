@@ -10,14 +10,13 @@ import AppShell from '@/components/AppShell'
 import {
   Users, Key, Shield, Activity, Database,
   RefreshCw, Lock, Terminal, Server, HardDrive,
-  Cpu, Zap, Globe, CheckCircle, AlertTriangle,
-  ChevronRight, Wifi, Clock, BarChart3, Download,
-  UserCog, FileText, AlertCircle, FolderOpen, Home,
-  Settings, Cog, Sliders
+  Cpu, Zap, Globe,
+  ChevronRight, Clock, FileText,
+  Settings
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { sysadmin as sysadminApi, systemHealth } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
 const container = {
   hidden: { opacity: 0 },
@@ -30,26 +29,6 @@ const container = {
 const fadeUp = {
   hidden: { opacity: 0, y: 16 },
   show: { opacity: 1, y: 0 }
-}
-
-const SERVICES = [
-  { name: 'API Gateway', icon: Globe, status: 'operational', uptime: '99.9%', latency: '12ms' },
-  { name: 'PostgreSQL DB', icon: Database, status: 'operational', uptime: '99.8%', latency: '3ms' },
-  { name: 'Vector Store (ChromaDB)', icon: HardDrive, status: 'operational', uptime: '99.5%', latency: '45ms' },
-  { name: 'Auth Service (JWT)', icon: Lock, status: 'operational', uptime: '99.9%', latency: '8ms' },
-  { name: 'Redis Cache', icon: Zap, status: 'degraded', uptime: '97.2%', latency: '2ms' },
-  { name: 'AI Pipeline (LangGraph)', icon: Cpu, status: 'operational', uptime: '99.7%', latency: '120ms' },
-  { name: 'File Storage', icon: Server, status: 'operational', uptime: '99.9%', latency: '25ms' },
-  { name: 'Email Service (SMTP)', icon: Mail, status: 'operational', uptime: '99.6%', latency: '180ms' },
-]
-
-function Mail(props) {
-  return (
-    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}>
-      <rect width="20" height="16" x="2" y="4" rx="2" />
-      <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-    </svg>
-  )
 }
 
 function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0, onClick }) {
@@ -79,9 +58,11 @@ function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay 
   )
 }
 
-export default function SystemAdminDashboard() {
+function SystemAdminDashboard() {
   return <AppShell><SystemAdminContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SystemAdminDashboard)
 
 function SystemAdminContent() {
   const { user } = useAuth()
@@ -95,18 +76,16 @@ function SystemAdminContent() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [dashRes, rolesRes, healthRes, configRes] = await Promise.all([
-          fetch(`${API_BASE}/sysadmin/dashboard`, { headers }),
-          fetch(`${API_BASE}/sysadmin/roles`, { headers }),
-          fetch(`${API_BASE}/health`), // Health is public, no token needed
-          fetch(`${API_BASE}/sysadmin/config`, { headers }),
+        const [dashData, rolesData, healthData, configData] = await Promise.all([
+          sysadminApi.dashboard(),
+          sysadminApi.roles(),
+          systemHealth(),
+          sysadminApi.config(),
         ])
-        if (dashRes.ok) setDashboard(await dashRes.json())
-        if (rolesRes.ok) setRoles(await rolesRes.json())
-        if (healthRes.ok) setHealth(await healthRes.json())
-        if (configRes.ok) setConfig(await configRes.json())
+        setDashboard(dashData)
+        setRoles(rolesData || [])
+        setHealth(healthData)
+        setConfig(configData)
       } catch (e) {
         console.error('Failed to load sysadmin data', e)
       } finally {
@@ -130,8 +109,8 @@ function SystemAdminContent() {
   const totalUsers = dashboard?.users?.total || 0
   const totalRoles = dashboard?.roles?.total || roles.length || 0
   const totalPermissions = dashboard?.permissions?.total || 0
-  const auditEntries = dashboard?.audit_entries || 0
-  const activeSessions = dashboard?.active_sessions || 0
+  const dbStatus = dashboard?.database?.status || health?.database || 'unknown'
+  const appEnv = dashboard?.app?.environment || health?.environment || '—'
 
   const getStatus = (backendStatus) => {
     if (backendStatus === 'connected' || backendStatus === 'healthy') return 'operational'
@@ -183,8 +162,8 @@ function SystemAdminContent() {
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Total Users" value={totalUsers} icon={Users} color="indigo" change="Across all roles" onClick={() => router.push('/system-admin/users')} />
         <MetricCard label="System Roles" value={totalRoles} icon={Key} color="purple" change={`${totalPermissions} permissions`} onClick={() => router.push('/system-admin/roles')} />
-        <MetricCard label="Active Sessions" value={activeSessions} icon={Activity} color="emerald" change="Currently online" />
-        <MetricCard label="Audit Entries" value={auditEntries} icon={FileText} color="blue" change="Total logged actions" onClick={() => router.push('/system-admin/audit')} />
+        <MetricCard label="Database" value={dbStatus} icon={Database} color="emerald" change="PostgreSQL connection" />
+        <MetricCard label="Environment" value={appEnv} icon={Server} color="blue" change="Backend runtime" />
       </motion.div>
 
       {/* Infrastructure Grid */}

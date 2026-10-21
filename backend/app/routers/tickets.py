@@ -136,6 +136,35 @@ async def list_my_assigned_tickets(
     return await _with_names(session, tickets)
 
 
+@router.get("/stats/summary")
+async def get_ticket_stats(
+    session: AsyncSession = Depends(get_session),
+    _admin: User = Depends(require_admin),
+):
+    """Get summary statistics for support tickets (admin only)."""
+    statement = select(SupportTicket)
+    result = await session.execute(statement)
+    tickets = result.scalars().all()
+
+    total = len(tickets)
+    open_count = sum(1 for t in tickets if t.status == TicketStatus.OPEN)
+    assigned = sum(1 for t in tickets if t.status == TicketStatus.ASSIGNED)
+    in_progress = sum(1 for t in tickets if t.status == TicketStatus.IN_PROGRESS)
+    resolved = sum(1 for t in tickets if t.status == TicketStatus.RESOLVED)
+    closed = sum(1 for t in tickets if t.status == TicketStatus.CLOSED)
+
+    return {
+        "total": total,
+        "open": open_count,
+        "assigned": assigned,
+        "in_progress": in_progress,
+        "resolved": resolved,
+        "closed": closed,
+    }
+
+
+# NOTE: static subpaths above must stay registered before the
+# parameterized /{ticket_id} routes below, or they get shadowed.
 @router.get("/{ticket_id}", response_model=SupportTicketRead)
 async def get_ticket(
     ticket_id: uuid.UUID,
@@ -253,30 +282,3 @@ async def delete_ticket(
     await session.delete(ticket)
     await session.commit()
     return None
-
-
-@router.get("/stats/summary")
-async def get_ticket_stats(
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Get summary statistics for support tickets (admin only)."""
-    statement = select(SupportTicket)
-    result = await session.execute(statement)
-    tickets = result.scalars().all()
-
-    total = len(tickets)
-    open_count = sum(1 for t in tickets if t.status == TicketStatus.OPEN)
-    assigned = sum(1 for t in tickets if t.status == TicketStatus.ASSIGNED)
-    in_progress = sum(1 for t in tickets if t.status == TicketStatus.IN_PROGRESS)
-    resolved = sum(1 for t in tickets if t.status == TicketStatus.RESOLVED)
-    closed = sum(1 for t in tickets if t.status == TicketStatus.CLOSED)
-
-    return {
-        "total": total,
-        "open": open_count,
-        "assigned": assigned,
-        "in_progress": in_progress,
-        "resolved": resolved,
-        "closed": closed,
-    }

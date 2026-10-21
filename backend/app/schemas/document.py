@@ -25,7 +25,13 @@ class DocumentRead(BaseModel):
     rejection_reason: Optional[str] = None
     ocr_text: Optional[str] = None
     ocr_confidence: Optional[float] = None
+    ocr_engine: Optional[str] = None
     extracted_fields: Optional[Dict[str, Any]] = None
+    verification_details: Optional[Dict[str, Any]] = None
+    image_quality_score: Optional[float] = None
+    quality_issues: Optional[Dict[str, Any]] = None
+    perceptual_hash: Optional[str] = None
+    duplicate_of: Optional[uuid.UUID] = None
     verified_by: Optional[uuid.UUID] = None
     verified_at: Optional[datetime] = None
     created_at: datetime

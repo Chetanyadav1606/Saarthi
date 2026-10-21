@@ -7,28 +7,35 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withCoordinatorRoute } from '@/lib/protected-route'
+import { coordinator as coordinatorApi } from '@/lib/api'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+// Backend enum values are UPPERCASE (NOT_APPLIED, APPLIED, DOCUMENTS_UPLOADED,
+// DOCUMENTS_VERIFIED, APPROVED, REJECTED, ENROLLED). The review queue is
+// DOCUMENTS_UPLOADED (+ APPLIED legacy). Never filter on lowercase `status` —
+/// `UserRead` exposes `admission_status`, not `status`.
+const REVIEWABLE = new Set(['DOCUMENTS_UPLOADED', 'APPLIED'])
 
-export default function CoordinatorApplications() {
+function getAdmissionStatus(a) {
+  return (a.admission_status || a.status || '').toString().toUpperCase()
+}
+
+function CoordinatorApplications() {
   const [applications, setApplications] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [actionLoading, setActionLoading] = useState(null)
+  const [actionError, setActionError] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/coordinator/students`, { headers: { Authorization: `Bearer ${token}` } })
-        if (res.ok) {
-          setApplications(await res.json())
-        } else {
-          setError('Failed to load applications')
-        }
-      } catch (e) { 
+        // Guardrail: shared api client handles auth + 401 refresh.
+        const data = await coordinatorApi.students()
+        setApplications(Array.isArray(data) ? data : [])
+      } catch (e) {
         console.error(e)
-        setError('Network error occurred')
+        setError(e.message || 'Failed to load applications')
       } finally {
         setLoading(false)
       }
@@ -38,26 +45,31 @@ export default function CoordinatorApplications() {
 
   const handleStatus = async (id, status) => {
     setActionLoading(id)
+    setActionError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/coordinator/students/${id}/status`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      })
-      if (res.ok) {
-        setApplications(prev => prev.map(a => a.id === id ? { ...a, status } : a))
-      } else {
-        console.error('Failed to update status')
-      }
-    } catch (e) { 
-      console.error(e) 
+      // Guardrail: backend accepts case-insensitive values, but always send
+      // canonical UPPERCASE enum members.
+      await coordinatorApi.updateStudentStatus(id, status)
+      setApplications(prev => prev.map(a => a.id === id ? { ...a, admission_status: status } : a))
+    } catch (e) {
+      console.error(e)
+      setActionError(e.message || 'Failed to update status')
     } finally {
       setActionLoading(null)
     }
   }
 
-  const statusMap = { pending: 'warning', approved: 'success', rejected: 'destructive', enrolled: 'info' }
+  const statusMap = {
+    APPLIED: 'warning',
+    DOCUMENTS_UPLOADED: 'warning',
+    DOCUMENTS_VERIFIED: 'default',
+    APPROVED: 'success',
+    REJECTED: 'destructive',
+    ENROLLED: 'info',
+    NOT_APPLIED: 'secondary',
+  }
+
+  const pending = applications.filter((a) => REVIEWABLE.has(getAdmissionStatus(a)))
 
   return (
     <AppShell>
@@ -66,6 +78,11 @@ export default function CoordinatorApplications() {
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Pending Approvals</h1>
         <p className="text-sm text-slate-500 dark:text-slate-400">Review and approve applications</p>
       </div>
+      {actionError && (
+        <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20">
+          <p className="text-sm text-destructive">{actionError}</p>
+        </div>
+      )}
       <Card>
         <CardHeader><CardTitle>Applications</CardTitle></CardHeader>
         <CardContent className="p-0">
@@ -96,38 +113,41 @@ export default function CoordinatorApplications() {
                     <td colSpan={4} className="py-8 text-center text-red-500">{error}</td>
                   </tr>
                 )}
-                {!loading && !error && applications.filter(a => a.status === 'pending').map((app) => (
+                {!loading && !error && pending.map((app) => {
+                  const st = getAdmissionStatus(app)
+                  return (
                   <tr key={app.id} className="border-b border-slate-100 dark:border-slate-800">
-                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{app.full_name || app.name}</td>
+                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{app.full_name || app.email}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{app.email}</td>
                     <td className="py-3 px-4">
-                      <Badge variant={statusMap[app.status] || 'secondary'}>{app.status}</Badge>
+                      <Badge variant={statusMap[st] || 'secondary'}>{st.replace(/_/g, ' ')}</Badge>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <div className="flex justify-end gap-2">
-                        <Button 
-                          size="sm" 
-                          variant="outline" 
-                          className="text-emerald-600" 
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-emerald-600"
                           disabled={actionLoading === app.id}
-                          onClick={() => handleStatus(app.id, 'approved')}
+                          onClick={() => handleStatus(app.id, 'APPROVED')}
                         >
                           {actionLoading === app.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Approve'}
                         </Button>
-                        <Button 
-                          size="sm" 
-                          variant="outline" 
-                          className="text-red-600" 
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="text-red-600"
                           disabled={actionLoading === app.id}
-                          onClick={() => handleStatus(app.id, 'rejected')}
+                          onClick={() => handleStatus(app.id, 'REJECTED')}
                         >
                           {actionLoading === app.id ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Reject'}
                         </Button>
                       </div>
                     </td>
                   </tr>
-                ))}
-                {!loading && !error && applications.filter(a => a.status === 'pending').length === 0 && (
+                  )
+                })}
+                {!loading && !error && pending.length === 0 && (
                   <tr><td colSpan={4} className="py-8 text-center text-slate-500">No pending applications</td></tr>
                 )}
               </tbody>
@@ -139,3 +159,5 @@ export default function CoordinatorApplications() {
     </AppShell>
   )
 }
+
+export default withCoordinatorRoute(CoordinatorApplications)

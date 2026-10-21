@@ -5,8 +5,9 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Calendar, Clock, Plus, Users } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withMentorRoute } from '@/lib/protected-route'
 
-export default function MentorSchedule() {
+function MentorSchedule() {
   const meetings = [
     { student: 'Rahul Sharma', date: '2026-05-20', time: '10:00 AM', type: '1-on-1', status: 'scheduled' },
     { student: 'Priya Patel', date: '2026-05-22', time: '2:00 PM', type: '1-on-1', status: 'scheduled' },
@@ -57,3 +58,6 @@ export default function MentorSchedule() {
     </AppShell>
   )
 }
+
+
+export default withMentorRoute(MentorSchedule)

@@ -16,7 +16,7 @@ import time
 import re
 import enum
 from pathlib import Path
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Set, Tuple
 
 from app.config import get_settings
 from app.services.ocr.ocr_service import ocr_service
@@ -33,6 +33,11 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 VALID_DOC_TYPES = list(DOC_SCHEMAS.keys())
+
+# Tier-0 text-layer output must clear this many filled fields to be trusted.
+# Below it we fall through to OCR rather than ship a thin result: the regex
+# extractor can read a clean digital page and still miss required fields.
+MIN_TEXT_LAYER_FIELDS = 3
 
 
 class FallbackReason(str, enum.Enum):
@@ -237,6 +242,73 @@ def _get_nested(obj: Dict[str, Any], dot_path: str) -> Any:
     return current
 
 
+def _count_filled(fields: Dict[str, Any]) -> int:
+    """Count non-empty leaf values. Twin of ocr_service._count_filled."""
+    total = 0
+    for value in fields.values():
+        if isinstance(value, dict):
+            if _count_filled(value):
+                total += 1
+        elif isinstance(value, list):
+            if value:
+                total += 1
+        elif value not in (None, "", 0):
+            total += 1
+    return total
+
+
+def _schema_key_names(doc_type: str) -> Set[str]:
+    """Every key name appearing anywhere in a doc type's schema template."""
+    from app.services.extraction.extraction_schemas import get_schema
+
+    schema = get_schema(doc_type)
+    if not schema:
+        return set()
+
+    names: Set[str] = set()
+
+    def walk(node: Any) -> None:
+        if isinstance(node, dict):
+            for key, value in node.items():
+                names.add(key)
+                walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(schema.get("prompt_json") or {})
+    return names
+
+
+def _looks_structured(fields: Dict[str, Any], doc_type: str) -> bool:
+    """True when ``fields`` already use the schema's own key names.
+
+    The regex extractor emits snake_case keys (``candidate_name``,
+    ``total_marks_obtained``); Qwen's schema-constrained output emits the
+    schema's camelCase keys (``candidateName``, ``totalMarks``). Only a
+    camelCase key proves nesting:
+
+    * ``subjects`` is emitted by *both* shapes, so its presence means nothing;
+    * the regex output also holds dict values (``admission``, ``leaving``,
+      ``place_of_birth``, ``address_components``), so testing for dict or list
+      values cannot separate the two either.
+
+    Misreading a flat result as nested is not cosmetic: it skips
+    ``_flat_to_nested`` entirely, so ``candidate_name`` never becomes
+    ``candidateName`` and the document fails its own required-field check.
+    """
+    camel_keys = [key for key in fields if any(ch.isupper() for ch in key)]
+    if not camel_keys:
+        return False
+    schema_keys = _schema_key_names(doc_type)
+    if not schema_keys:
+        # No schema to compare against — camelCase is still Qwen's signature.
+        return True
+    return any(
+        key in schema_keys or key.split(".")[0] in schema_keys for key in camel_keys
+    )
+
+
 # ──────────────────────────────────────────────
 # Pipeline
 # ──────────────────────────────────────────────
@@ -273,6 +345,7 @@ class ExtractionPipeline:
         "aadhaar_last_digits": "aadhaarLastDigits",
         "serial_no": "serialNumber",
         "last_school.name": "lastSchoolAttended",
+        "last_school_attended": "lastSchoolAttended",
         "nationality": "nationality",
         "religion": "religion",
         "caste": "caste",
@@ -352,102 +425,225 @@ class ExtractionPipeline:
         doc_tag = f"doc={Path(file_path).name}" if not filename else f"doc={filename}"
         logger.info("[PIPELINE] === START %s === expected_type=%s", doc_tag, expected_type or "none")
 
-        try:
-            # 1. OCR + regex extraction
-            ocr_result = ocr_service.process_document(file_path, filename, expected_type)
-            if ocr_result.get("status") == "error":
-                err_msg = ocr_result.get("error", "OCR processing failed")
-                if "detected as" not in err_msg and "verify this document" not in err_msg:
-                    err_msg = "Couldn't verify this document, please upload a clearer copy."
-                raise ValueError(err_msg)
-            doc_type = ocr_result.get("document_type", "unknown")
-            extracted_fields = ocr_result.get("extracted_fields", {})
-            raw_text = ocr_result.get("full_text", "")
-            raw_conf = ocr_result.get("average_confidence", 0.0)
+        fallback_used = False
+        fallback_reason = None
+        source = "glm-ocr+qwen2.5"
+        extractor_model = getattr(settings, "EXTRACTOR_LLM", "qwen2.5:1.5b")
+        raw_text = ""
+        raw_conf = 0.95
+        doc_type = "unknown"
+        fields = {}
+        ocr_duration_ms = 0
+        ie_duration_ms = 0
+        page_count = 1
 
-            logger.info(
-                "[PIPELINE] OCR+regex done: type=%s fields=%d conf=%.2f [+%.3fs]",
-                doc_type, len(extracted_fields), raw_conf, time.monotonic() - _T0,
-            )
-
-            # 2. Map flat fields to nested schema
-            # If classification failed but expected_type is known, use that schema
-            schema_type = doc_type if doc_type != "unknown" else (expected_type or doc_type)
-            if doc_type == "lc" and expected_type in ("ssc_leaving_certificate", "hsc_leaving_certificate"):
-                schema_type = expected_type
-            fields = self._flat_to_nested(extracted_fields, schema_type)
-
-            # 3. Normalize
-            normalized_fields = normalize_fields(fields)
-            logger.info("[PIPELINE] normalization done: %d leaf fields [+%.3fs]", len(normalized_fields), time.monotonic() - _T0)
-
-            # 4. 3-Stage Validation
-            identity = validate_identity(doc_type, raw_text)
-            schema_val = validate_schema(normalized_fields, doc_type) if doc_type != "unknown" else {"valid": False, "missing_fields": []}
-            business_val = validate_business(normalized_fields, doc_type)
-
-            kw_result = identity.get("keyword_result", {"pass": True, "matched": 0, "total": 0, "ratio": 1.0})
-            req_result = schema_val.get("required_result", {"missing": [], "all_present": True})
-
-            confidence = compute_confidence(
-                keyword_result=kw_result,
-                required_result=req_result,
-                validation_violations=len(business_val),
-                source="regex",
-                raw_conf=raw_conf,
-            )
-
-            doc_match_reason = identity.get("reason")
-            if identity.get("documentMatch") and not schema_val.get("valid"):
-                missing = ", ".join(schema_val.get("missing_fields", []))
-                doc_match_reason = f"Document type matches but missing required fields: {missing}"
-            elif identity.get("documentMatch") and business_val:
-                doc_match_reason = f"Document verified but {len(business_val)} validation issues"
-
-            total_ms = int((time.time() - start) * 1000)
-            logger.info(
-                "[PIPELINE] === DONE in %dms: type=%s source=regex conf=%d match=%s ===",
-                total_ms, doc_type, confidence, identity.get("documentMatch"),
-            )
-
-            return self._make_result(
-                doc_type,
-                normalized_fields,
-                schema_version=SCHEMA_VERSION,
-                document_match=identity.get("documentMatch", False) if doc_type != "unknown" else False,
-                document_match_reason=doc_match_reason,
-                confidence=confidence,
-                metadata={
-                    "source": "paddleocr+regex",
-                    "extractorModel": "",
-                    "pageCount": ocr_result.get("page_count", 1),
-                    "rawText": raw_text[:10000] if raw_text else "",
-                    "extractor": "regex",
-                    "fallbackUsed": False,
-                    "fallbackReason": None,
-                    "durationMs": total_ms,
-                },
-                validation={
-                    "identity": identity,
-                    "schema": {"valid": schema_val["valid"], "missing_fields": schema_val["missing_fields"]},
-                    "business": business_val,
-                },
-                error=None,
-            )
-
-        except Exception as e:
-            if isinstance(e, ValueError) and ("detected as" in str(e) or "verify this document" in str(e)):
+        # 0. Tier 0: born-digital PDF text layer. No OCR, no models — the
+        #    characters are already in the file, with exact bounding boxes.
+        #    Falls through to OCR when the PDF is a scan (the common case for
+        #    phone photos) or when the text layer yields too few fields.
+        tier0_used = False
+        conf_source = "glm-ocr"
+        if (
+            Path(file_path).suffix.lower() == ".pdf"
+            and getattr(settings, "PDF_TEXT_LAYER_ENABLED", True)
+        ):
+            digital = None
+            try:
+                digital = ocr_service.process_document_digital(
+                    file_path, filename, expected_type
+                )
+            except ValueError:
+                # Document-type mismatch — same hard failure as the OCR paths.
                 raise
-            logger.error("[PIPELINE] error: %s", e, exc_info=True)
-            return self._make_result(
-                "unknown", {},
-                error=f"Pipeline error: {e}",
-                metadata={"source": "none", "pageCount": 0, "extractor": "none",
-                          "fallbackUsed": True, "fallbackReason": FallbackReason.EXTRACTION_ERROR.value,
-                          "durationMs": int((time.time() - start) * 1000)},
-            )
+            except Exception as e:
+                logger.warning(
+                    "[PIPELINE] text-layer path failed (%s); using OCR", e
+                )
+
+            if digital is not None:
+                digital_fields = digital.get("extracted_fields", {})
+                filled = _count_filled(digital_fields)
+                if filled >= MIN_TEXT_LAYER_FIELDS:
+                    tier0_used = True
+                    conf_source = "pymupdf"
+                    source = "pymupdf+regex"
+                    doc_type = digital.get("document_type", "unknown")
+                    raw_text = digital.get("full_text", "")
+                    raw_conf = digital.get("average_confidence", 0.95)
+                    page_count = digital.get("page_count", 1)
+                    fields = self._to_schema(digital_fields, doc_type, expected_type)
+                    logger.info(
+                        "[PIPELINE] text layer accepted: type=%s fields=%d [+%.3fs]",
+                        doc_type, filled, time.monotonic() - _T0,
+                    )
+                else:
+                    logger.info(
+                        "[PIPELINE] text layer yielded only %d field(s), below the "
+                        "floor of %d; falling back to OCR",
+                        filled, MIN_TEXT_LAYER_FIELDS,
+                    )
+
+        # 1. Primary Engine: GLM-OCR perception + Qwen 2.5 structured reasoning
+        engine = getattr(settings, "OCR_ENGINE", "glm-ocr")
+        if not tier0_used and engine == "glm-ocr":
+            try:
+                from app.services.ocr.glm_ocr_service import glm_ocr_service
+                glm_res = glm_ocr_service.process_document(file_path, filename=filename, expected_type=expected_type)
+                raw_text = glm_res.get("rawText", "")
+                fields = glm_res.get("fields", {})
+                doc_type = glm_res.get("documentType", "unknown")
+                raw_conf = glm_res.get("rawConf", 0.95)
+                ocr_duration_ms = glm_res.get("ocr_duration_ms", 0)
+                ie_duration_ms = glm_res.get("ie_duration_ms", 0)
+
+                if not raw_text or not fields or doc_type == "unknown":
+                    logger.warning("[PIPELINE] GLM-OCR produced insufficient output (type=%s, fields=%d), falling back to PaddleOCR", doc_type, len(fields))
+                    fallback_used = True
+                    fallback_reason = FallbackReason.LOW_CONFIDENCE.value
+                else:
+                    logger.info("[PIPELINE] GLM-OCR+Qwen succeeded: type=%s fields=%d [+%.3fs]", doc_type, len(fields), time.monotonic() - _T0)
+            except Exception as e:
+                logger.warning("[PIPELINE] GLM-OCR service error: %s, falling back to PaddleOCR", e)
+                fallback_used = True
+                fallback_reason = FallbackReason.MODEL_UNAVAILABLE.value
+        elif not tier0_used:
+            fallback_used = True
+            fallback_reason = "configured_fallback"
+
+        # 2. Tier 2 Fallback: PaddleOCR + Qwen structured extraction
+        #    Skipped entirely when Tier 0 already produced fields.
+        if not tier0_used and (fallback_used or not fields):
+            source = "paddleocr+qwen2.5"
+            extractor_model = getattr(settings, "EXTRACTOR_LLM", "qwen2.5:1.5b")
+            try:
+                ocr_result = ocr_service.process_document(file_path, filename, expected_type)
+                if ocr_result.get("status") == "error":
+                    err_msg = ocr_result.get("error", "OCR processing failed")
+                    if "detected as" not in err_msg and "verify this document" not in err_msg:
+                        err_msg = "Couldn't verify this document, please upload a clearer copy."
+                    raise ValueError(err_msg)
+                doc_type = ocr_result.get("document_type", "unknown")
+                extracted_fields = ocr_result.get("extracted_fields", {})
+                raw_text = ocr_result.get("full_text", "")
+                raw_conf = ocr_result.get("average_confidence", 0.0)
+                page_count = ocr_result.get("page_count", 1)
+
+                logger.info(
+                    "[PIPELINE] Fallback OCR+Qwen done: type=%s fields=%d conf=%.2f [+%.3fs]",
+                    doc_type, len(extracted_fields), raw_conf, time.monotonic() - _T0,
+                )
+
+                # Check if fields are already structured (from Qwen) or flat
+                fields = self._to_schema(extracted_fields, doc_type, expected_type)
+            except Exception as e:
+                if isinstance(e, ValueError) and ("detected as" in str(e) or "verify this document" in str(e)):
+                    raise
+                logger.error("[PIPELINE] Extraction error: %s", e, exc_info=True)
+                return self._make_result(
+                    "unknown", {},
+                    error=f"Pipeline error: {e}",
+                    metadata={"source": "none", "pageCount": 0, "extractor": "none",
+                              "fallbackUsed": True, "fallbackReason": FallbackReason.EXTRACTION_ERROR.value,
+                              "durationMs": int((time.time() - start) * 1000)},
+                )
+
+        # 3. Normalize
+        normalized_fields = normalize_fields(fields)
+        logger.info("[PIPELINE] normalization done: %d leaf fields [+%.3fs]", len(normalized_fields), time.monotonic() - _T0)
+
+        # 4. 3-Stage Validation
+        identity = validate_identity(doc_type, raw_text)
+        schema_val = validate_schema(normalized_fields, doc_type) if doc_type != "unknown" else {"valid": False, "missing_fields": []}
+        business_val = validate_business(normalized_fields, doc_type)
+
+        kw_result = identity.get("keyword_result", {"pass": True, "matched": 0, "total": 0, "ratio": 1.0})
+        req_result = schema_val.get("required_result", {"missing": [], "all_present": True})
+
+        confidence = compute_confidence(
+            keyword_result=kw_result,
+            required_result=req_result,
+            validation_violations=len(business_val),
+            source=(
+                conf_source
+                if tier0_used
+                else ("glm-ocr" if not fallback_used else "paddleocr-qwen")
+            ),
+            raw_conf=raw_conf,
+        )
+
+        doc_match_reason = identity.get("reason")
+        if identity.get("documentMatch") and not schema_val.get("valid"):
+            missing = ", ".join(schema_val.get("missing_fields", []))
+            doc_match_reason = f"Document type matches but missing required fields: {missing}"
+        elif identity.get("documentMatch") and business_val:
+            doc_match_reason = f"Document verified but {len(business_val)} validation issues"
+
+        total_ms = int((time.time() - start) * 1000)
+        logger.info(
+            "[PIPELINE] === DONE in %dms: type=%s source=%s conf=%d match=%s ===",
+            total_ms, doc_type, source, confidence, identity.get("documentMatch"),
+        )
+
+        return self._make_result(
+            doc_type,
+            normalized_fields,
+            schema_version=SCHEMA_VERSION,
+            document_match=identity.get("documentMatch", False) if doc_type != "unknown" else False,
+            document_match_reason=doc_match_reason,
+            confidence=confidence,
+            metadata={
+                "source": source,
+                "extractorModel": extractor_model,
+                "pageCount": page_count,
+                "rawText": raw_text[:10000] if raw_text else "",
+                "extractor": (
+                    "pymupdf-text-layer" if tier0_used
+                    else "glm-ocr+qwen" if not fallback_used
+                    else "paddleocr+qwen"
+                ),
+                "fallbackUsed": fallback_used,
+                "fallbackReason": fallback_reason,
+                "durationMs": total_ms,
+                "ocrDurationMs": ocr_duration_ms,
+                "ieDurationMs": ie_duration_ms,
+            },
+            validation={
+                "identity": identity,
+                "schema": {"valid": schema_val["valid"], "missing_fields": schema_val["missing_fields"]},
+                "business": business_val,
+            },
+            error=None,
+        )
 
     # ─── Flat-to-Nested Conversion ────────────────────────────────────
+
+    def _to_schema(
+        self,
+        extracted_fields: Dict[str, Any],
+        doc_type: str,
+        expected_type: str = "",
+    ) -> Dict[str, Any]:
+        """Return schema-shaped fields from either Qwen (nested) or regex (flat) output.
+
+        Both sources must leave here in schema shape: the required-field check
+        and the profile/merge step read nested names (``candidateName``,
+        ``studentName.firstName``), never the regex extractor's snake_case keys.
+        """
+        schema_type = self._resolve_schema_type(doc_type, expected_type)
+        if _looks_structured(extracted_fields, schema_type):
+            return extracted_fields
+        return self._flat_to_nested(extracted_fields, schema_type)
+
+    @staticmethod
+    def _resolve_schema_type(doc_type: str, expected_type: str = "") -> str:
+        """Map a classifier doc type onto the schema key that describes it."""
+        schema_type = doc_type if doc_type != "unknown" else (expected_type or doc_type)
+        if doc_type == "lc" and expected_type in (
+            "ssc_leaving_certificate",
+            "hsc_leaving_certificate",
+        ):
+            schema_type = expected_type
+        return schema_type
 
     def _flat_to_nested(self, flat_fields: Dict[str, Any], doc_type: str) -> Dict[str, Any]:
         from app.services.extraction.extraction_schemas import get_schema

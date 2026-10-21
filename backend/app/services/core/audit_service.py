@@ -40,6 +40,7 @@ class AuditService:
             success=success,
         )
         session.add(entry)
+        await session.flush()
         return entry
 
     async def get_logs(

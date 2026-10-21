@@ -1,10 +1,11 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
-import { api, documents as docsApi, admission as admissionApi, API_BASE } from '@/lib/api'
+import { api, documents as docsApi, admission as admissionApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -17,10 +18,10 @@ import {
   AlertCircle, Eye, Shield, ChevronDown, ChevronUp,
   Fingerprint, GraduationCap, Building2, Award, BookOpen,
   Zap, ArrowRight, RotateCcw, Download,
-  Sparkles, FileCheck, Send, Edit3, RefreshCw, Trash2
+  Sparkles, FileCheck, Send, Edit3, RefreshCw, Trash2, Cpu
 } from 'lucide-react'
 
-/* ────────────── Constants ────────────── */
+/* -- Constants -- */
 
 const STEPS = [
   { id: 1, label: 'Upload Documents', icon: Upload, description: 'Upload your admission PDFs' },
@@ -91,9 +92,9 @@ const DOC_TYPE_OPTIONS = [
   { value: 'hsc_marksheet', label: 'HSC Result' },
 ]
 
-/* ────────────── Main Component ────────────── */
+/* -- Main Component -- */
 
-export default function DocumentsPage() {
+function DocumentsPage() {
   return <AppShell><DocumentsContent /></AppShell>
 }
 
@@ -152,7 +153,7 @@ function DocumentsContent() {
 
   const uploadedCount = REQUIRED_DOCS.filter(rd => getDocForType(rd.key)).length
 
-  /* ── Upload Handler ── */
+  /* -- Upload Handler -- */
   const handleUpload = async (e, docTypeKey) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -171,7 +172,7 @@ function DocumentsContent() {
     }
   }
 
-  /* ── Start Extraction ── */
+  /* -- Start Extraction -- */
   const handleStartExtraction = async () => {
     setExtracting(true)
     setExtractionResults(null)
@@ -192,15 +193,10 @@ function DocumentsContent() {
     }
   }
 
-  /* ── View Document ── */
+  /* -- View Document -- */
   const handleView = async (docId) => {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
-      if (!res.ok) throw new Error('Failed to load file')
-      const blob = await res.blob()
+      const blob = await docsApi.viewFileBlob(docId)
       const url = URL.createObjectURL(blob)
       window.open(url, '_blank')
     } catch (e) {
@@ -208,14 +204,10 @@ function DocumentsContent() {
     }
   }
 
-  /* ── Delete Document ── */
+  /* -- Delete Document -- */
   const handleDelete = async (docId) => {
     try {
-      const token = localStorage.getItem('token')
-      await fetch(`${API_BASE}/documents/${docId}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      })
+      await docsApi.deleteDocument(docId)
       await fetchDocs()
       addToast('Document deleted successfully', 'success')
     } catch (e) {
@@ -223,7 +215,7 @@ function DocumentsContent() {
     }
   }
 
-  /* ── Change Type ── */
+  /* -- Change Type -- */
   const handleChangeType = async (docId, newType) => {
     try {
       await docsApi.changeType(docId, newType)
@@ -234,7 +226,7 @@ function DocumentsContent() {
     }
   }
 
-  /* ── Clear All Documents ── */
+  /* -- Clear All Documents -- */
   const [confirmClear, setConfirmClear] = useState(false)
   const handleClearDocuments = async () => {
     try {
@@ -260,7 +252,7 @@ function DocumentsContent() {
     }
   })
 
-  /* ── Generate Profile ── */
+  /* -- Generate Profile -- */
   const handleGenerateProfile = async () => {
     setProfileLoading(true)
     try {
@@ -273,7 +265,7 @@ function DocumentsContent() {
     }
   }
 
-  /* ── Field Edit ── */
+  /* -- Field Edit -- */
   const handleFieldChange = (docId, fieldKey, newValue) => {
     setEditedFields(prev => ({
       ...prev,
@@ -300,7 +292,7 @@ function DocumentsContent() {
 
   return (
     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
-      {/* ── Page Header ── */}
+      {/* -- Page Header -- */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
@@ -315,7 +307,7 @@ function DocumentsContent() {
         </div>
       </div>
 
-      {/* ── Error Banner ── */}
+      {/* -- Error Banner -- */}
       {fetchError && (
         <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50 flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0 mt-0.5" />
@@ -326,10 +318,10 @@ function DocumentsContent() {
         </div>
       )}
 
-      {/* ── Step Indicator ── */}
+      {/* -- Step Indicator -- */}
       <StepIndicator steps={STEPS} current={currentStep} onStepClick={setCurrentStep} allDocsExtracted={allDocsExtracted} />
 
-      {/* ── Step Content ── */}
+      {/* -- Step Content -- */}
       <AnimatePresence mode="wait">
         {currentStep === 1 && (
           <motion.div key="step1" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }} transition={{ duration: 0.2 }}>
@@ -376,7 +368,7 @@ function DocumentsContent() {
         )}
       </AnimatePresence>
 
-      {/* ── Change Type Modal ── */}
+      {/* -- Change Type Modal -- */}
       <Dialog open={!!changeTypeModal} onOpenChange={() => setChangeTypeModal(null)}>
         <DialogContent aria-describedby={undefined}>
           <DialogHeader>
@@ -400,7 +392,7 @@ function DocumentsContent() {
   )
 }
 
-/* ────────────── Step Indicator ────────────── */
+/* -- Step Indicator -- */
 
 function StepIndicator({ steps, current, onStepClick, allDocsExtracted }) {
   return (
@@ -451,7 +443,7 @@ function StepIndicator({ steps, current, onStepClick, allDocsExtracted }) {
   )
 }
 
-/* ────────────── STEP 1: Upload ────────────── */
+/* -- STEP 1: Upload -- */
 
 function UploadStep({
   docs, getDocForType, getDocStatus, uploading, extracting, extractionResults,
@@ -483,7 +475,7 @@ function UploadStep({
           </div>
           <p className="text-xs text-muted-foreground mt-2">
             {allDocsUploaded
-              ? '✅ All documents uploaded! Click "Start Extraction" to begin OCR processing.'
+              ? 'All documents uploaded! Click "Start Extraction" to begin OCR processing.'
               : `Uploaded ${uploadedCount} of ${REQUIRED_DOCS.length}. Start extraction anytime.`}
           </p>
         </CardContent>
@@ -545,11 +537,23 @@ function UploadStep({
                         Low Confidence
                       </Badge>
                     )}
-                    {uploadedDoc?.ocr_engine && (
-                      <Badge variant={uploadedDoc.ocr_engine.startsWith('vlm') ? 'info' : 'secondary'} className="text-[9px] py-0.5">
-                        {uploadedDoc.ocr_engine}
-                      </Badge>
-                    )}
+                    {uploadedDoc?.ocr_engine ? (
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1">
+                        <Cpu className="w-3.5 h-3.5 text-primary/70" />
+                        <span>Engine:</span>
+                        <span className="font-mono text-foreground font-medium">
+                          {uploadedDoc.ocr_engine}
+                        </span>
+                      </div>
+                    ) : (uploadedDoc?.status === 'extraction_completed' || uploadedDoc?.status === 'verified') ? (
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground mt-1">
+                        <Cpu className="w-3.5 h-3.5 text-primary/70" />
+                        <span>Engine:</span>
+                        <span className="font-mono text-foreground font-medium">
+                          Ollama GLM-OCR (Auto)
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* Failure reason */}
@@ -796,7 +800,7 @@ function UploadStep({
   )
 }
 
-/* ────────────── STEP 2: Review & Verify ────────────── */
+/* -- STEP 2: Review & Verify -- */
 
 function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
   const { addToast } = useToast()
@@ -961,7 +965,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
                         {/* Minor spelling variation warning */}
                         {isMinorVariation && warning && (
                           <div className="ml-36 pl-3 text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                            ⚠ {warning}
+                            {warning}
                           </div>
                         )}
 
@@ -969,7 +973,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
                         {isConflict && sources && (
                           <div className="ml-36 pl-3 space-y-1">
                             <p className="text-[10px] text-red-500 font-medium">
-                              ❌ Mismatched values found. Click to select correct value:
+                              Mismatched values found. Click to select correct value:
                             </p>
                             <div className="flex flex-wrap gap-1.5">
                               {sources.map((src, sIdx) => (
@@ -979,7 +983,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
                                   onClick={() => handleFieldChange(doc.id, key, src.value)}
                                   className="text-[9px] font-medium px-2 py-1 rounded-md bg-accent hover:bg-primary hover:text-primary-foreground border border-border transition-all"
                                 >
-                                  "{src.value}" ({src.document_type_display || src.document_type})
+                                  &quot;{src.value}&quot; ({src.document_type_display || src.document_type})
                                 </button>
                               ))}
                             </div>
@@ -1024,7 +1028,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
   )
 }
 
-/* ────────────── STEP 3: Submit Draft ────────────── */
+/* -- STEP 3: Submit Draft -- */
 
 function SubmitStep({ profile, profileLoading, onRegenerate }) {
   const [copied, setCopied] = useState(false)
@@ -1050,7 +1054,7 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
     try {
       const res = await admissionApi.applyProfile(profile.profile)
       setSaveResult(res)
-      addToast(`Profile saved to application — ${res.auto_filled_fields.length} fields auto-filled.`, 'success')
+      addToast(`Profile saved to application  ${res.auto_filled_fields.length} fields auto-filled.`, 'success')
     } catch (e) {
       setSaveError(e.message || 'Failed to save profile')
       addToast(`Save failed: ${e.message || 'Something went wrong'}`, 'error')
@@ -1148,10 +1152,10 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
                       <p className="text-xs font-semibold text-foreground">{sectionLabel}</p>
                       {filled > 0 ? (
                         <p className="text-[10px] text-muted-foreground truncate">
-                          {entries.map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim()}: ${v}`).join(' · ')}
+                          {entries.map(([k, v]) => `${k.replace(/([A-Z])/g, ' $1').replace(/^./, s => s.toUpperCase()).trim()}: ${v}`).join(' | ')}
                         </p>
                       ) : (
-                        <p className="text-[10px] text-muted-foreground/50 italic">No data extracted — fill in Step 2</p>
+                        <p className="text-[10px] text-muted-foreground/50 italic">No data extracted - fill in Step 2</p>
                       )}
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${filled === total ? 'text-emerald-600 bg-emerald-100 dark:bg-emerald-500/10 dark:text-emerald-400' : 'text-amber-600 bg-amber-100 dark:bg-amber-500/10 dark:text-amber-400'}`}>
@@ -1181,11 +1185,11 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
           {saveResult && (
             <div className="mt-3 rounded-xl bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50 dark:border-emerald-800/50 p-3 text-xs">
               <p className="font-semibold text-emerald-700 dark:text-emerald-400">
-                Saved! {saveResult.auto_filled_fields.length} fields auto-filled · application now {saveResult.application.pipeline_percent}% complete.
+                Saved! {saveResult.auto_filled_fields.length} fields auto-filled - application now {saveResult.application.pipeline_percent}% complete.
               </p>
               {saveResult.auto_filled_fields.length > 0 && (
                 <p className="mt-1 text-muted-foreground">
-                  Filled: {saveResult.auto_filled_fields.map(f => f.replace(/_/g, ' ')).join(', ')}
+                  Filled: {saveResult.auto_filled_fields.map(f => f.replace(/_/g, ' ')).join(' | ')}
                 </p>
               )}
               <button
@@ -1257,3 +1261,5 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
     </div>
   )
 }
+
+export default withStudentRoute(DocumentsPage)

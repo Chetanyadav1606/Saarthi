@@ -6,10 +6,10 @@ import { SocketProvider } from '@/lib/socket'
 import { NotificationsProvider } from '@/lib/notifications'
 
 export const metadata = {
-  title: 'Saarthi — AI-Powered Institute Onboarding Platform',
+  title: 'Saarthi — An Agentic Onboarding Platform',
   description: 'Enterprise-grade AI-native admission ecosystem for engineering colleges. Smart application processing, document verification, and student onboarding.',
   keywords: 'engineering admission, AI admission, CET, JEE, college admission, student onboarding',
-  icons: { icon: '/favicon.ico' },
+  icons: { icon: '/saarthi-icon.svg', apple: '/saarthi-icon.svg' },
   openGraph: {
     title: 'Saarthi — AI-Powered Institute Onboarding Platform',
     description: 'Enterprise AI-native admission ecosystem for engineering colleges.',

@@ -15,7 +15,7 @@
 - **Node.js** 18+ (20 LTS recommended)
 - **Python** 3.10+ (3.11 recommended)
 - **PostgreSQL** 12+ (15 recommended)
-- **Ollama** with `gemma4:e2b` (or override via `.env`)
+- **Ollama** with `nomic-embed-text` (embeddings), `glm-ocr:q8_0` + `qwen2.5:1.5b` (OCR/extraction), and `qwen3.5:4b` (chat)
 - **2GB RAM** minimum (4GB recommended), **500MB** disk
 
 ---
@@ -32,7 +32,13 @@ pip install -r requirements.txt
 Create `backend/.env`:
 ```
 DATABASE_URL=postgresql+asyncpg://postgres:root@localhost:5432/saarthi
-OLLAMA_MODEL=gemma4:e2b
+EMBEDDING_MODEL_NAME=nomic-embed-text
+OCR_ENGINE=glm-ocr
+OCR_MODEL=glm-ocr:q8_0
+EXTRACTOR_LLM=qwen2.5:1.5b
+PDF_TEXT_LAYER_ENABLED=true
+OLLAMA_MODEL=qwen3.5:4b
+OLLAMA_VISION_MODEL=qwen3-vl:4b
 JWT_SECRET_KEY=change-me-in-production
 ```
 
@@ -73,9 +79,15 @@ See `backend/deployment/kubernetes/` for manifests. Adjust resource limits for p
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `DATABASE_URL` | `postgresql+asyncpg://postgres:root@localhost:5432/saarthi` | Local dev |
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | |
-| `OLLAMA_MODEL` | `gemma4:e2b` | Change in `.env` |
+| `DATABASE_URL` | `postgresql+asyncpg://postgres:postgres@localhost:5432/saarthi` | Local dev uses `:root` |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server host |
+| `EMBEDDING_MODEL_NAME` | `nomic-embed-text` | **Mandatory** for vector RAG embeddings |
+| `OCR_ENGINE` | `glm-ocr` | `glm-ocr` (primary) or `paddleocr` (fallback) |
+| `PDF_TEXT_LAYER_ENABLED` | `true` | Tier 0 — read a born-digital PDF's own text layer instead of OCR-ing it (≈40ms, no model calls). No effect on scans |
+| `OCR_MODEL` | `glm-ocr:q8_0` | Document perception model |
+| `EXTRACTOR_LLM` | `qwen2.5:1.5b` | Structured JSON extractor |
+| `OLLAMA_MODEL` | `qwen3.5:4b` | Default chat model |
+| `OLLAMA_VISION_MODEL` | `qwen3-vl:4b` | Vision fallback model |
 | `JWT_SECRET_KEY` | dev placeholder | **Must change in production** |
 | `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` | `60000` (~42 days) | Set to `60` for production |
 

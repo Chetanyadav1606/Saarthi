@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { admin as adminApi } from '@/lib/api'
 import AppShell from '@/components/AppShell'
@@ -35,7 +35,13 @@ const fadeUp = {
 }
 
 export default function AdminApplicationsPage() {
-  return <AppShell><AdminApplicationsContent /></AppShell>
+  return (
+    <AppShell>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading applications...</div>}>
+        <AdminApplicationsContent />
+      </Suspense>
+    </AppShell>
+  )
 }
 
 function AdminApplicationsContent() {

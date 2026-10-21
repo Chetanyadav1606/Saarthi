@@ -1,13 +1,12 @@
 import uuid
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
 from app.middleware.auth import require_admin, require_system_admin, get_current_user
 from app.models.user import User, UserRole
-from app.models.role import Role, Permission, RolePermission, UserRoleLink
+from app.models.role import Role, Permission
 from app.schemas.user import RoleRead, PermissionRead
 from app.services.auth.rbac_service import (
     seed_default_roles, seed_permissions, seed_role_permissions,
@@ -55,9 +54,9 @@ async def get_my_roles_and_permissions(
 @router.post("/seed")
 async def seed_rbac(
     session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_system_admin),
 ):
-    """Seed default roles, permissions, and role-permission mappings."""
+    """Seed default roles, permissions, and role-permission mappings (system admin only)."""
     try:
         await seed_default_roles(session)
         await seed_permissions(session)
@@ -77,8 +76,10 @@ async def assign_role_to_user_endpoint(
     user_id: uuid.UUID,
     role_name: str,
     session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
+    _admin: User = Depends(require_system_admin),
 ):
+    if role_name == UserRole.SYSTEM_ADMIN.value and _admin.role != UserRole.SYSTEM_ADMIN:
+        raise HTTPException(status_code=403, detail="Only a system admin can grant system_admin")
     user = await session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -90,6 +91,13 @@ async def assign_role_to_user_endpoint(
 
     await assign_role_to_user(session, user, role_name)
     session.add(user)
+    from app.services.core.audit_service import audit_service
+    await audit_service.log(
+        session, action="user.role_changed", resource="roles",
+        user_id=_admin.id, user_email=_admin.email,
+        resource_id=str(user_id),
+        details={"new_role": role_name, "email": user.email},
+    )
     await session.commit()
     return {"message": f"Role '{role_name}' assigned to user", "user_id": str(user_id)}
 

@@ -1,15 +1,15 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { GraduationCap, Shield, ClipboardList, Users, Terminal } from 'lucide-react'
+import { GraduationCap, ClipboardList, Users, Shield, Sliders } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 const roles = [
-  { id: 'student', label: 'Student', icon: GraduationCap, description: 'Apply for admission' },
-  { id: 'admin', label: 'Admin', icon: Shield, description: 'Manage operations' },
-  { id: 'department_coordinator', label: 'Coordinator', icon: ClipboardList, description: 'Department oversight' },
-  { id: 'mentor', label: 'Mentor', icon: Users, description: 'Guide students' },
-  { id: 'system_admin', label: 'System Admin', icon: Terminal, description: 'Platform control' },
+  { id: 'student', label: 'Student', icon: GraduationCap, description: 'Apply for admission', color: 'from-indigo-500 to-purple-600' },
+  { id: 'mentor', label: 'Mentor', icon: Users, description: 'Guide students', color: 'from-amber-500 to-orange-600' },
+  { id: 'department_coordinator', label: 'Coordinator', icon: ClipboardList, description: 'Department oversight', color: 'from-emerald-500 to-teal-600' },
+  { id: 'admin', label: 'Admin', icon: Shield, description: 'Admission operations', color: 'from-blue-500 to-cyan-600' },
+  { id: 'system_admin', label: 'System Admin', icon: Sliders, description: 'Platform administration', color: 'from-rose-500 to-pink-600' },
 ]
 
 const container = {

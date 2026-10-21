@@ -6,31 +6,27 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { Search, Shield, Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function SysAdminAudit() {
+function SysAdminAudit() {
   return <AppShell><SysAdminAuditContent /></AppShell>
 }
 
+export default withSystemAdminRoute(SysAdminAudit)
+
 function SysAdminAuditContent() {
   const [logs, setLogs] = useState([])
-  const [message, setMessage] = useState('')
+  const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/sysadmin/audit`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          const data = await res.json()
-          setLogs(data.logs || [])
-          setMessage(data.message || '')
-        }
+        const data = await sysadminApi.audit()
+        setLogs(data.logs || [])
+        setTotal(data.total || 0)
       } catch (e) {
         console.error('Failed to load audit logs', e)
       } finally {
@@ -60,7 +56,7 @@ function SysAdminAuditContent() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Audit Logs</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Track all system actions for compliance</p>
+          <p className="text-sm text-slate-500 dark:text-slate-400">Track all system actions for compliance{total > 0 ? ` — ${total} entries` : ''}</p>
         </div>
         <Badge variant="destructive">Restricted</Badge>
       </div>
@@ -100,8 +96,7 @@ function SysAdminAuditContent() {
                 {filtered.length === 0 && (
                   <tr>
                     <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                      <p>No audit logs found.</p>
-                      {message && <p className="text-xs mt-1 text-slate-400">({message})</p>}
+                      <p>No audit logs found. Actions like logins, verifications, and role changes will appear here.</p>
                     </td>
                   </tr>
                 )}

@@ -1,15 +1,29 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppShell from '@/components/AppShell'
+import { withCoordinatorRoute } from '@/lib/protected-route'
+import { coordinator as coordinatorApi } from '@/lib/api'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+function getAdmissionStatus(s) {
+  return (s.admission_status || s.status || '').toString().toUpperCase()
+}
 
-export default function CoordinatorStudents() {
+function CoordinatorStudents() {
+  return (
+    <AppShell>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading department students...</div>}>
+        <CoordinatorStudentsContent />
+      </Suspense>
+    </AppShell>
+  )
+}
+
+function CoordinatorStudentsContent() {
   const searchParams = useSearchParams()
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
@@ -18,21 +32,15 @@ export default function CoordinatorStudents() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const statusFilter = searchParams.get('status')
-        const url = new URL(`${API_BASE}/coordinator/students`)
-        if (statusFilter) {
-          url.searchParams.append('status', statusFilter)
-        }
-        const res = await fetch(url.toString(), { headers: { Authorization: `Bearer ${token}` } })
-        if (res.ok) {
-          setStudents(await res.json())
-        } else {
-          setError('Failed to load students')
-        }
-      } catch (e) { 
+        // Guardrail: normalize the `status` query param to the backend's
+        // UPPERCASE enum; backend 422s on unknown values with a clear message.
+        const rawFilter = searchParams.get('status')
+        const statusFilter = rawFilter ? rawFilter.toUpperCase() : null
+        const data = await coordinatorApi.students(statusFilter)
+        setStudents(Array.isArray(data) ? data : [])
+      } catch (e) {
         console.error(e)
-        setError('Network error occurred')
+        setError(e.message || 'Failed to load students')
       } finally {
         setLoading(false)
       }
@@ -40,10 +48,17 @@ export default function CoordinatorStudents() {
     load()
   }, [searchParams])
 
-  const statusMap = { pending: 'warning', approved: 'success', rejected: 'destructive', enrolled: 'info' }
+  const statusMap = {
+    APPLIED: 'warning',
+    DOCUMENTS_UPLOADED: 'warning',
+    DOCUMENTS_VERIFIED: 'default',
+    APPROVED: 'success',
+    REJECTED: 'destructive',
+    ENROLLED: 'info',
+    NOT_APPLIED: 'secondary',
+  }
 
   return (
-    <AppShell>
       <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Department Students</h1>
@@ -79,16 +94,19 @@ export default function CoordinatorStudents() {
                     <td colSpan={4} className="py-8 text-center text-red-500">{error}</td>
                   </tr>
                 )}
-                {!loading && !error && students.map((s) => (
+                {!loading && !error && students.map((s) => {
+                  const st = getAdmissionStatus(s)
+                  return (
                   <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{s.full_name || s.name}</td>
+                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{s.full_name || s.email}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{s.email}</td>
                     <td className="py-3 px-4">
-                      <Badge variant={statusMap[s.status] || 'secondary'}>{s.status}</Badge>
+                      <Badge variant={statusMap[st] || 'secondary'}>{st ? st.replace(/_/g, ' ') : '-'}</Badge>
                     </td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400 capitalize">{s.stage || '-'}</td>
                   </tr>
-                ))}
+                  )
+                })}
                 {!loading && !error && students.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-slate-500">No students found</td></tr>}
               </tbody>
             </table>
@@ -96,6 +114,7 @@ export default function CoordinatorStudents() {
         </CardContent>
       </Card>
     </div>
-    </AppShell>
   )
 }
+
+export default withCoordinatorRoute(CoordinatorStudents)

@@ -7,7 +7,6 @@ import enum
 from datetime import datetime
 from typing import Optional, TYPE_CHECKING
 from sqlmodel import SQLModel, Field, Relationship
-from sqlalchemy import Column
 from sqlalchemy.dialects.postgresql import JSONB
 
 if TYPE_CHECKING:
@@ -46,11 +45,18 @@ class Document(SQLModel, table=True):
     status: DocumentStatus = Field(default=DocumentStatus.UPLOADED)
     rejection_reason: Optional[str] = Field(default=None)
     verification_errors: Optional[dict] = Field(default=None, sa_type=JSONB)
+    verification_details: Optional[dict] = Field(default=None, sa_type=JSONB)
+
+    # Quality & Deduplication
+    image_quality_score: Optional[float] = Field(default=None)
+    quality_issues: Optional[dict] = Field(default=None, sa_type=JSONB)
+    perceptual_hash: Optional[str] = Field(default=None, max_length=64, index=True)
+    duplicate_of: Optional[uuid.UUID] = Field(default=None, foreign_key="documents.id")
 
     # OCR results
     ocr_text: Optional[str] = Field(default=None)
     ocr_confidence: Optional[float] = Field(default=None)
-    ocr_engine: Optional[str] = Field(default=None, max_length=16)
+    ocr_engine: Optional[str] = Field(default=None, max_length=64)
     schema_version: Optional[str] = Field(default=None, max_length=8)
     extracted_fields: Optional[dict] = Field(default=None, sa_type=JSONB)
 

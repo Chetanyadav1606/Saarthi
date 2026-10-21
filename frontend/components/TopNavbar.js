@@ -1,6 +1,7 @@
 'use client'
 
 import { usePathname, useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 import { useSidebar } from '@/lib/sidebar-context'
@@ -28,8 +29,7 @@ const PAGE_TITLES = {
   '/mentor': 'Mentor Dashboard',
   '/system-admin': 'System Admin',
   '/system-admin/users': 'Users',
-  '/system-admin/roles': 'Roles',
-  '/system-admin/permissions': 'Permissions',
+  '/system-admin/roles': 'Roles & Permissions',
   '/system-admin/audit': 'Audit Logs',
   '/system-admin/monitoring': 'System Health',
   '/system-admin/settings': 'Platform Settings',
@@ -40,6 +40,8 @@ const PAGE_TITLES = {
   '/payment': 'Payments',
   '/login': 'Sign In',
   '/signup': 'Sign Up',
+  '/profile': 'Profile',
+  '/settings': 'Settings',
 }
 
 function Breadcrumbs() {
@@ -181,12 +183,20 @@ function ProfileDropdown() {
               <p className="text-sm font-medium text-foreground">{user?.full_name || 'User'}</p>
               <p className="text-xs text-muted-foreground">{user?.email || ''}</p>
             </div>
-            <button className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors">
+            <Link
+              href="/profile"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
+            >
               <User className="w-4 h-4" /> Profile
-            </button>
-            <button className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors">
+            </Link>
+            <Link
+              href="/settings"
+              onClick={() => setOpen(false)}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
+            >
               <Settings className="w-4 h-4" /> Settings
-            </button>
+            </Link>
             <div className="border-t border-border mt-1 pt-1">
               <button
                 onClick={() => { logout(); setOpen(false) }}

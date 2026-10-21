@@ -29,7 +29,11 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if path in ("/", "/api/v1/health", "/docs", "/redoc", "/openapi.json"):
             return await call_next(request)
 
-        client_ip = request.client.host if request.client else "unknown"
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            client_ip = forwarded.split(",")[0].strip()
+        else:
+            client_ip = request.client.host if request.client else "unknown"
         now = time.time()
         window_start = now - self.window_seconds
 

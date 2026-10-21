@@ -14,7 +14,7 @@ Saarthi/
 │   │   ├── seed.py       # DB seeder
 │   │   ├── models/       # 15 SQLModel ORM tables
 │   │   ├── schemas/      # Pydantic request/response DTOs
-│   │   ├── routers/      # 14 API route handlers
+│   │   ├── routers/      # 17 API route handlers
 │   │   ├── services/     # 16+ business logic modules
 │   │   ├── agents/       # LangGraph layer
 │   │   ├── socket/       # Socket.IO real-time manager
@@ -44,7 +44,7 @@ npm install
 npm run dev
 ```
 
-**Prerequisites:** PostgreSQL (DB: `saarthi`), Ollama (`gemma4:e2b`).
+**Prerequisites:** PostgreSQL (DB: `saarthi`), Ollama (`nomic-embed-text` for embeddings, `glm-ocr:q8_0` + `qwen2.5:1.5b` for document OCR, `qwen3.5:4b` for chat, `qwen3-vl:4b` for vision fallback).
 
 ## API Endpoints
 
@@ -52,9 +52,11 @@ npm run dev
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/v1/auth/google` | Google OAuth login |
-| POST | `/api/v1/auth/register` | Email registration |
-| POST | `/api/v1/auth/login` | Email login |
-| POST | `/api/v1/auth/refresh` | Refresh token |
+| POST | `/api/v1/auth/register` | Email registration (8–16 chars, uppercase, number, special char) |
+| POST | `/api/v1/auth/login` | Email login (8–16 chars, uppercase, number, special char) |
+| POST | `/api/v1/auth/forgot-password` | Request password reset token |
+| POST | `/api/v1/auth/reset-password` | Reset password using token |
+| POST | `/api/v1/auth/refresh` | Refresh access token |
 | GET | `/api/v1/auth/me` | Current user profile |
 
 ### Chat
@@ -68,7 +70,7 @@ npm run dev
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | `/api/v1/documents/upload` | Upload document |
-| POST | `/api/v1/documents/{id}/process-ocr` | Trigger OCR |
+| POST | `/api/v1/documents/{id}/process-ocr` | Trigger three-tier extraction (PyMuPDF text layer → GLM-OCR + Qwen 2.5 → PaddleOCR fallback) |
 | GET | `/api/v1/documents/my-documents` | My documents |
 | GET | `/api/v1/documents/checklist?category=` | Document checklist by admission category |
 | POST | `/api/v1/documents/{id}/change-type` | Manually change document type |
@@ -93,7 +95,15 @@ npm run dev
 | GET | `/api/v1/admission/application` | Get application |
 | PATCH | `/api/v1/admission/application` | Update application |
 | POST | `/api/v1/admission/auto-fill` | Auto-fill from docs |
+| POST | `/api/v1/admission/apply-profile` | Apply unified profile (fill-if-empty) |
 | POST | `/api/v1/admission/assistant/chat` | Interview assistant |
+
+### Payments
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/v1/payments/create-order` | Create Razorpay payment order |
+| POST | `/api/v1/payments/verify` | Verify payment signature and mark fee paid |
+| GET | `/api/v1/payments/history` | User payment receipts & status |
 
 ### Tasks
 | Method | Endpoint | Description |
@@ -135,7 +145,7 @@ npm run dev
 | Frontend | Next.js 16.2.6 + TailwindCSS |
 | AI Agents | LangGraph (keyword-based intent routing) |
 | RAG | ChromaDB + Ollama embeddings |
-| OCR | PaddleOCR |
+| OCR | PyMuPDF text layer (Tier 0) → GLM-OCR + Qwen 2.5 (Tier 1) → PaddleOCR (Tier 2) |
 | Real-time | python-socketio |
 | Container | Docker + Docker Compose |
 | Testing | Playwright (Frontend) + Pytest (Backend) |

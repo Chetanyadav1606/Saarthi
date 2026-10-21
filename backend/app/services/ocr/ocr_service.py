@@ -16,13 +16,14 @@ os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 import logging
 import time
 from pathlib import Path
-from typing import Dict, Any, List, Tuple
+from typing import Dict, Any, List, Optional, Tuple
 from PIL import Image
 import cv2
 import numpy as np
 from app.config import get_settings
 from app.services.ocr.ocr_types import OcrResult, OcrPage
 from app.services.ocr import paddle_regex_extractor as pre
+from app.services.ocr import pdf_text_layer
 
 settings = get_settings()
 logger = logging.getLogger(__name__)
@@ -107,46 +108,13 @@ class OCRService:
         start_time = time.time()
         file_ext = Path(file_path).suffix.lower()
 
-        # 1. Fast Path for PDF
+        # 1. Fast Path for PDF: born-digital text layer, no OCR required.
+        #    Returns None when the PDF has no usable text layer (a scan), in
+        #    which case we fall through to PaddleOCR below.
         if file_ext == ".pdf":
-            success, fast_text = self.extract_text_fast(file_path)
-            if success:
-                import sys
-                print(f"[DEBUG OCR] Fast Path PyMuPDF - extracted text ({len(fast_text)} chars):")
-                print(fast_text[:500] + "..." if len(fast_text) > 500 else fast_text)
-
-                # Validation step
-                if expected_type:
-                    from app.services.extraction.document_classifier import validate_uploaded_document_type
-                    is_valid, detected_type, error_msg = validate_uploaded_document_type(fast_text, expected_type)
-                    if not is_valid:
-                        raise ValueError(error_msg)
-
-                # Run classification + regex extraction on the text so fields
-                # are populated for digital PDFs too (no line geometry available —
-                # synthesize pseudo-lines from the text).
-                pseudo_lines = [
-                    {"x": 0, "y": i * 20, "w": len(t) * 8, "h": 15, "text": t, "conf": 1.0}
-                    for i, t in enumerate(fast_text.splitlines())
-                    if t.strip()
-                ]
-                lines_clean = pre.clean_ocr_lines(pre.sort_lines_reading_order(pseudo_lines), "generic")
-                doc_type = pre.classify_from_lines(lines_clean)
-                lines_typed = pre.clean_ocr_lines(lines_clean, doc_type)
-                extractor = pre.EXTRACTORS.get(doc_type)
-                extracted_fields = extractor(lines_typed) if extractor else {}
-                if doc_type == "lc":
-                    fallback = _lc_fallback(fast_text)
-                    for k, v in fallback.items():
-                        if not isinstance(v, str) or not v.strip():
-                            continue
-                        if k == "caste" and ("place of birth" in v.lower() or "sub-caste" in v.lower()):
-                            continue
-                        extracted_fields.setdefault(k, v)
-                return self._finalize_processing(
-                    fast_text, 1.0, 1, filename, start_time, path_used="fast",
-                    doc_type=doc_type, extracted_fields=extracted_fields, device="cpu",
-                )
+            digital = self.process_document_digital(file_path, filename, expected_type)
+            if digital is not None:
+                return digital
 
         try:
             # 2. Convert to image(s)
@@ -273,22 +241,87 @@ class OCRService:
 
     # ── Fast Path ───────────────────────────────────────────────────────
 
+    def process_document_digital(self, file_path: str, filename: str = "",
+                                 expected_type: str = "") -> Optional[Dict[str, Any]]:
+        """Extract fields from a PDF's own text layer, skipping OCR.
+
+        Returns None when the PDF has no usable text layer (i.e. it is a scan),
+        so the caller can fall through to PaddleOCR.
+
+        Lines carry their real bounding boxes. The previous implementation
+        synthesised geometry (x=0, y=i*20), which broke the layout-aware rules
+        in ``paddle_regex_extractor`` that group rows by y and tell max marks
+        from obtained marks by x.
+        """
+        start_time = time.time()
+
+        info = pdf_text_layer.document_info(file_path)
+        if not info.get("has_text_layer"):
+            logger.info(
+                "[TEXT_LAYER] %s has no usable text layer (pages=%s, chars=%s)",
+                Path(file_path).name,
+                info.get("page_count", "?"),
+                info.get("total_chars", 0),
+            )
+            return None
+
+        lines = pdf_text_layer.extract_lines(file_path)
+        if not lines:
+            logger.warning("[TEXT_LAYER] %s passed detection but produced no lines",
+                           Path(file_path).name)
+            return None
+
+        fast_text = pdf_text_layer.extract_text(file_path)
+
+        if expected_type:
+            from app.services.extraction.document_classifier import (
+                validate_uploaded_document_type,
+            )
+            is_valid, detected_type, error_msg = validate_uploaded_document_type(
+                fast_text, expected_type
+            )
+            if not is_valid:
+                raise ValueError(error_msg)
+
+        lines_clean = pre.clean_ocr_lines(pre.sort_lines_reading_order(lines), "generic")
+        doc_type = pre.classify_from_lines(lines_clean)
+        lines_typed = pre.clean_ocr_lines(lines_clean, doc_type)
+        extractor = pre.EXTRACTORS.get(doc_type)
+        extracted_fields = extractor(lines_typed) if extractor else {}
+
+        if doc_type == "lc":
+            fallback = _lc_fallback(fast_text)
+            for k, v in fallback.items():
+                if not isinstance(v, str) or not v.strip():
+                    continue
+                if k == "caste" and ("place of birth" in v.lower() or "sub-caste" in v.lower()):
+                    continue
+                extracted_fields.setdefault(k, v)
+
+        logger.info(
+            "[TEXT_LAYER] %s digital: type=%s fields=%d quality=%.2f pages=%d",
+            Path(file_path).name, doc_type, _count_filled(extracted_fields),
+            info.get("quality", 0.0), info.get("page_count", 1),
+        )
+
+        return self._finalize_processing(
+            fast_text,
+            info.get("quality", 0.95),
+            info.get("page_count", 1),
+            filename,
+            start_time,
+            path_used="text-layer",
+            doc_type=doc_type,
+            extracted_fields=extracted_fields,
+            device="cpu",
+        )
+
     def extract_text_fast(self, pdf_path: str) -> Tuple[bool, str]:
-        """Fast Path: Check if PDF contains extractable text."""
-        try:
-            import fitz
-            doc = fitz.open(pdf_path)
-            full_text = ""
-            for page in doc:
-                text = page.get_text()
-                if text:
-                    full_text += text + "\n"
-            if len(full_text.strip()) > 100:
-                logger.info("Fast Path: Extracted text directly from PDF.")
-                return True, full_text.strip()
-        except Exception as e:
-            logger.warning(f"Fast path extraction failed: {e}")
-        return False, ""
+        """Backward-compatible wrapper: (has_text_layer, text)."""
+        info = pdf_text_layer.document_info(pdf_path)
+        if not info.get("has_text_layer"):
+            return False, ""
+        return True, pdf_text_layer.extract_text(pdf_path).strip()
 
     # ── Finalize ────────────────────────────────────────────────────────
 

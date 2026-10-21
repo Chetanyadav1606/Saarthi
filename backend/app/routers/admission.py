@@ -1,21 +1,23 @@
 """Admission application API + agentic assistant (also reachable via /chat intent)."""
 
+import uuid
 from typing import Any, Dict
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.middleware.auth import get_current_user
-from app.models.user import User
+from app.models.user import User, UserRole
 from app.schemas.admission import (
     AdmissionApplicationRead,
     AdmissionApplicationPatch,
     AdmissionAssistantChatRequest,
     AdmissionAssistantChatResponse,
     AdmissionProfileApplyRequest,
+    AdmissionVerificationResponse,
     AutoFillResponse,
 )
+from app.services.cross_verifier import cross_verifier
 from app.services.admission.admission_assistant_service import (
     application_to_dict,
     get_or_create_application,
@@ -110,3 +112,33 @@ async def apply_profile_to_form(
         still_missing_fields=res["still_missing_fields"],
         documents_used=res["documents_used"],
     )
+
+
+@router.post("/verify", response_model=AdmissionVerificationResponse)
+async def verify_admission_application(
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Cross-verify current student's admission application against uploaded documents.
+    Computes fuzzy token match, DOB/Aadhaar/marks consistency, and category-weighted scores.
+    """
+    res = await cross_verifier.verify_student_application(session, current_user.id)
+    return AdmissionVerificationResponse(**res)
+
+
+@router.get("/verify/{student_id}", response_model=AdmissionVerificationResponse)
+async def verify_student_application_by_id(
+    student_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Verify a specific student application.
+    Students can only view their own; admins, mentors, and coordinators can view any.
+    """
+    if current_user.role == UserRole.STUDENT and current_user.id != student_id:
+        raise HTTPException(status_code=403, detail="Not authorized to verify this application")
+    res = await cross_verifier.verify_student_application(session, student_id)
+    return AdmissionVerificationResponse(**res)
+
