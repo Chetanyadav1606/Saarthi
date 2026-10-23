@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 8/14 done, P0-09 next |
+| Current phase | **Phase 0 - security and correctness foundations**: 9/14 done, P0-10 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -53,7 +53,7 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 - Security and correctness foundations (8/14)
+#### Phase 0 - Security and correctness foundations (9/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
 - [x] P0-03 Self-service profile allowlist
@@ -62,7 +62,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - [x] P0-06 Payment amount/signature/idempotency + enrollment gate + key removal
 - [x] P0-07 Socket room authorization + CORS
 - [x] P0-08 Two-step verification regression + file policy
-- [ ] P0-09 Route/role map sync
+- [x] P0-09 Route/role map sync
 - [ ] P0-10 Health cannot 500
 - [ ] P0-11 CSRF + config fail-closed
 - [ ] P0-12 Audit coverage for staff mutations
@@ -82,6 +82,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **P0-07 evidence:** `pytest test_socket_authorization.py -v` → 5 passed; combined P0-02…P0-07 + admin/sysadmin regression → 50 passed. `join_conversation` now resolves the socket's `user_id`, requires a matching `conversation_participants` row, and only then enters `conversation:{id}`; a non-participant receives `{ok: false}` and no room. Invalid/missing IDs are rejected before the DB query. Socket.IO CORS is `settings.CORS_ORIGINS` instead of `*`; an Engine.IO handshake from an unlisted Origin returns 400. Commit `d38f396`.
 >
 > **P0-08 evidence:** `pytest test_document_verification.py -v` → 6 passed; combined P0-02…P0-08 + admin/sysadmin regression → 56 passed. Mentor accept records `verification_details.mentor_review` and leaves `status`/`verified_by` untouched; mentor reject still sets `REJECTED`; only the admin `PATCH /documents/{id}/verify` sets `VERIFIED`. Extraction stops at `EXTRACTION_COMPLETED` even at 100% confidence, so no auto-verification remains. `PATCH /coordinator/students/{id}/status` returns 403 for `DOCUMENTS_VERIFIED`/`ENROLLED` (including lowercase input) while screening transitions still work. Shared policy: `/documents/{id}` and `/documents/{id}/file` allow only the owning student or admin/system admin; mentors use the assigned-student route and are denied on the general route; coordinators and other students get 403. Commit `6647fec`.
+>
+> **P0-09 evidence:** `npm run check:routes` → `Route/role map OK: 5 roles, 45 role-route entries`; `npm run lint` → 0 errors (3 pre-existing warnings); `npm run build` → 43 routes generated. `ROLE_ROUTES` now includes `/mentor/schedule` and `/system-admin/permissions`. `AppShell` redirects with `getDashboardByRole`; wrappers are role-exclusive and also enforce `ROLE_ROUTES`, so student pages are student-only, admin pages admin-only, and staff can no longer preview student routes. `/messages`, `/profile`, and `/settings` use `withProtectedRoute`; all admin pages and `/payment` are wrapped. `Sidebar` filters items through `isRouteAuthorized` and only shows the `/chat` Help link to students. `/mentor/schedule` is a labelled placeholder with no fake meetings or backend call. The route-map guard checks `NAV_CONFIG` hrefs, page files, shared-route role sets, cross-role prefix leakage, and wrapper exports. Commit `5d5d12b`.
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -124,11 +126,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-09** - route/role map sync.
-2. **P0-10** - health cannot 500.
-3. **P0-11** - CSRF + config fail-closed.
+1. **P0-10** - health cannot 500.
+2. **P0-11** - CSRF + config fail-closed.
+3. **P0-12** - audit coverage.
 
-P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, and P0-08 closed the document-verification/file-access bypasses. Do not deploy while the remaining CSRF/config, health, and audit gaps are open.
+P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, and P0-09 closed cross-role route previews. Do not deploy while the remaining CSRF/config, health, and audit gaps are open.
 
 ---
 
@@ -202,7 +204,7 @@ P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room joi
 - **Seed has only admin + student.** `john@saarthi.dev` is not seeded; create mentor/coordinator/sysadmin for the role matrix.
 - **Health is fragile:** missing `redis_client` and unbound `doc_count`; fix in P0-10 before relying on `/health`.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
-- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-08 regressions plus admin/sysadmin), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
+- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-08 regressions plus admin/sysadmin), a frontend route-map guard (`npm run check:routes`), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
 - **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
 - **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s. `rag_service.query()` swallows Chroma failures.
 - **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.
@@ -500,6 +502,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-06 | `ece0bdc` | Enforce payment integrity and enrollment gates | No | 2026-10-23 |
 | P0-07 | `d38f396` | Authorize socket room joins and scope CORS | No | 2026-10-23 |
 | P0-08 | `6647fec` | Enforce two-step verification and document access policy | No | 2026-10-23 |
+| P0-09 | `5d5d12b` | Sync route and role maps | No | 2026-10-23 |
 
 ---
 
@@ -513,3 +516,4 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-06 completed: server-derived amounts, ownership/signature/replay checks, and verified-doc + approval enrollment gate. 18 tests passed; 45-test combined regression green. | P0-07 — socket room authorization + CORS |
 | 2026-10-23 | P0-07 completed: `join_conversation` requires participant membership; socket CORS uses config, not `*`. 5 tests passed; 50-test combined regression green. | P0-08 — two-step verification regression + file policy |
 | 2026-10-23 | P0-08 completed: extraction never auto-verifies, mentor accept only records a recommendation, admin verify is the only `VERIFIED` path, coordinator `DOCUMENTS_VERIFIED`/`ENROLLED` transitions are blocked, and document/file access is shared-policy checked per role. 6 tests passed; 56-test combined regression green. | P0-09 — route/role map sync |
+| 2026-10-23 | P0-09 completed: `ROLE_ROUTES` includes schedule/permissions, wrappers are role-exclusive and route-map enforced, shared pages use `withProtectedRoute`, admin pages and payment are wrapped, sidebar items are filtered, and `/mentor/schedule` is an honest placeholder. Route-map guard, lint, and production build green. | P0-10 — health cannot 500 |
