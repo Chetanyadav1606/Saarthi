@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useState, useEffect } from 'react'
 import AppShell from '@/components/AppShell'
@@ -18,7 +19,7 @@ const STATUS_MAP = {
   overdue: { label: 'Overdue', color: 'bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400' },
 }
 
-export default function TasksPage() {
+function TasksPage() {
   return <AppShell><TasksContent /></AppShell>
 }
 
@@ -182,3 +183,5 @@ function TasksContent() {
     </motion.div>
   )
 }
+
+export default withStudentRoute(TasksPage)

@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 84" width="340" height="84" fill="none">
+  <defs>
+    <!-- Mentor Gradient (Trust, Depth, Wisdom) -->
+    <linearGradient id="mentor-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="100%" stop-color="#1D4ED8" />
+    </linearGradient>
+
+    <!-- Student Gradient (Warmth, Energy, Aspiration) -->
+    <linearGradient id="student-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+
+    <!-- Shared Path / Book Gradient (Growth, Horizon) -->
+    <linearGradient id="growth-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#059669" />
+    </linearGradient>
+
+    <linearGradient id="beacon-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCD34D" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+
+    <filter id="soft-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.12" />
+    </filter>
+  </defs>
+
+  <!-- ================= HUMAN-CENTRIC EMBLEM (76x76) ================= -->
+  <g transform="translate(6, 4)" filter="url(#soft-shadow)">
+    <!-- Protective / Supportive Foundation (The Open Book / Campus Threshold) -->
+    <path 
+      d="M14 62 C26 55, 42 55, 62 64 C48 70, 24 70, 14 62 Z" 
+      fill="url(#growth-grad)" 
+      opacity="0.85"
+    />
+
+    <!-- --- MENTOR FIGURE (Left) --- -->
+    <!-- Mentor Head -->
+    <circle cx="25" cy="22" r="6.5" fill="url(#mentor-grad)" />
+    
+    <!-- Mentor Torso / Guiding Shoulder Arc -->
+    <!-- Curves gracefully down the back and swoops inward toward the student -->
+    <path 
+      d="M13 58 C11 44, 17 33, 27 32 C33 31.5, 38 35, 39 40 C35 44, 30 48, 23 53 C19 56, 16 57, 13 58 Z" 
+      fill="url(#mentor-grad)" 
+    />
+    
+    <!-- Mentor's Reaching / Guiding Arm -->
+    <path 
+      d="M31 35 C38 36, 45 32, 50 25 C49 29, 44 38, 36 41 C33 38, 32 36, 31 35 Z" 
+      fill="url(#mentor-grad)" 
+      opacity="0.9"
+    />
+
+    <!-- --- STUDENT FIGURE (Right) --- -->
+    <!-- Student Head with Graduation Cap Angle -->
+    <circle cx="51" cy="27" r="5.5" fill="url(#student-grad)" />
+    
+    <!-- Student Mortarboard (Graduation Cap) -->
+    <path 
+      d="M43 23 L51 18 L59 23 L51 26 Z" 
+      fill="url(#beacon-grad)" 
+    />
+    <path 
+      d="M57 23 L58.5 28" 
+      stroke="#D97706" 
+      stroke-width="1.2" 
+      stroke-linecap="round" 
+    />
+
+    <!-- Student Torso / Dynamic Upward Stride -->
+    <path 
+      d="M41 40 C43 36, 48 34, 53 35 C59 36, 62 43, 61 57 C54 59, 47 57, 43 51 C40 47, 40 43, 41 40 Z" 
+      fill="url(#student-grad)" 
+    />
+
+    <!-- --- THE CENTRAL BOND: Spark of Insight / Rising Flame --- -->
+    <path 
+      d="M36 26 C37 20, 39 17, 39 12 C40 17, 42 20, 43 26 C41 24, 38 24, 36 26 Z" 
+      fill="url(#beacon-grad)" 
+    />
+  </g>
+
+  <!-- ================= WORDMARK & BRAND TYPOGRAPHY ================= -->
+  <g transform="translate(94, 50)">
+    <!-- "Saarthi" brand text -->
+    <text 
+      x="0" 
+      y="0" 
+      font-family="system-ui, -apple-system, 'Inter', 'Segoe UI', sans-serif" 
+      font-size="32" 
+      font-weight="800" 
+      letter-spacing="-0.5" 
+      fill="currentColor"
+    >
+      Saarthi
+    </text>
+
+    <!-- Warm Human Touch Accent dot -->
+    <circle cx="114" cy="-24" r="3.5" fill="url(#student-grad)" />
+
+    <!-- Tagline -->
+    <text 
+      x="1" 
+      y="18" 
+      font-family="system-ui, -apple-system, 'Inter', 'Segoe UI', sans-serif" 
+      font-size="10.5" 
+      font-weight="600" 
+      letter-spacing="2.2" 
+      fill="#64748B"
+    >
+      STUDENT &amp; MENTOR PLATFORM
+    </text>
+  </g>
+</svg>

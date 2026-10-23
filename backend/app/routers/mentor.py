@@ -144,11 +144,13 @@ async def verify_student_document(
     current_user: User = Depends(require_mentor),
     session: AsyncSession = Depends(get_session),
 ):
-    """Accept or reject an assigned student's document with mentor guidance.
+    """Recommend approval or reject an assigned student's document with mentor guidance.
 
-    On rejection the mentor supplies why it was rejected and how to fix it;
-    the composed guidance (including the re-upload instruction) is stored on
-    the document and sent to the student as a notification.
+    Two-step flow: a mentor "accept" records a recommendation in
+    ``verification_details.mentor_review`` and leaves the official status
+    untouched — only an admin confirm (documents verify endpoint) sets
+    VERIFIED. A mentor rejection still sets REJECTED so the student
+    re-uploads; the final VERIFIED still requires admin confirmation.
     """
     student = await _get_assigned_student(session, current_user, student_id)
     document = await session.get(Document, doc_id)
@@ -158,12 +160,14 @@ async def verify_student_document(
     if verification.status not in (DocumentStatus.VERIFIED, DocumentStatus.REJECTED):
         raise HTTPException(status_code=400, detail="Status must be 'verified' or 'rejected'")
 
-    document.status = verification.status
-    document.verified_by = current_user.id
-    document.verified_at = datetime.utcnow()
-    session.add(document)
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+    from app.services.core.audit_service import audit_service
 
     if verification.status == DocumentStatus.REJECTED:
+        document.status = DocumentStatus.REJECTED
+        document.verified_by = current_user.id
+        document.verified_at = datetime.utcnow()
         parts = []
         if verification.rejection_reason:
             parts.append(f"Reason: {verification.rejection_reason.strip()}")
@@ -174,24 +178,41 @@ async def verify_student_document(
         if not parts:
             parts.append("Please fix the issue and re-upload the document.")
         document.rejection_reason = "\n".join(parts)
-    else:
-        document.rejection_reason = None
-
-    from app.services.notification.notification_service import notification_service
-    from app.socket.manager import emit_notification, _serialize_notification
-
-    if verification.status == DocumentStatus.VERIFIED:
-        title = "Document verified"
-        body = (
-            f"Your document '{document.original_filename}' was verified by "
-            f"your mentor {current_user.full_name}."
+        session.add(document)
+        await audit_service.log(
+            session, action="document.rejected", resource="documents",
+            user_id=current_user.id, user_email=current_user.email,
+            resource_id=str(document.id),
+            details={"owner_id": str(student.id), "by": "mentor"},
         )
-        payload = {"route": "/documents"}
-    else:
         title = "Document rejected — please re-upload"
         body = (
             f"Your document '{document.original_filename}' was rejected by "
             f"your mentor {current_user.full_name}.\n{document.rejection_reason}"
+        )
+        payload = {"route": "/documents"}
+    else:
+        details = dict(document.verification_details or {})
+        details["mentor_review"] = {
+            "recommendation": "verified",
+            "by": str(current_user.id),
+            "by_name": current_user.full_name,
+            "at": datetime.utcnow().isoformat(),
+        }
+        document.verification_details = details
+        document.rejection_reason = None
+        session.add(document)
+        await audit_service.log(
+            session, action="document.mentor_reviewed", resource="documents",
+            user_id=current_user.id, user_email=current_user.email,
+            resource_id=str(document.id),
+            details={"owner_id": str(student.id), "recommendation": "verified"},
+        )
+        title = "Document reviewed by mentor"
+        body = (
+            f"Your document '{document.original_filename}' was reviewed by "
+            f"your mentor {current_user.full_name} and recommended for approval. "
+            f"Final verification by the admissions team is pending."
         )
         payload = {"route": "/documents"}
 

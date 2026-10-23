@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useCallback, useEffect, useState, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -18,7 +19,7 @@ import {
   ChevronRight, ArrowRight, School, FileText, GraduationCap,
   AlertCircle, HelpCircle, Lightbulb, Zap, Target, BookOpen,
   MessageSquare, ClipboardList, Building2, Calendar, Phone,
-  Mail, MapPin, Globe, Users, Upload, RefreshCw, X, Check, ShieldAlert
+  Mail, MapPin, Globe, Users, Upload, RefreshCw, X, Check, ShieldAlert, Trash2
 } from 'lucide-react'
 
 // Field definitions for rendering form
@@ -72,7 +73,7 @@ const FORM_SECTIONS = [
   }
 ]
 
-export default function AdmissionPage() {
+function AdmissionPage() {
   return (
     <AppShell>
       <Suspense fallback={null}>
@@ -110,11 +111,11 @@ function AdmissionContent() {
 
   // Document Upload States
   const [documentsState, setDocumentsState] = useState({
-    aadhaar: { status: 'empty', file: null, name: 'Aadhaar Card', preview: null, err: null },
-    ssc_leaving_certificate: { status: 'empty', file: null, name: 'SSC (10th) Leaving Certificate', preview: null, err: null },
-    ssc_marksheet: { status: 'empty', file: null, name: 'SSC (10th) Result', preview: null, err: null },
-    hsc_leaving_certificate: { status: 'empty', file: null, name: 'HSC (12th) Leaving Certificate', preview: null, err: null },
-    hsc_marksheet: { status: 'empty', file: null, name: 'HSC (12th) Result', preview: null, err: null },
+    aadhaar: { id: null, status: 'empty', file: null, name: 'Aadhaar Card', preview: null, err: null },
+    ssc_leaving_certificate: { id: null, status: 'empty', file: null, name: 'SSC (10th) Leaving Certificate', preview: null, err: null },
+    ssc_marksheet: { id: null, status: 'empty', file: null, name: 'SSC (10th) Result', preview: null, err: null },
+    hsc_leaving_certificate: { id: null, status: 'empty', file: null, name: 'HSC (12th) Leaving Certificate', preview: null, err: null },
+    hsc_marksheet: { id: null, status: 'empty', file: null, name: 'HSC (12th) Result', preview: null, err: null },
   })
 
   // Normalize preview: backend stores {schemaVersion, fields: {...}, ...}
@@ -163,27 +164,32 @@ function AdmissionContent() {
 
       // Query existing user documents to resume state
       const docsList = await docsApi.listMine()
-      const updatedDocs = { ...documentsState }
-
-      docsList.forEach(doc => {
-        const type = doc.document_type
-        if (type in updatedDocs) {
-          const s = doc.status ? doc.status.toLowerCase() : ''
-          // Only show as processed if extraction succeeded
-          if (s === 'extraction_completed' || s === 'verified') {
-            updatedDocs[type] = {
-              status: 'processed',
-              file: null,
-              name: updatedDocs[type].name,
-              preview: doc.extracted_fields || null,
-              filename: doc.original_filename || doc.filename,
-              err: null
+      setDocumentsState(prev => {
+        const updatedDocs = { ...prev }
+        docsList.forEach(doc => {
+          const type = doc.document_type
+          if (type in updatedDocs) {
+            const s = doc.status ? doc.status.toLowerCase() : ''
+            if (s === 'extraction_completed' || s === 'verified') {
+              updatedDocs[type] = {
+                id: doc.id,
+                status: 'processed',
+                file: null,
+                name: updatedDocs[type].name,
+                preview: doc.extracted_fields || null,
+                filename: doc.original_filename || doc.filename,
+                err: null
+              }
+            } else {
+              updatedDocs[type] = {
+                ...updatedDocs[type],
+                id: doc.id,
+              }
             }
           }
-        }
+        })
+        return updatedDocs
       })
-
-      setDocumentsState(updatedDocs)
 
       // Detect initial sources
       const sources = {}
@@ -231,7 +237,7 @@ function AdmissionContent() {
       // Update state to processing OCR
       setDocumentsState(prev => ({
         ...prev,
-        [type]: { ...prev[type], status: 'processing', filename: file.name }
+        [type]: { ...prev[type], id: doc.id, status: 'processing', filename: file.name }
       }))
 
       // Call OCR extraction endpoint
@@ -241,6 +247,7 @@ function AdmissionContent() {
         ...prev,
         [type]: {
           ...prev[type],
+          id: doc.id,
           status: 'processed',
           preview: ocrResult.extracted_fields || { message: "Extracted successfully" },
         }
@@ -252,6 +259,65 @@ function AdmissionContent() {
         ...prev,
         [type]: { ...prev[type], status: 'error', err: err.message || 'Processing failed' }
       }))
+    }
+  }
+
+  // 2b. Delete a specific document
+  const handleDeleteDocument = async (type) => {
+    const docItem = documentsState[type]
+    const docName = docItem?.name || type
+    if (!confirm(`Are you sure you want to delete ${docName}? You will need to upload it again.`)) return
+
+    try {
+      if (docItem?.id) {
+        await docsApi.deleteDocument(docItem.id)
+      } else {
+        const docsList = await docsApi.listMine()
+        const found = docsList.find(d => d.document_type === type)
+        if (found) {
+          await docsApi.deleteDocument(found.id)
+        }
+      }
+
+      setDocumentsState(prev => ({
+        ...prev,
+        [type]: {
+          id: null,
+          status: 'empty',
+          file: null,
+          name: prev[type].name,
+          preview: null,
+          err: null
+        }
+      }))
+
+      addToast(`${docName} deleted successfully.`, 'info')
+    } catch (err) {
+      console.error(`Error deleting ${type}:`, err)
+      addToast(`Could not delete ${docName}: ${err.message}`, 'error')
+    }
+  }
+
+  // 2c. Reset / Delete all uploaded documents
+  const handleResetAllDocuments = async () => {
+    if (!confirm('Are you sure you want to delete all uploaded documents and reset? This cannot be undone.')) return
+
+    try {
+      setLoading(true)
+      await docsApi.clearAll()
+      setDocumentsState({
+        aadhaar: { id: null, status: 'empty', file: null, name: 'Aadhaar Card', preview: null, err: null },
+        ssc_leaving_certificate: { id: null, status: 'empty', file: null, name: 'SSC (10th) Leaving Certificate', preview: null, err: null },
+        ssc_marksheet: { id: null, status: 'empty', file: null, name: 'SSC (10th) Result', preview: null, err: null },
+        hsc_leaving_certificate: { id: null, status: 'empty', file: null, name: 'HSC (12th) Leaving Certificate', preview: null, err: null },
+        hsc_marksheet: { id: null, status: 'empty', file: null, name: 'HSC (12th) Result', preview: null, err: null },
+      })
+      addToast('All documents have been deleted and reset.', 'info')
+    } catch (err) {
+      console.error('Error resetting documents:', err)
+      addToast(`Failed to reset documents: ${err.message}`, 'error')
+    } finally {
+      setLoading(false)
     }
   }
 
@@ -446,6 +512,24 @@ function AdmissionContent() {
       {/* STEP 1: Upload Documents view */}
       {currentStep === 1 && (
         <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border/70 p-4 rounded-xl shadow-sm">
+            <div>
+              <h2 className="text-sm font-semibold text-foreground">Upload Required Certificates & Marksheets</h2>
+              <p className="text-xs text-muted-foreground mt-0.5">Upload high quality scans or PDFs to extract details and auto-fill your profile.</p>
+            </div>
+            {Object.values(documentsState).some(d => d.status !== 'empty') && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetAllDocuments}
+                className="text-xs text-red-600 dark:text-red-400 hover:text-red-700 hover:bg-red-50 dark:hover:bg-red-950/20 border-red-200 dark:border-red-900/50 gap-1.5 h-8 self-start sm:self-auto"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Reset All Documents</span>
+              </Button>
+            )}
+          </div>
+
           <div className="grid gap-6 md:grid-cols-3">
             
             {/* Aadhaar Card card */}
@@ -503,20 +587,41 @@ function AdmissionContent() {
                         <p>Gender: {getPreviewVal(documentsState.aadhaar.preview, 'gender')}</p>
                         <p className="truncate">DOB: {getPreviewVal(documentsState.aadhaar.preview, 'dateOfBirth', 'dob')}</p>
                       </div>
-                      <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
-                        Change Document
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('aadhaar', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-emerald-500/10">
+                        <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer flex items-center gap-1">
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Change Document</span>
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('aadhaar', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('aadhaar')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {documentsState.aadhaar.status === 'error' && (
                     <div className="p-3 bg-red-500/[0.05] border border-red-500/20 rounded-xl space-y-1.5">
                       <p className="text-xs font-semibold text-red-600">{documentsState.aadhaar.err || 'Processing Failed'}</p>
-                      <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer block">
-                        Retry Upload
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('aadhaar', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-1">
+                        <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer">
+                          Retry Upload
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('aadhaar', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('aadhaar')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -578,20 +683,41 @@ function AdmissionContent() {
                         <p>Board: {getPreviewVal(documentsState.ssc_leaving_certificate.preview, 'boardName', 'board')}</p>
                         <p>Seat No: {getPreviewVal(documentsState.ssc_leaving_certificate.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
-                      <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
-                        Change Document
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_leaving_certificate', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-emerald-500/10">
+                        <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer flex items-center gap-1">
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Change Document</span>
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_leaving_certificate', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('ssc_leaving_certificate')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {documentsState.ssc_leaving_certificate.status === 'error' && (
                     <div className="p-3 bg-red-500/[0.05] border border-red-500/20 rounded-xl space-y-1.5">
                       <p className="text-xs font-semibold text-red-600">{documentsState.ssc_leaving_certificate.err || 'Processing Failed'}</p>
-                      <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer block">
-                        Retry Upload
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_leaving_certificate', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-1">
+                        <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer">
+                          Retry Upload
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_leaving_certificate', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('ssc_leaving_certificate')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -653,20 +779,41 @@ function AdmissionContent() {
                         <p>Stream: {getPreviewVal(documentsState.hsc_leaving_certificate.preview, 'stream')}</p>
                         <p>Seat No: {getPreviewVal(documentsState.hsc_leaving_certificate.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
-                      <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
-                        Change Document
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_leaving_certificate', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-emerald-500/10">
+                        <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer flex items-center gap-1">
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Change Document</span>
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_leaving_certificate', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('hsc_leaving_certificate')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {documentsState.hsc_leaving_certificate.status === 'error' && (
                     <div className="p-3 bg-red-500/[0.05] border border-red-500/20 rounded-xl space-y-1.5">
                       <p className="text-xs font-semibold text-red-600">{documentsState.hsc_leaving_certificate.err || 'Processing Failed'}</p>
-                      <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer block">
-                        Retry Upload
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_leaving_certificate', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-1">
+                        <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer">
+                          Retry Upload
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_leaving_certificate', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('hsc_leaving_certificate')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -731,20 +878,41 @@ function AdmissionContent() {
                         <p>Year: {getPreviewVal(documentsState.ssc_marksheet.preview, 'examYear', 'exam_year')}</p>
                         <p>Seat No: {getPreviewVal(documentsState.ssc_marksheet.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
-                      <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
-                        Change Document
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_marksheet', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-emerald-500/10">
+                        <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer flex items-center gap-1">
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Change Document</span>
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_marksheet', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('ssc_marksheet')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {documentsState.ssc_marksheet.status === 'error' && (
                     <div className="p-3 bg-red-500/[0.05] border border-red-500/20 rounded-xl space-y-1.5">
                       <p className="text-xs font-semibold text-red-600">{documentsState.ssc_marksheet.err || 'Processing Failed'}</p>
-                      <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer block">
-                        Retry Upload
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_marksheet', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-1">
+                        <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer">
+                          Retry Upload
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('ssc_marksheet', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('ssc_marksheet')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -806,20 +974,41 @@ function AdmissionContent() {
                         <p>Marks: {getPreviewVal(documentsState.hsc_marksheet.preview, 'percentage')}</p>
                         <p>Seat No: {getPreviewVal(documentsState.hsc_marksheet.preview, 'seatNumber', 'seat_no')}</p>
                       </div>
-                      <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer block mt-1">
-                        Change Document
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_marksheet', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-emerald-500/10">
+                        <label className="text-[10px] text-indigo-500 hover:text-indigo-600 font-semibold cursor-pointer flex items-center gap-1">
+                          <RefreshCw className="w-2.5 h-2.5" />
+                          <span>Change Document</span>
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_marksheet', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('hsc_marksheet')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
 
                   {documentsState.hsc_marksheet.status === 'error' && (
                     <div className="p-3 bg-red-500/[0.05] border border-red-500/20 rounded-xl space-y-1.5">
                       <p className="text-xs font-semibold text-red-600">{documentsState.hsc_marksheet.err || 'Processing Failed'}</p>
-                      <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer block">
-                        Retry Upload
-                        <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_marksheet', e.target.files[0])} />
-                      </label>
+                      <div className="flex items-center justify-between mt-1">
+                        <label className="text-[10px] text-indigo-500 font-semibold cursor-pointer">
+                          Retry Upload
+                          <input type="file" className="hidden" accept="image/*,application/pdf" onChange={(e) => handleFileUpload('hsc_marksheet', e.target.files[0])} />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteDocument('hsc_marksheet')}
+                          className="text-[10px] text-red-500 hover:text-red-700 font-semibold flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1124,3 +1313,5 @@ function AdmissionContent() {
     </div>
   )
 }
+
+export default withStudentRoute(AdmissionPage)

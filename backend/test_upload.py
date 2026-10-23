@@ -1,14 +1,12 @@
 import httpx
 import uuid
-import sys
-import os
 
 API_BASE = "http://localhost:8000/api/v1"
 
 def test_upload():
     # 1. Register a test user
     email = f"test_{uuid.uuid4().hex}@example.com"
-    password = "password123"
+    password = "Password@123"
     
     r = httpx.post(f"{API_BASE}/auth/register", json={
         "email": email,

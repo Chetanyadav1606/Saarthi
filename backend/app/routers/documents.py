@@ -19,8 +19,6 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
-print("[DOCUMENTS_ROUTER] module loaded")
-
 from app.database import get_session
 from app.config import get_settings
 from app.schemas.document import (
@@ -65,6 +63,23 @@ def _normalize_extracted_type(extracted_type: str, original_type: str = "") -> s
             return original_type
         return "ssc_leaving_certificate"
     return extracted_type
+def _format_engine_name(source: Optional[str], model_name: Optional[str] = "") -> str:
+    s = (source or "").lower()
+    m = (model_name or "").lower()
+    if "pymupdf" in s or "text-layer" in s:
+        return "PyMuPDF text layer"
+    if "glm" in s or "glm" in m:
+        return "GLM-OCR + Qwen 2.5"
+    elif "paddle" in s or "paddle" in m:
+        return "PaddleOCR + Qwen 2.5"
+    elif "tesseract" in s or "tesseract" in m:
+        return "Tesseract OCR"
+    elif "vlm" in s or "vlm" in m:
+        return f"VLM ({model_name})" if model_name else "VLM"
+    if source and model_name:
+        return f"{source} ({model_name})"[:64]
+    return (source or "GLM-OCR + Qwen 2.5")[:64]
+
 settings = get_settings()
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
@@ -372,7 +387,7 @@ async def start_extraction(
                     "confidence": pipe_result.get("confidence", 0),
                 }
                 model_name = metadata.get("extractorModel", "")
-                document.ocr_engine = f"{source} ({model_name})" if model_name else source
+                document.ocr_engine = _format_engine_name(source, model_name)
 
                 # Set final status based on confidence
                 confidence = pipe_result.get("confidence", 0)
@@ -821,11 +836,20 @@ async def verify_document(
     session.add(document)
     await session.flush()
 
+    status_label = "verified" if verification.status == DocumentStatus.VERIFIED else "rejected"
+
+    from app.services.core.audit_service import audit_service
+    await audit_service.log(
+        session, action=f"document.{status_label}", resource="documents",
+        user_id=admin.id, user_email=admin.email,
+        resource_id=str(document.id),
+        details={"owner_id": str(document.user_id), "filename": document.original_filename},
+    )
+
     # Notify the document owner (persist → commit → emit).
     from app.services.notification.notification_service import notification_service
     from app.socket.manager import emit_notification, _serialize_notification
 
-    status_label = "verified" if verification.status == DocumentStatus.VERIFIED else "rejected"
     rejection_note = (
         f" Reason: {document.rejection_reason}" if verification.status == DocumentStatus.REJECTED and document.rejection_reason else ""
     )
@@ -1105,7 +1129,7 @@ async def process_document_ocr(
             "confidence": pipe_result.get("confidence", 0),
         }
         model_name = metadata.get("extractorModel", "")
-        document.ocr_engine = f"{source} ({model_name})" if model_name else source
+        document.ocr_engine = _format_engine_name(source, model_name)
         document.status = DocumentStatus.EXTRACTION_COMPLETED
         session.add(document)
         await session.flush()

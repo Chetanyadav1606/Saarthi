@@ -24,6 +24,24 @@ export default function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault()
     setError('')
+
+    if (password.length < 8 || password.length > 16) {
+      setError('Password must be between 8 and 16 characters')
+      return
+    }
+    if (!/[A-Z]/.test(password)) {
+      setError('Password must contain at least one uppercase letter')
+      return
+    }
+    if (!/[0-9]/.test(password)) {
+      setError('Password must contain at least one number')
+      return
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+      setError('Password must contain at least one special character')
+      return
+    }
+
     setLoading(true)
     try {
       const user = await emailLogin(email, password)
@@ -110,6 +128,8 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 className="pl-10 pr-10 h-11 transition-shadow focus:shadow-sm"
                 required
+                minLength={8}
+                maxLength={16}
               />
               <button
                 type="button"

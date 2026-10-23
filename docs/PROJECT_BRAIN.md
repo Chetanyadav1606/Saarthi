@@ -2,7 +2,7 @@
 
 ## 1. One-Paragraph Summary
 
-**Saarthi** is an AI-powered, multi-agent student onboarding and admission management platform for Indian engineering colleges. It provides a complete ecosystem where engineering aspirants can register, fill admission applications (with AI co-pilot assistance), upload and verify documents (with PaddleOCR extraction), track onboarding tasks, chat with an AI assistant (LangGraph-based multi-agent system with FAQ, task, admission, document verification, and escalation agents), make fee payments, get assigned to faculty mentors, and send real-time messages to their mentors via Socket.IO. Administrators, department coordinators, and mentors have role-specific dashboards for managing applications, documents, students, and support tickets. The system uses ChromaDB for RAG-powered FAQ retrieval, PaddleOCR for OCR, and LangGraph for agent orchestration — all without requiring an expensive LLM for basic operations (heuristic/regex extraction is used for admission form co-pilot).
+**Saarthi** is an AI-powered, multi-agent student onboarding and admission management platform for Indian engineering colleges. It provides a complete ecosystem where engineering aspirants can register, fill admission applications (with AI co-pilot assistance), upload and verify documents (with three-tier extraction: PyMuPDF text layer for born-digital PDFs, GLM-OCR primary, PaddleOCR fallback), track onboarding tasks, chat with an AI assistant (LangGraph-based multi-agent system with FAQ, task, admission, document verification, and escalation agents), make fee payments, get assigned to faculty mentors, and send real-time messages to their mentors via Socket.IO. Administrators, department coordinators, and mentors have role-specific dashboards for managing applications, documents, students, and support tickets. The system uses ChromaDB for RAG-powered FAQ retrieval, three-tier OCR (PyMuPDF text layer → GLM-OCR + Qwen 2.5 primary → PaddleOCR fallback), and LangGraph for agent orchestration — all without requiring external paid APIs.
 
 ---
 
@@ -17,19 +17,22 @@
 | **Migrations** | Alembic | 1.14.0 |
 | **Frontend Framework** | Next.js | 16.2.6 |
 | **Frontend UI** | TailwindCSS + Radix UI + Framer Motion | 3.4.x / various |
-| **Authentication** | Google OAuth (google-auth) + JWT (python-jose) + bcrypt | |
+| **Authentication** | Google OAuth (google-auth) + JWT (python-jose) + bcrypt (8–16 chars policy) | |
 | **AI Agent Framework** | LangGraph | 0.2.76 |
 | **Vector DB / RAG** | ChromaDB | >=1.5.0 |
-| **Embeddings** | Ollama (nomic-embed-text) or HuggingFace fallback | |
-| **OCR** | PaddleOCR (only; Tesseract and VLM tiers dropped) | |
-| **LLM** | Ollama (llama3:8b, llama3.2-vision) | |
+| **Embeddings** | Ollama (`nomic-embed-text` required) | |
+| **OCR (Tier 0 Text Layer)** | PyMuPDF (`pymupdf==1.28.0`) — born-digital PDFs only, ≈40ms, no model calls | |
+| **OCR (Tier 1 Primary)** | GLM-OCR (`glm-ocr:q8_0`) + Qwen 2.5 (`qwen2.5:1.5b`) | |
+| **OCR (Tier 2 Fallback)** | PaddleOCR (`paddlepaddle==2.6.2`, CPU-only) + Regex Extractor | |
+| **LLM (Chat & Vision)** | Ollama (`qwen3.5:4b` chat, `qwen3-vl:4b` vision fallback) | |
 | **Caching** | Redis | 5.2.0 |
 | **File Storage** | Local disk (`./storage/uploads`) or S3 (boto3) | |
 | **Email** | SMTP (via aiosmtplib pattern in email_service.py) | |
 | **Error Monitoring** | Sentry SDK | 2.14.0 |
 | **Real-time** | python-socketio (Socket.IO over ASGI) | 5.11.0 |
-| **Testing** | pytest + pytest-asyncio + pytest-cov | |
-| **Linting** | Ruff + Flake8 + Black + MyPy | |
+| **Payment Gateway** | Razorpay (test/live mode) | |
+| **Testing** | pytest + pytest-asyncio + Playwright | |
+| **Linting** | Ruff + ESLint 9 | |
 | **Deployment** | Docker + Docker Compose + Kubernetes | |
 | **Reverse Proxy** | Nginx (with Let's Encrypt SSL) | |
 | **Package Manager (Backend)** | pip | |
@@ -49,22 +52,24 @@
                      │  Next.js App    │          │   FastAPI Backend    │
                      │  (port 3000)    │          │   (port 8000)        │
                      │                 │          │                      │
-                     │  Pages:         │          │  Routers:            │
+                     │  Pages:         │          │  Routers (17):       │
                      │  /login         │          │  /auth, /users,      │
                      │  /signup        │          │  /tasks, /documents, │
                      │  /dashboard     │          │  /tickets, /chat,    │
                      │  /admission     │          │  /admission, /admin, │
-                     │  /chat          │          │  /mentor, /sysadmin  │
-                     │  /admin/*       │          │  /coordinator, /kb   │
-                     │  /mentor/*      │          │                      │
-                     │  /coordinator/* │          │  Services:           │
-                     │  /system-admin/*│          │  Auth, OCR, RAG,     │
-                     │                 │          │  Document Classifier,│
-                     │  Components:    │          │  Vector Store,       │
-                     │  AppShell,      │          │  Admission Co-pilot, │
-                     │  Sidebar,       │          │  Task, Email, RBAC   │
-                     │  TopNavbar      │          │                      │
-                     └─────────────────┘          │  LangGraph Agents:   │
+                     │  /chat          │          │  /mentor, /sysadmin, │
+                     │  /admin/*       │          │  /coordinator, /merge│
+                     │  /mentor/*      │          │  /payments, /messages│
+                     │  /coordinator/* │          │                      │
+                     │  /system-admin/*│          │  Services:           │
+                     │                 │          │  Auth, GLM-OCR,      │
+                     │  Components:    │          │  PaddleOCR, RAG,     │
+                     │  AppShell,      │          │  Document Classifier,│
+                     │  Sidebar,       │          │  Vector Store,       │
+                     │  TopNavbar      │          │  Admission Co-pilot, │
+                     └─────────────────┘          │  Task, Email, RBAC   │
+                                                  │                      │
+                                                  │  LangGraph Agents:   │
                                                   │  Supervisor→FAQ/Task│
                                                   │  →Admission/Doc/Esc │
                                                   └──────┬───┬────┬─────┘
@@ -78,7 +83,7 @@
                     │  └────────────┘  └───────────┘    │   │    │              │
                     │  ┌────────────┐  ┌───────────┐    │   │    │              │
                     │  │ ChromaDB   │  │  Ollama    │◀───┘   │    │              │
-                    │  │ (vectors)  │  │ (LLM)      │        │    │              │
+                    │  │ (vectors)  │  │ (LLM/OCR)  │        │    │              │
                     │  └────────────┘  └───────────┘        │    │              │
                     │  ┌────────────┐                       │    │              │
                     │  │ Disk (files)│◀──────────────────────┘    │              │
@@ -92,10 +97,10 @@
 
 ### Request Flow (typical)
 
-1. **Login**: User authenticates via email/password or Google OAuth → JWT tokens issued
+1. **Login**: User authenticates via email/password (validates 8–16 chars & complexity) or Google OAuth → JWT tokens issued
 2. **Dashboard**: Frontend routes to role-specific dashboard; API calls include `Authorization: Bearer <token>`
 3. **Chat**: Message → FastAPI `/chat/` → LangGraph graph → Supervisor classifies intent → routes to specialized agent → response
-4. **Document Upload**: File upload → saved to disk (status=UPLOADED) → user clicks "Start Extraction" → OCR pipeline (Quality Gate → PaddleOCR → regex extraction → validation → merge) → status=EXTRACTION_COMPLETED
+4. **Document Upload**: File upload → saved to disk (status=UPLOADED) → user clicks "Start Extraction" → three-tier extraction pipeline (Quality Gate → Tier 0: PyMuPDF text layer for born-digital PDFs → Tier 1: GLM-OCR + Qwen 2.5 → Tier 2 Fallback: PaddleOCR + Regex → schema mapping → 3-stage validation → merge) → status=EXTRACTION_COMPLETED
 5. **Admission Co-pilot**: Natural language input → heuristic regex extraction → directly updates DB → response with pipeline percentage
 6. **Admin**: Dashboard stats → aggregate counts from PostgreSQL → return JSON
 
@@ -142,8 +147,9 @@
 | `app/routers/knowledge.py` | `/knowledge/*` — FAQ/knowledge base CRUD |
 | `app/routers/messages.py` | `/messages/*` — conversations, send, read, contacts, unread-count |
 | `app/services/` | 7 service subdirectories organized by domain |
-| `app/services/ocr/` | OCR subsystem — PaddleOCR, regex extraction, image quality |
-| `app/services/ocr/ocr_service.py` | PaddleOCR init + process_document() entry point |
+| `app/services/ocr/` | OCR subsystem — PyMuPDF text layer, GLM-OCR, PaddleOCR, regex extraction, image quality |
+| `app/services/ocr/pdf_text_layer.py` | Tier 0 — born-digital PDF text layer read + digital/scan verdict |
+| `app/services/ocr/ocr_service.py` | PaddleOCR init + process_document() entry point + Tier-0 `process_document_digital()` |
 | `app/services/ocr/paddle_regex_extractor.py` | Deterministic regex extraction per doc type |
 | `app/services/ocr/image_quality.py` | Quality gate — blur, brightness, contrast, resolution |
 | `app/services/extraction/` | Extraction pipeline — schemas, merge, classifier |
@@ -876,7 +882,7 @@ No CI/CD configuration files were found (no GitHub Actions, GitLab CI, Jenkinsfi
 
 ### Dead Code / Orphaned Scripts
 
-19. **Many test/utility scripts in `backend/` root** — `check_db.py`, `check_docs.py`, `check_enum.py`, `check_ocr_data.py`, `clear_prev_inst.py`, `cleanup_docs.py`, `fix_doc_enum.py`, `fix_regex.py`, `inspect_*.py`, `patch_*.py`, `refactor_extractor.py`, `reset_fields.py`, `dump_*.py` — these appear to be one-off debugging scripts that should be cleaned up.
+19. **One-off repair scripts removed (2026-10-03)** — deleted `clear_prev_inst.py`, `cleanup_docs.py`, `fix_data.py`, `fix_doc_enum.py`, `fix_enum.py`, `fix_regex.py` (targeted the old `app/services/document_extractor.py` location), `patch_*.py`, `refactor_extractor.py` (hardcoded a dead absolute path), `reset_fields.py`. Their fixes are superseded by Alembic migrations. Kept the read-only inspectors (`check_db.py`, `check_enum.py`, `check_ocr_data.py`, `check_uploaded_docs.py`, `dump_ocr.py`, `get_doc_enum.py`) and all `test_*.py` scripts per `AGENTS.md`.
 
 20. **`raw_ocr_dump/`** — contains raw OCR text dumps used for testing.
 

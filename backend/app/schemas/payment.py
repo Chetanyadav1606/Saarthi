@@ -1,13 +1,16 @@
 """
-Payment request/response schemas.
+Payment request/response schemas for both legacy fee management
+and Razorpay payment gateway integration.
 """
 
 import uuid
 from datetime import datetime
-from typing import List, Optional
+from typing import Optional, List, Dict, Any
 from pydantic import BaseModel, Field
 from app.models.payment import PaymentStatus
 
+
+# ─── Legacy Payment Schemas ───────────────────────────────────────
 
 class PayRequest(BaseModel):
     """Pay a fee. semester is required for hostel/mess, must be None for admission."""
@@ -56,3 +59,69 @@ class FeeStatusResponse(BaseModel):
 
 class PaymentHistoryResponse(BaseModel):
     payments: List[PaymentRead]
+
+
+# ─── Razorpay Fee Payment Schemas ─────────────────────────────────
+
+class CreateOrderRequest(BaseModel):
+    amount: int = Field(..., gt=0, description="Amount to pay in rupees")
+    fee_type: str = Field(default="admission_full", description="Type of fee being paid")
+    notes: Optional[Dict[str, Any]] = Field(default=None, description="Optional metadata")
+
+
+class CreateOrderResponse(BaseModel):
+    order_id: str
+    amount: int
+    amount_in_paise: int
+    currency: str
+    key_id: str
+    fee_type: str
+    receipt: str
+
+
+class VerifyPaymentRequest(BaseModel):
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+    payment_method: Optional[str] = None
+
+
+class VerifyPaymentResponse(BaseModel):
+    success: bool
+    message: str
+    payment_id: str
+    receipt_number: str
+    amount_paid: int
+    admission_status: str
+    stage: str
+
+
+class FeeItem(BaseModel):
+    label: str
+    amount: int
+    formatted_amount: str
+    mandatory: bool = True
+
+
+class PaymentHistoryItem(BaseModel):
+    id: str
+    order_id: str
+    payment_id: Optional[str] = None
+    amount: int
+    fee_type: str
+    status: str
+    payment_method: Optional[str] = None
+    receipt_number: str
+    created_at: str
+
+
+class FeeSummaryResponse(BaseModel):
+    total_due: int
+    amount_paid: int
+    amount_pending: int
+    is_fully_paid: bool
+    admission_status: str
+    stage: str
+    fee_breakdown: List[FeeItem]
+    payment_history: List[PaymentHistoryItem]
+    available_installments: List[Dict[str, Any]]

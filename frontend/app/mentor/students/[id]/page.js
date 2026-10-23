@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { mentor as mentorApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 import AppShell from '@/components/AppShell'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -15,7 +16,6 @@ import {
   BookOpen, Target, FileText, CheckCircle2, XCircle, Clock, Eye,
   Download, Globe, Building2, AlertTriangle, TrendingUp, ShieldCheck, Send
 } from 'lucide-react'
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1'
 
 const STATUS_COLORS = {
   not_applied: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
@@ -51,7 +51,7 @@ function formatFieldValue(v) {
   return null
 }
 
-export default function MentorStudentDetailPage() {
+function MentorStudentDetailPage() {
   return <AppShell><MentorStudentDetailContent /></AppShell>
 }
 
@@ -100,15 +100,7 @@ function MentorStudentDetailContent() {
   async function fetchFile(docId, filename, download = false) {
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/mentor/students/${studentId}/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!res.ok) {
-        setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
-        return
-      }
-      const blob = await res.blob()
+      const blob = await mentorApi.viewStudentDocumentBlob(studentId, docId)
       const url = window.URL.createObjectURL(blob)
       if (download) {
         const a = document.createElement('a')
@@ -269,12 +261,12 @@ function MentorStudentDetailContent() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-              Verify Document
+              Recommend Approval
             </DialogTitle>
-            <DialogDescription className="sr-only">Mark this document as verified</DialogDescription>
+            <DialogDescription className="sr-only">Recommend this document for approval</DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Mark <span className="font-medium text-foreground">{acceptDoc?.original_filename}</span> as verified? The student will be notified.
+            Recommend <span className="font-medium text-foreground">{acceptDoc?.original_filename}</span> for approval? Final verification stays with the admissions team. The student will be notified.
           </p>
           <DialogFooter className="sm:justify-end">
             <Button variant="outline" onClick={() => setAcceptDoc(null)}>Cancel</Button>
@@ -283,7 +275,7 @@ function MentorStudentDetailContent() {
               disabled={actionLoading === acceptDoc?.id}
               className="bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50"
             >
-              {actionLoading === acceptDoc?.id ? 'Verifying...' : 'Verify Document'}
+              {actionLoading === acceptDoc?.id ? 'Recording...' : 'Recommend Approval'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -649,3 +641,5 @@ function ApplicationTab({ application, missing }) {
     </div>
   )
 }
+
+export default withMentorRoute(MentorStudentDetailPage)

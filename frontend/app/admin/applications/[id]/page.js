@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import { admin as adminApi, api } from '@/lib/api'
 import AppShell from '@/components/AppShell'
@@ -41,19 +41,21 @@ function ApplicationDetailContent() {
   const [actionLoading, setActionLoading] = useState(null)
   const [activeTab, setActiveTab] = useState('overview')
 
-  useEffect(() => {
-    async function load() {
-      try {
-        const detail = await adminApi.applicationDetail(userId)
-        setData(detail)
-      } catch (e) {
-        console.error('Failed to load application detail', e)
-      } finally {
-        setLoading(false)
-      }
+  const load = useCallback(async () => {
+    try {
+      const detail = await adminApi.applicationDetail(userId)
+      setData(detail)
+    } catch (e) {
+      console.error('Failed to load application detail', e)
+    } finally {
+      setLoading(false)
     }
-    if (userId) load()
   }, [userId])
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (userId) void load()
+  }, [userId, load])
 
   const handleAction = async (action) => {
     setActionLoading(action)
@@ -234,7 +236,7 @@ function ApplicationDetailContent() {
       {/* Tab Content */}
       {activeTab === 'overview' && <OverviewTab student={student} application={application} ai={ai_verification} />}
       {activeTab === 'documents' && <DocumentsTab documents={documents} userId={userId} />}
-      {activeTab === 'verification' && <VerificationTab ai={ai_verification} application={application} />}
+      {activeTab === 'verification' && <VerificationTab ai={ai_verification} application={application} userId={userId} onRefresh={load} />}
     </motion.div>
   )
 }
@@ -422,7 +424,30 @@ function DocumentsTab({ documents, userId }) {
   )
 }
 
-function VerificationTab({ ai, application }) {
+function VerificationTab({ ai, application, userId, onRefresh }) {
+  const [resolvingField, setResolvingField] = useState(null)
+  const [resolveSuccess, setResolveSuccess] = useState(null)
+
+  const handleResolve = async (field, action, documentValue = null) => {
+    setResolvingField(field)
+    try {
+      await adminApi.resolveDiscrepancy(userId, {
+        field,
+        action,
+        document_value: documentValue,
+      })
+      setResolveSuccess(`Field "${field.replace(/_/g, ' ')}" resolved via ${action === 'accept_document' ? 'document value' : 'student value'}`)
+      if (onRefresh) await onRefresh()
+    } catch (err) {
+      alert(err.message || 'Failed to resolve discrepancy')
+    } finally {
+      setResolvingField(null)
+    }
+  }
+
+  const discrepancies = ai?.discrepancies || []
+  const crossDocChecks = ai?.cross_doc_checks || []
+
   if (!ai || !application) {
     return (
       <div className="py-12 text-center text-muted-foreground">
@@ -437,7 +462,7 @@ function VerificationTab({ ai, application }) {
       {/* Scores Overview */}
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: 'Overall Confidence', value: ai.overall_confidence, color: ai.overall_confidence >= 85 ? 'emerald' : ai.overall_confidence >= 60 ? 'amber' : 'red' },
+          { label: 'Overall Confidence', value: ai.overall_confidence, color: ai.overall_confidence >= 85 ? 'emerald' : ai.overall_confidence >= 50 ? 'amber' : 'red' },
           { label: 'Completeness', value: ai.completeness_score, color: 'blue' },
           { label: 'Doc Confidence', value: ai.document_confidence, color: 'indigo' },
         ].map(score => (
@@ -465,6 +490,128 @@ function VerificationTab({ ai, application }) {
         ))}
       </div>
 
+      {resolveSuccess && (
+        <div className="p-3 bg-emerald-50 dark:bg-emerald-950/20 border border-emerald-200 dark:border-emerald-800 rounded-lg text-xs text-emerald-700 dark:text-emerald-400 flex items-center justify-between">
+          <span>{resolveSuccess}</span>
+          <button onClick={() => setResolveSuccess(null)} className="text-xs hover:underline">Dismiss</button>
+        </div>
+      )}
+
+      {/* Flagged Discrepancies Resolution Section */}
+      {discrepancies.length > 0 && (
+        <Card className="border-amber-300 dark:border-amber-800 shadow-sm bg-amber-50/20 dark:bg-amber-950/10">
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-5 h-5 text-amber-600" />
+              <CardTitle className="text-base text-amber-900 dark:text-amber-300">
+                Action Required: {discrepancies.length} Detected Discrepanc{discrepancies.length === 1 ? 'y' : 'ies'}
+              </CardTitle>
+            </div>
+            <CardDescription className="text-xs">
+              Mismatches between student self-reported form and official OCR-extracted records. Review and resolve below.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {discrepancies.map((disc, idx) => (
+              <div
+                key={idx}
+                className="p-3.5 rounded-xl border border-amber-200 dark:border-amber-900/50 bg-background flex flex-col md:flex-row md:items-center justify-between gap-3"
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-semibold capitalize text-foreground">
+                      {disc.field?.replace(/_/g, ' ')}
+                    </span>
+                    <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">
+                      Match: {Math.round((disc.score || 0) * 100)}%
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground">
+                      (Source: {disc.source_doc?.replace(/_/g, ' ') || 'Document'})
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 text-xs mt-1">
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Student Claimed:</span>
+                      <span className="font-medium text-foreground bg-muted/50 px-2 py-0.5 rounded inline-block mt-0.5">
+                        {disc.student_value || 'None'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block text-[11px]">Extracted from Doc:</span>
+                      <span className="font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded inline-block mt-0.5">
+                        {disc.document_value || 'None'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 pt-2 md:pt-0">
+                  <Button
+                    size="sm"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs h-8 gap-1.5"
+                    disabled={resolvingField === disc.field}
+                    onClick={() => handleResolve(disc.field, 'accept_document', disc.document_value)}
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    Accept Doc Value
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-xs h-8"
+                    disabled={resolvingField === disc.field}
+                    onClick={() => handleResolve(disc.field, 'keep_student')}
+                  >
+                    Keep Student Value
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Cross-Document Checks */}
+      {crossDocChecks.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-primary" />
+              <CardTitle className="text-base">Cross-Document Consistency</CardTitle>
+            </div>
+            <CardDescription className="text-xs">
+              Verification of data consistency across multiple official certificates
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {crossDocChecks.map((cdc, idx) => (
+                <div
+                  key={idx}
+                  className={`p-3 rounded-lg border flex items-center justify-between text-xs ${
+                    cdc.verified
+                      ? 'border-emerald-200 bg-emerald-50/30 dark:bg-emerald-950/10'
+                      : 'border-amber-200 bg-amber-50/30 dark:bg-amber-950/10'
+                  }`}
+                >
+                  <div className="space-y-0.5">
+                    <span className="font-semibold text-foreground capitalize">
+                      {cdc.field?.replace(/_/g, ' ') || cdc.check}
+                    </span>
+                    <p className="text-[11px] text-muted-foreground">
+                      {cdc.doc1?.replace(/_/g, ' ')} vs {cdc.doc2?.replace(/_/g, ' ')}
+                    </p>
+                  </div>
+                  <Badge variant={cdc.verified ? 'default' : 'secondary'} className="text-[10px]">
+                    {cdc.verified ? '100% Match' : `${Math.round((cdc.score || 0) * 100)}% Match`}
+                  </Badge>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Field-by-field verification */}
       <Card>
         <CardHeader className="pb-3">
@@ -487,6 +634,11 @@ function VerificationTab({ ai, application }) {
                 )}
                 <div className="flex-1 min-w-0">
                   <span className="text-sm font-medium text-foreground">{check.field}</span>
+                  {check.source_doc && (
+                    <span className="text-[11px] text-muted-foreground ml-2">
+                      ({check.source_doc.replace(/_/g, ' ')})
+                    </span>
+                  )}
                 </div>
                 <div className="text-right">
                   {check.submitted_value ? (

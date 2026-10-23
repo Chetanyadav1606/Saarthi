@@ -1,0 +1,473 @@
+# Saarthi — Build tracker
+
+**Read this first when you pick the project up.** It says where we are, what's next, and what changed from the plan.
+**Update it at the end of every working session**: tick items, add to the next-up list, and record any deviation from `docs/PLAN.md`.
+
+| | |
+|---|---|
+| Last updated | 2026-10-23 |
+| Current phase | **Phase 0 — security and correctness foundations**: 0/14 done, P0-01 next |
+| Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
+| Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
+| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; currently `working-ocr`) |
+| Baseline | `64cec13 chore: checkpoint working tree - Tier 0 OCR, docs, pending WIP` |
+
+---
+
+## 1. How to run it
+
+Prerequisites: Python 3.11/3.12, Node 18+, PostgreSQL, Ollama (`nomic-embed-text` + OCR models), and the pinned backend requirements.
+
+```powershell
+# Backend
+cd backend
+python -m venv venv; .\venv\Scripts\Activate.ps1
+pip install -r requirements.txt          # includes reportlab==4.2.5
+python -m app.seed                       # tables + tasks + admin/student
+ollama pull nomic-embed-text             # required for RAG
+uvicorn app.main:app --reload --port 8000
+
+# Frontend
+cd frontend
+npm install
+npm run dev                              # /api/v1/* proxies to :8000
+
+# Fast gates
+cd backend; uv run pytest test_admin_router.py test_sysadmin_router.py -v
+cd frontend; npm run lint; npm run build
+```
+
+| What | Where |
+|---|---|
+| Frontend | http://localhost:3000 |
+| API / docs | http://localhost:8000/api/v1 · http://localhost:8000/docs |
+| PostgreSQL | `postgres:root@localhost:5432/saarthi` (this repo's `.env`) |
+| Admin | `admin@saarthi.dev` / `Admin@123` |
+| Student | `student@saarthi.dev` / `Student@123` |
+| Mentor / coordinator / sysadmin | **not seeded today** — use the dev seed (A-42); `/sysadmin` cannot create the first sysadmin |
+| Health | `GET /api/v1/health` (full); `/health/live` + `/health/ready` planned W1-06 |
+
+---
+
+## 2. Progress
+
+Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
+
+#### Phase 0 — Security and correctness foundations (0/14)
+- [ ] P0-01 Resolve branch/working tree; freeze source pack
+- [ ] P0-02 Registration role allowlist
+- [ ] P0-03 Self-service profile allowlist
+- [ ] P0-04 Single audited role-change service
+- [ ] P0-05 Access-token type + dev-token gate
+- [ ] P0-06 Payment amount/signature/idempotency + enrollment gate + key removal
+- [ ] P0-07 Socket room authorization + CORS
+- [ ] P0-08 Two-step verification regression + file policy
+- [ ] P0-09 Route/role map sync
+- [ ] P0-10 Health cannot 500
+- [ ] P0-11 CSRF + config fail-closed
+- [ ] P0-12 Audit coverage for staff mutations
+- [ ] P0-13 `perf_probe.py` + SQL query counter
+- [ ] P0-14 Dev role/volume seed + baseline + PERF_LOG
+
+### Wave 1 — Boot and per-request quick wins (0/10)
+- [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
+- [ ] W1-04 Commit only on mutations · [ ] W1-05 O(1) trailing-slash lookup · [ ] W1-06 Health live/ready
+- [ ] W1-07 Batch startup seeding · [ ] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
+- [ ] W1-10 Cold-start measurement
+
+### Wave 2 — Query budgets, caching, pagination (0/11)
+- [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
+- [ ] W2-04 Mentor stats aggregate · [ ] W2-05 Cache service · [ ] W2-06 Cache dashboard/stats
+- [ ] W2-07 Redis rate limiter · [ ] W2-08 Index audit · [ ] W2-09 Pagination audit
+- [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
+
+### Wave 3 — Async document pipeline (0/8)
+- [ ] W3-01 Stream uploads · [ ] W3-02 `document_jobs` + worker · [ ] W3-03 202 extraction
+- [ ] W3-04 Progress + socket events · [ ] W3-05 Crash recovery/retry · [ ] W3-06 Frontend progress
+- [ ] W3-07 Sync debug endpoint · [ ] W3-08 Document load test
+
+### Wave 4 — Frontend speed (0/7)
+- [ ] W4-01 SWR data layer · [ ] W4-02 Loading/shell · [ ] W4-03 Motion→CSS · [ ] W4-04 Bundle config
+- [ ] W4-05 RSC pilot · [ ] W4-06 Dead CSS · [ ] W4-07 Bundle budget
+
+### Wave 5 — RAG, chat, realtime (0/7)
+- [ ] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
+- [ ] W5-04 Batch embeddings · [ ] W5-05 Warm embeddings · [ ] W5-06 Remove fake stream · [ ] W5-07 Chat benchmark
+
+### Wave 6 — Correctness and data integrity (0/10)
+- [ ] W6-01 Coordinator department scope · [ ] W6-02 Approval state machine · [ ] W6-03 Per-document re-upload
+- [ ] W6-04 Interview validation/notifications · [ ] W6-05 Fee unit/surface consolidation · [ ] W6-06 Task job + overdue
+- [ ] W6-07 Notification fan-out · [ ] W6-08 RAG threshold/no-answer · [ ] W6-09 OCR defects
+- [ ] W6-10 Perceptual dedup decision
+
+### Hardening (0/8)
+- [ ] H-01 CI · [ ] H-02 Sentry + JSON logs · [ ] H-03 Load tests · [ ] H-04 Security pass
+- [ ] H-05 Full regression + role matrix · [ ] H-06 Fresh-clone bootstrap · [ ] H-07 Multi-worker · [ ] H-08 Final report
+
+> Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
+
+---
+
+## 3. Next up
+
+1. **Commit the docs scaffold** (`docs/`, `TRACKER.md`, `CLAUDE.md`) on `working-ocr` — docs only, no code, so it does not mix with the OCR WIP.
+2. **P0-01** — resolve D-001, record the branch decision, get a clean tree.
+3. **P0-02** — registration allowlist + tests (the highest-severity finding, B-F2).
+
+Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-failure impossible.
+
+---
+
+## 4. Deviations from `docs/PLAN.md`
+
+| Date | Plan said | We did | Why |
+|---|---|---|---|
+| 2026-10-22 | Source pack is copied into `docs/source/` | Source files are referenced in place via `MANIFEST.md` | Avoid ~200 KB duplication and immediate drift; the repo is the source pack (Mode A) |
+| 2026-10-22 | PERF phases 0–6 run as written | Re-cut into Phase 0 (security) + Waves 1–5 + Wave 6 + Hardening, with a legacy mapping | Security must precede performance; correctness gaps had no home in PERF |
+| 2026-10-22 | PERF Phase 0 is baseline only | Phase 0 now includes the critical auth/payment/socket fixes | B-F2/B-F25/B-F26/D-F30 are exploitable today |
+| 2026-10-22 | Tracker is `tracker.md` | Converted to template-style `TRACKER.md`; original PERF tables kept in §7 | Template entry-point requirement; content preserved |
+| 2026-10-22 | `AGENTS` says 17 routers / `john` seeded | Catalogue records 18 router modules and no `john` seed | Code is authoritative (F-F57) |
+| 2026-10-22 | Source files are frozen and never edited | `plan.md` had a mechanical link repair (`tracker.md` → `TRACKER.md`) after the rename | Keeps the frozen plan navigable; no task content changed |
+
+---
+
+## 5. Rules, decisions and blockers
+
+### 5.1 Working rules
+
+- One story = one commit = one push. Commit format `<ID>: <imperative title>`.
+- A story is `[x]` only when the code is merged, its tests pass, it is committed, and it is pushed.
+- Update this file in the same commit as the code it describes.
+- If the plan changes, record it in §4 and fix `docs/PLAN.md` §3 in the same commit.
+- Do not mix docs and code in one commit; do not mix two story IDs.
+- Wave gates (`PLAN §10`) block the next wave. A failed gate is fixed in a new story, not waived.
+
+### 5.2 Status legend
+
+| Symbol | Meaning |
+|---|---|
+| `[ ]` | Not started |
+| `[~]` | In progress |
+| `[x]` | Done — committed, pushed, tests green |
+| `[!]` | Blocked — see §5.4 |
+| `[-]` | Dropped/deferred — reason recorded |
+
+### 5.3 Decision log
+
+| ID | Date | Decision | Rationale |
+|---|---|---|---|
+| D-001 | 2026-10-21 | **Pending** — reconcile the dirty `working-ocr` tree (113 pending entries) with `main`; options A/B/C in `plan.md` §3 | Revert-on-failure is impossible on a dirty tree |
+| D-002 | 2026-10-22 | Docs-only work lands on `working-ocr`; code work waits for D-001 | Avoid mixing this scaffold with in-flight OCR changes |
+| D-003 | 2026-10-22 | Phase 0 includes security/correctness before any PERF task | Three escalation paths and payment bypass are live |
+| D-004 | 2026-10-22 | Code, `ROUTES`, `SCHEMA` are authoritative over `docs/source/` | Source pack is stale in 15+ places (F-F57) |
+
+### 5.4 Blockers
+
+| ID | Blocked story | Description | Unblock condition |
+|---|---|---|---|
+| B-001 | P0-01 → everything | Uncommitted tree on `working-ocr`; no branch decision | D-001 recorded and applied |
+| B-002 | H-05 E2E | The Playwright spec injects a fake token; there is no valid login/storage-state fixture | Build a real login fixture (H-05) |
+
+---
+
+## 6. Known issues / notes for the next session
+
+- **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
+- **Three critical escalation paths** before Phase 0-04: `/auth/register` any role, `PATCH /users/me` staff→sysadmin, admin PATCH role. Tests must cover all three.
+- **Payments:** `/payment` (Razorpay, rupees) is live; `/payments` (mock, paise) is legacy. `RAZORPAY_TEST_MODE` defaults true and accepts `mock_signature`; do not deploy without P0-06.
+- **Two "conversation" models:** `conversations` (AI chat) vs `message_conversations`/`messages` (human messaging). Check the table before writing a query.
+- **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`.
+- **Seed has only admin + student.** `john@saarthi.dev` is not seeded; create mentor/coordinator/sysadmin for the role matrix.
+- **Health is fragile:** missing `redis_client` and unbound `doc_count`; fix in P0-10 before relying on `/health`.
+- **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
+- **Tests:** 33 standalone scripts, 2 pytest suites, 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
+- **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
+- **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s. `rag_service.query()` swallows Chroma failures.
+- **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.
+
+---
+
+## 7. Legacy PERF detail (preserved)
+
+> The tables below are the original `tracker.md` phase detail for `plan.md` P0.1–P6.7. They remain valid evidence/acceptance criteria; tick the new story IDs in §2 and use this section for the detailed gate. Where an old row says `P0.2`, the executing story is `P0-13`; see the mapping at the end of `docs/plan/waves.md`.
+
+### Phase 0 — Baseline and preflight
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P0.1 | Resolve branch + working tree | `[ ]` | — | `git status --porcelain` output saved below |
+| P0.2 | `scripts/perf_probe.py` | `[ ]` | — | sample output pasted |
+| P0.3 | Dev SQL query counter | `[ ]` | — | log line showing `queries=N` |
+| P0.4 | Capture baseline → `docs/PERF_BASELINE.md` | `[ ]` | — | file linked |
+| P0.5 | `docs/PERF_LOG.md` template | `[ ]` | — | file linked |
+
+**P0.1 preflight evidence**
+
+```
+$ git branch --show-current
+working-ocr
+
+$ git status --porcelain | Measure-Object -Line
+113
+```
+
+<details>
+<summary>Phase 0 gate</summary>
+
+- [ ] Baseline reproduced twice within 10% variance
+- [ ] Probe script committed and documented
+- [ ] `docs/PERF_BASELINE.md` reviewed
+- [ ] Gate tagged: `phase-0-complete`
+
+</details>
+
+---
+
+### Phase 1 — Startup and per-request quick wins
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P1.1 | Lazy-init PaddleOCR | `[ ]` | — | import time before/after; OCR fixture run |
+| P1.2 | Async/cached Ollama probe | `[ ]` | — | boot with Ollama down |
+| P1.3 | `SQL_ECHO` off by default | `[ ]` | — | log excerpt |
+| P1.4 | Commit only on mutations | `[ ]` | — | pytest + CRUD matrix |
+| P1.5 | O(1) trailing-slash lookup | `[ ]` | — | both slash forms 200 |
+| P1.6 | Fix `redis_client` import | `[ ]` | — | `/health` payload |
+| P1.7 | Fix unbound `doc_count` | `[ ]` | — | simulated failure log |
+| P1.8 | `health/live` + `health/ready` | `[ ]` | — | timings |
+| P1.9 | Batch startup seeding | `[ ]` | — | query/embed counts |
+| P1.10 | Cache Chroma collection handle | `[ ]` | — | query path trace |
+| P1.11 | OpenAPI/route-build caching | `[-]` | — | Dropped — revisit only if P0.4 shows it matters |
+
+**Phase result**
+
+| Metric | Before | After | Target |
+|---|---|---|---|
+| Cold start, Ollama up | — | — | ≤ 5 s |
+| Cold start, Ollama down | — | — | ≤ 8 s |
+| Cold start import (Python) | — | — | — |
+| DB queries per GET (idle) | — | — | ≤ 1 |
+
+<details>
+<summary>Phase 1 gate</summary>
+
+- [ ] `uv run pytest test_admin_router.py test_sysadmin_router.py -v`
+- [ ] `python test_agents.py -v`
+- [ ] `python test_pymupdf_capability.py`
+- [ ] `python -c "import app.main"`
+- [ ] `cd frontend && npm run lint && npm run build`
+- [ ] Role smoke: student, mentor, coordinator, admin, system_admin
+- [ ] Probe suite re-run recorded above
+- [ ] Tag `phase-1-complete`
+
+</details>
+
+---
+
+### Phase 2 — Database queries and caching
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P2.1 | Admin dashboard → 1 aggregate query | `[ ]` | — | query count 16 → ? ; JSON diff |
+| P2.2 | `list_applications` N+1 | `[ ]` | — | 101 → ? |
+| P2.3 | `admin_list_all_documents` N+1 | `[ ]` | — | 501 → ? |
+| P2.4 | `mentor_stats` N+1 | `[ ]` | — | 1+N+1 → ? |
+| P2.5 | `cache_service.py` | `[ ]` | — | unit tests; Redis-down fallback |
+| P2.6 | Cache stats endpoints + invalidation | `[ ]` | — | p95; mutation invalidation test |
+| P2.7 | Redis rate limiter | `[ ]` | — | 2-worker test; 429 shape |
+| P2.8 | `pg_trgm` / index audit | `[ ]` | — | `EXPLAIN` output |
+| P2.9 | Pagination audit | `[ ]` | — | endpoint list with limits |
+| P2.10 | Query-budget regression test | `[ ]` | — | test output |
+
+**Phase result**
+
+| Endpoint | Queries before | Queries after | p95 before | p95 after |
+|---|---|---|---|---|
+| `/admin/dashboard` | 16 | — | — | — |
+| `/admin/applications?limit=50` | 101 | — | — | — |
+| `/admin/all-documents?limit=500` | 501 | — | — | — |
+| `/mentor/stats` | 1+N+1 | — | — | — |
+
+<details>
+<summary>Phase 2 gate</summary>
+
+- [ ] All query targets met (plan §5)
+- [ ] Cache invalidation verified for every mutation that touches cached stats
+- [ ] Frontend dashboards and lists render correct numbers
+- [ ] Backend suites + `npm run build` green
+- [ ] Probe suite re-run recorded above
+- [ ] Tag `phase-2-complete`
+
+</details>
+
+---
+
+### Phase 3 — Asynchronous document pipeline
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P3.1 | Streaming upload + threaded PIL checks | `[ ]` | — | memory profile on 25 MB file |
+| P3.2 | Job model + worker + migration | `[ ]` | — | worker lifecycle tests |
+| P3.3 | `/documents/extract` → 202 + worker | `[ ]` | — | response time; terminal state |
+| P3.4 | Progress fields + Socket.IO events | `[ ]` | — | event log + DB state |
+| P3.5 | Crash recovery + retry/backoff | `[ ]` | — | kill/restart test |
+| P3.6 | Documents page progress UI | `[ ]` | — | 5-file manual test |
+| P3.7 | Sync debug endpoint behind flag | `[ ]` | — | extraction tests green |
+| P3.8 | 10×5-doc load test | `[ ]` | — | queue depth, p95, memory |
+
+**Phase result**
+
+| Metric | Before | After | Target |
+|---|---|---|---|
+| `POST /documents/extract` response | — | — | ≤ 500 ms |
+| 5-doc upload wall clock | — | — | page stays interactive |
+| Worker time-to-complete p95 | — | — | record |
+| `ocr_engine` values correct | — | — | 3 documented strings |
+
+<details>
+<summary>Phase 3 gate</summary>
+
+- [ ] Upload → extract → mentor review → admin verify, end to end
+- [ ] Two-step verification unchanged (mentor accept does not set `VERIFIED`)
+- [ ] Tier order unchanged (Tier 0 → 1 → 2)
+- [ ] `python test_pymupdf_capability.py` green
+- [ ] Playwright documents flow green
+- [ ] Tag `phase-3-complete`
+
+</details>
+
+---
+
+### Phase 4 — Frontend data layer and bundle
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P4.1 | SWR/TanStack Query in `lib/api.js` | `[ ]` | — | duplicate-request count |
+| P4.2 | `loading.js` + skeletons, remove full-screen gate | `[ ]` | — | first paint timing |
+| P4.3 | Replace framer-motion in shell/nav/cards | `[ ]` | — | screenshot diff; bundle delta |
+| P4.4 | `optimizePackageImports` + image config | `[ ]` | — | route size table |
+| P4.5 | Pilot RSC on `/admin` + `/dashboard` | `[ ]` | — | TTFB/first paint |
+| P4.6 | Remove dead CSS modules | `[ ]` | — | `grep import.*module.css` |
+| P4.7 | Bundle budget check | `[ ]` | — | before/after table |
+
+**Phase result**
+
+| Route | First-load JS before | After | FMP before | After |
+|---|---|---|---|---|
+| `/admin` | — | — | — | — |
+| `/dashboard` | — | — | — | — |
+| `/documents` | — | — | — | — |
+
+<details>
+<summary>Phase 4 gate</summary>
+
+- [ ] `npm run lint`
+- [ ] `npm run build`
+- [ ] `npx playwright test` (full)
+- [ ] Lighthouse ≥ 90 performance on both pilots (local, throttled)
+- [ ] No dead-CSS imports remain
+- [ ] Tag `phase-4-complete`
+
+</details>
+
+---
+
+### Phase 5 — RAG and chat
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P5.1 | Redis query cache + KB invalidation | `[ ]` | — | cold vs cached p50 |
+| P5.2 | Replace `except: pass` with logging + metrics | `[ ]` | — | forced-failure log |
+| P5.3 | Slim `_fetch_document_context` | `[ ]` | — | query count + output diff |
+| P5.4 | Batch embeddings | `[ ]` | — | HTTP call count |
+| P5.5 | Background embedding warm-up | `[ ]` | — | first-query latency |
+| P5.6 | Real streaming or remove flag | `[ ]` | — | UI behaviour |
+| P5.7 | Chat benchmark | `[ ]` | — | numbers table |
+
+**Phase result**
+
+| Scenario | p50 | p95 | Notes |
+|---|---|---|---|
+| Cold embed | — | — | — |
+| Warm, uncached | — | — | — |
+| Warm, cached | — | — | target ≤ 50 ms |
+| Fallback rate | — | — | % of queries |
+
+<details>
+<summary>Phase 5 gate</summary>
+
+- [ ] `python test_agents.py -v`
+- [ ] Agent routing matrix spot-check (greeting/faq/task/admission/document/escalation)
+- [ ] KB create/update/delete invalidates cache
+- [ ] Chat page works for student and admin
+- [ ] Tag `phase-5-complete`
+
+</details>
+
+---
+
+### Phase 6 — Production hardening and full regression
+
+| ID | Task | Status | Commit | Tests / evidence |
+|---|---|---|---|---|
+| P6.1 | Multi-worker mode + process-local state audit | `[ ]` | — | 2-worker smoke |
+| P6.2 | Sentry + structured logs | `[ ]` | — | staging test event |
+| P6.3 | k6/Locust scenarios + thresholds | `[ ]` | — | run summary |
+| P6.4 | Security pass on changed surfaces | `[ ]` | — | checklist below |
+| P6.5 | Full app regression | `[ ]` | — | matrix below |
+| P6.6 | Fresh-clone bootstrap | `[ ]` | — | clean-machine log |
+| P6.7 | Final report + docs update | `[ ]` | — | `docs/PERF_LOG.md` |
+
+**P6.4 security checklist**
+
+- [ ] CSRF: origin rules unchanged or stricter
+- [ ] Rate limits: shared across workers; 429 payload unchanged
+- [ ] Auth: no user/permission data cached without invalidation
+- [ ] File serving: student access check intact on every download path
+- [ ] New job endpoints: owner check (a user cannot read another user's job)
+- [ ] No secrets in logs (Sentry scrub verified)
+
+<details>
+<summary>Phase 6 / final gate</summary>
+
+- [ ] Every §5 target met or waived with a written reason
+- [ ] Backend suites green
+- [ ] `python test_agents.py -v` green
+- [ ] `python test_pymupdf_capability.py` green
+- [ ] Full Playwright green
+- [ ] Role × page matrix complete (Appendix A)
+- [ ] Load test thresholds met
+- [ ] `AGENTS.md` / `README` / `docs/PERF_LOG.md` updated
+- [ ] Tag `optimization-complete`
+
+</details>
+
+---
+
+### Appendix A — Role × page regression matrix
+
+Mark each cell `PASS` / `FAIL` / `N/A` with the date.
+
+| Role | Dashboard | List | Detail | Write |
+|---|---|---|---|---|
+| student | — | — | — | — |
+| mentor | — | — | — | — |
+| department_coordinator | — | — | — | — |
+| admin | — | — | — | — |
+| system_admin | — | — | — | — |
+
+---
+
+### Commit log (one row per task)
+
+| Task | Commit | Message | Pushed | Date |
+|---|---|---|---|---|
+| — | — | — | — | — |
+
+---
+
+### Session log
+
+| Date | What happened | Next |
+|---|---|---|
+| 2026-10-21 | Plan and tracker created. No code changed. | P0.1 — choose branch strategy (D-001) |

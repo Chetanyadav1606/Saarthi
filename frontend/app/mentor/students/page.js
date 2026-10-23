@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -10,8 +10,19 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { Search, MessageCircle, Trash2, Lock, Send, Megaphone } from 'lucide-react'
 import AppShell from '@/components/AppShell'
 import { api, messages as messagesApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
-export default function MentorStudents() {
+function MentorStudents() {
+  return (
+    <AppShell>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading assigned students...</div>}>
+        <MentorStudentsContent />
+      </Suspense>
+    </AppShell>
+  )
+}
+
+function MentorStudentsContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [students, setStudents] = useState([])
@@ -93,7 +104,6 @@ export default function MentorStudents() {
   }
 
   return (
-    <AppShell>
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
@@ -241,6 +251,7 @@ export default function MentorStudents() {
         </DialogContent>
       </Dialog>
     </div>
-    </AppShell>
   )
 }
+
+export default withMentorRoute(MentorStudents)

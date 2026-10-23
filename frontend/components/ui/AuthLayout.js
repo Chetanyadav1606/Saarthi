@@ -52,9 +52,12 @@ export default function AuthLayout({ children, title, subtitle }) {
             transition={{ duration: 0.6 }}
             className="flex items-center gap-3"
           >
-            <div className="w-10 h-10 rounded-xl bg-white/10 backdrop-blur-sm border border-white/10 flex items-center justify-center">
-              <span className="text-white font-bold text-lg">S</span>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/saarthi-icon.svg"
+              alt="Saarthi Logo"
+              className="w-10 h-10 rounded-xl object-contain shadow-md"
+            />
             <span className="text-white font-semibold text-lg">Saarthi</span>
           </motion.div>
 

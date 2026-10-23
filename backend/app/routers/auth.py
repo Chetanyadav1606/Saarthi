@@ -30,6 +30,7 @@ from app.services.auth.rbac_service import (
     seed_permissions, seed_role_permissions,
 )
 from app.services.core.task_service import assign_all_tasks_to_user
+from app.services.core.audit_service import audit_service
 from app.middleware.auth import get_current_user
 from app.models.user import User, UserRole
 from app.config import get_settings
@@ -97,7 +98,13 @@ async def email_register(
     await assign_role_to_user(session, user, role.value)
 
     # Assign onboarding tasks to new students
-    await assign_all_tasks_to_user(session, user.id)
+    if role == UserRole.STUDENT:
+        await assign_all_tasks_to_user(session, user.id)
+    await audit_service.log(
+        session, action="user.register", resource="auth",
+        user_id=user.id, user_email=user.email,
+        details={"role": user.role.value},
+    )
     await session.commit()
 
     access_token = create_access_token(user.id, user.role.value)
@@ -120,12 +127,24 @@ async def email_login(
     """Authenticate with email and password."""
     user = await get_user_by_email(session, request.email)
     if not user or not user.hashed_password:
+        await audit_service.log(
+            session, action="user.login_failed", resource="auth",
+            user_email=request.email, success=False,
+            details={"reason": "unknown_email_or_no_password"},
+        )
+        await session.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
 
     if not verify_password(request.password, user.hashed_password):
+        await audit_service.log(
+            session, action="user.login_failed", resource="auth",
+            user_id=user.id, user_email=user.email, success=False,
+            details={"reason": "bad_password"},
+        )
+        await session.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
@@ -134,6 +153,11 @@ async def email_login(
     access_token = create_access_token(user.id, user.role.value)
     refresh_token = create_refresh_token(user.id)
     permissions = await get_user_permissions(session, user.id)
+    await audit_service.log(
+        session, action="user.login", resource="auth",
+        user_id=user.id, user_email=user.email,
+    )
+    await session.commit()
 
     return TokenResponse(
         access_token=access_token,
@@ -192,7 +216,6 @@ async def refresh_access_token(
     session: AsyncSession = Depends(get_session),
 ):
     """Exchange a valid refresh token for a new access token."""
-    from jose import JWTError
 
     try:
         payload = decode_access_token(request.refresh_token)

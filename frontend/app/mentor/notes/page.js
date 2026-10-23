@@ -9,10 +9,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { FileText, Plus, Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { mentor as mentorApi } from '@/lib/api'
+import { withMentorRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function MentorNotes() {
+function MentorNotes() {
   const [notes, setNotes] = useState([])
   const [students, setStudents] = useState([])
   const [stats, setStats] = useState(null)
@@ -21,20 +21,19 @@ export default function MentorNotes() {
   const [selectedStudent, setSelectedStudent] = useState('')
   const [noteContent, setNoteContent] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [saveError, setSaveError] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}` }
-        const [notesRes, studentsRes, statsRes] = await Promise.all([
-          fetch(`${API_BASE}/mentor/notes`, { headers }),
-          fetch(`${API_BASE}/mentor/students`, { headers }),
-          fetch(`${API_BASE}/mentor/stats`, { headers }),
+        const [notesData, studentsData, statsData] = await Promise.all([
+          mentorApi.notes(),
+          mentorApi.students(),
+          mentorApi.stats(),
         ])
-        if (notesRes.ok) setNotes(await notesRes.json())
-        if (studentsRes.ok) setStudents(await studentsRes.json())
-        if (statsRes.ok) setStats(await statsRes.json())
+        setNotes(notesData || [])
+        setStudents(studentsData || [])
+        setStats(statsData)
       } catch (e) {
         console.error('Failed to load data', e)
       } finally {
@@ -47,24 +46,16 @@ export default function MentorNotes() {
   async function handleAddNote() {
     if (!selectedStudent || !noteContent.trim()) return
     setSubmitting(true)
+    setSaveError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/mentor/students/${selectedStudent}/notes`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(noteContent),
-      })
-      if (res.ok) {
-        setNoteContent('')
-        setSelectedStudent('')
-        setShowModal(false)
-        const notesRes = await fetch(`${API_BASE}/mentor/notes`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-        if (notesRes.ok) setNotes(await notesRes.json())
-      }
+      await mentorApi.addNote(selectedStudent, noteContent.trim())
+      setNoteContent('')
+      setSelectedStudent('')
+      setShowModal(false)
+      setNotes(await mentorApi.notes() || [])
     } catch (e) {
       console.error('Failed to add note', e)
+      setSaveError(e.message || 'Failed to save note')
     } finally {
       setSubmitting(false)
     }
@@ -107,6 +98,9 @@ export default function MentorNotes() {
                 rows={4}
               />
             </div>
+            {saveError && (
+              <p className="text-sm text-rose-600 dark:text-rose-400">{saveError}</p>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
@@ -152,3 +146,5 @@ export default function MentorNotes() {
     </AppShell>
   )
 }
+
+export default withMentorRoute(MentorNotes)

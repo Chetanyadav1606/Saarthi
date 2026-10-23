@@ -98,3 +98,18 @@ class AdmissionAssistantChatResponse(BaseModel):
     application: Dict[str, Any]
     pipeline_percent: int
     fields_updated: List[str] = []
+
+
+class AdmissionVerificationResponse(BaseModel):
+    """Result of cross-verification of student application against uploaded documents."""
+    success: bool
+    status: str
+    message: Optional[str] = None
+    verification_score: float = 0.0
+    verification_percent: Optional[int] = None
+    field_checks: Optional[List[Dict[str, Any]]] = None
+    cross_doc_checks: Optional[List[Dict[str, Any]]] = None
+    discrepancies: Optional[List[Dict[str, Any]]] = None
+    auto_fill_recommendations: Optional[Dict[str, Any]] = None
+    documents_analyzed: Optional[int] = 0
+

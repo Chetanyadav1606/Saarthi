@@ -2,11 +2,25 @@
 User request/response schemas for API validation.
 """
 
+import re
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field, AliasChoices
+from pydantic import BaseModel, EmailStr, Field, AliasChoices, field_validator
 from app.models.user import UserRole, OnboardingStage, AdmissionStatus
+
+
+def validate_password_complexity(v: str) -> str:
+    """Validate password strength: 8-16 chars, 1 uppercase, 1 digit, 1 special char."""
+    if len(v) < 8 or len(v) > 16:
+        raise ValueError("Password must be between 8 and 16 characters in length")
+    if not re.search(r"[A-Z]", v):
+        raise ValueError("Password must contain at least one uppercase letter")
+    if not re.search(r"[0-9]", v):
+        raise ValueError("Password must contain at least one numeric digit")
+    if not re.search(r"[^A-Za-z0-9]", v):
+        raise ValueError("Password must contain at least one special character")
+    return v
 
 
 # --- Auth Schemas ---
@@ -20,15 +34,25 @@ class GoogleAuthRequest(BaseModel):
 class EmailLoginRequest(BaseModel):
     """Email/password login request."""
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=16)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return validate_password_complexity(v)
 
 
 class EmailRegisterRequest(BaseModel):
     """Email/password signup request."""
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=16)
     name: str
     role: Optional[UserRole] = Field(default=UserRole.STUDENT, description="User role during registration")
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return validate_password_complexity(v)
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -39,7 +63,12 @@ class ForgotPasswordRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     """Reset password with token."""
     token: str
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=16)
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, v: str) -> str:
+        return validate_password_complexity(v)
 
 
 class TokenResponse(BaseModel):

@@ -1,4 +1,5 @@
 'use client'
+import { withStudentRoute } from '@/lib/protected-route'
 
 import { useCallback, useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -46,7 +47,7 @@ const SUGGESTED_PROMPTS = [
   { text: 'I am from Delhi, my 10th was CBSE', icon: MapPin },
 ]
 
-export default function StudentDashboard() {
+function StudentDashboard() {
   return <AppShell><StudentDashboardContent /></AppShell>
 }
 
@@ -438,3 +439,5 @@ function StudentDashboardContent() {
     </motion.div>
   )
 }
+
+export default withStudentRoute(StudentDashboard)

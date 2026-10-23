@@ -7,12 +7,14 @@ import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
 import { Settings, Save, Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { sysadmin as sysadminApi } from '@/lib/api'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
-
-export default function SysAdminSettings() {
+function SysAdminSettings() {
   return <AppShell><SysAdminSettingsContent /></AppShell>
 }
+
+export default withSystemAdminRoute(SysAdminSettings)
 
 function SysAdminSettingsContent() {
   const [config, setConfig] = useState(null)
@@ -21,13 +23,7 @@ function SysAdminSettingsContent() {
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const res = await fetch(`${API_BASE}/sysadmin/config`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          setConfig(await res.json())
-        }
+        setConfig(await sysadminApi.config())
       } catch (e) {
         console.error('Failed to load system settings', e)
       } finally {

@@ -3,33 +3,32 @@ Admin router — dashboard, system stats, user management, and application revie
 All endpoints require admin privileges.
 """
 
+import csv
+import io
 import os
 import uuid
 import re
-from typing import Optional, List, Dict, Any
-from datetime import datetime, timezone
+from typing import Optional, Dict, Any
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 from sqlalchemy import case
 from sqlmodel import select, func, or_
 
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
 from app.middleware.auth import require_admin
-from app.models.user import User, UserRole, OnboardingStage, AdmissionStatus
-from app.models.role import Role, UserRoleLink
+from app.models.user import User, UserRole, AdmissionStatus
 from app.models.document import Document, DocumentStatus
-from app.models.task import UserTask, TaskStatus
+from app.models.task import UserTask, OnboardingTask, TaskStatus
 from app.models.ticket import SupportTicket, TicketStatus
 from app.models.conversation import Conversation
 from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
 from app.schemas.document import DocumentRead, StudentDocumentSummary
-from app.services.auth.rbac_service import assign_role_to_user
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 settings = get_settings()
@@ -186,53 +185,6 @@ async def admin_dashboard_refresh(
     return await admin_dashboard(session=session, _admin=_admin)
 
 
-from datetime import timedelta
-from fastapi.responses import StreamingResponse
-import csv
-import io
-
-@router.get("/analytics")
-async def admin_analytics(
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Detailed analytics for charts and reporting."""
-    now = datetime.utcnow()
-    thirty_days_ago = now - timedelta(days=30)
-    
-    # Registrations per day (last 30 days)
-    stmt = (
-        select(func.date(User.created_at).label("date"), func.count(User.id))
-        .where(User.created_at >= thirty_days_ago)
-        .where(User.role == UserRole.STUDENT)
-        .group_by(func.date(User.created_at))
-        .order_by(func.date(User.created_at))
-    )
-    result = await session.execute(stmt)
-    registrations = [{"date": str(row[0]), "count": row[1]} for row in result.all()]
-    
-    # Document processing stats
-    stmt_docs = (
-        select(Document.status, func.count(Document.id))
-        .group_by(Document.status)
-    )
-    res_docs = await session.execute(stmt_docs)
-    doc_stats = {str(row[0].value if hasattr(row[0], 'value') else row[0]): row[1] for row in res_docs.all()}
-    
-    total_docs = sum(doc_stats.values())
-    success_rate = 0
-    if total_docs > 0:
-        success = doc_stats.get("verified", 0) + doc_stats.get("extraction_completed", 0)
-        success_rate = round((success / total_docs) * 100, 1)
-
-    return {
-        "registrations_last_30_days": registrations,
-        "document_processing": {
-            "breakdown": doc_stats,
-            "success_rate": success_rate
-        }
-    }
-
 @router.get("/export")
 async def export_data(
     session: AsyncSession = Depends(get_session),
@@ -359,12 +311,13 @@ async def get_application_detail(
 
     # Get tasks
     task_stmt = (
-        select(UserTask)
+        select(UserTask, OnboardingTask)
+        .join(OnboardingTask, UserTask.task_id == OnboardingTask.id, isouter=True)
         .where(UserTask.user_id == user_id)
         .order_by(UserTask.created_at.desc())
     )
     task_result = await session.execute(task_stmt)
-    tasks = task_result.scalars().all()
+    tasks = task_result.all()
 
     # Build AI verification summary
     ai_verification = _build_ai_verification(application, documents)
@@ -422,12 +375,12 @@ async def get_application_detail(
         ],
         "tasks": [
             {
-                "id": str(t.id),
-                "title": t.title,
-                "status": t.status,
-                "due_date": t.due_date.isoformat() if t.due_date else None,
+                "id": str(ut.id),
+                "title": ot.title if ot else "Task",
+                "status": ut.status,
+                "due_date": ot.deadline.isoformat() if ot and ot.deadline else None,
             }
-            for t in tasks
+            for ut, ot in tasks
         ],
         "ai_verification": ai_verification,
     }
@@ -527,6 +480,48 @@ async def request_reupload(
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
     return {"message": "Re-upload requested", "student_id": str(user_id)}
+
+
+@router.post("/applications/{user_id}/resolve-discrepancy")
+async def resolve_discrepancy(
+    user_id: uuid.UUID,
+    payload: Dict[str, Any] = Body(...),
+    session: AsyncSession = Depends(get_session),
+    admin: User = Depends(require_admin),
+):
+    """
+    Resolve a detected discrepancy on student's application.
+    Supports actions: 'accept_document', 'keep_student', or 'override'.
+    """
+    field = payload.get("field")
+    action = payload.get("action")
+    override_val = payload.get("override_value")
+    doc_val = payload.get("document_value")
+
+    if not field:
+        raise HTTPException(status_code=400, detail="Field name is required")
+
+    app_stmt = select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
+    res = await session.execute(app_stmt)
+    application = res.scalar_one_or_none()
+    if not application:
+        raise HTTPException(status_code=404, detail="Application not found")
+
+    if action == "accept_document" and doc_val is not None:
+        setattr(application, field, str(doc_val).strip())
+    elif action == "override" and override_val is not None:
+        setattr(application, field, str(override_val).strip())
+
+    application.updated_at = datetime.utcnow()
+    session.add(application)
+    await session.commit()
+    return {
+        "success": True,
+        "message": f"Field '{field}' resolved successfully via '{action}'",
+        "field": field,
+        "action": action,
+    }
+
 
 
 def _build_ai_verification(application, documents):
@@ -1322,6 +1317,7 @@ async def admin_list_all_documents(
             "status": doc.status.value,
             "ocr_confidence": doc.ocr_confidence,
             "rejection_reason": doc.rejection_reason,
+            "verification_details": doc.verification_details,
             "verified_at": doc.verified_at.isoformat() if doc.verified_at else None,
             "created_at": doc.created_at.isoformat() if doc.created_at else None,
             "student": {

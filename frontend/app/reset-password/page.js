@@ -11,6 +11,45 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Lock, Eye, EyeOff, Loader2, ArrowRight, ArrowLeft } from 'lucide-react'
 
+function PasswordStrength({ password }) {
+  const checks = [
+    { label: '8-16 characters', pass: password.length >= 8 && password.length <= 16 },
+    { label: 'Uppercase', pass: /[A-Z]/.test(password) },
+    { label: 'Number', pass: /[0-9]/.test(password) },
+    { label: 'Special char', pass: /[^A-Za-z0-9]/.test(password) },
+  ]
+  const score = checks.filter((c) => c.pass).length
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex gap-1">
+        {[1, 2, 3, 4].map((i) => (
+          <div
+            key={i}
+            className={`h-1 flex-1 rounded-full transition-colors duration-300 ${
+              i <= score ? (
+                score <= 1 ? 'bg-destructive' :
+                score <= 2 ? 'bg-warning' :
+                score <= 3 ? 'bg-amber-500' : 'bg-success'
+              ) : 'bg-muted'
+            }`}
+          />
+        ))}
+      </div>
+      <div className="grid grid-cols-2 gap-1">
+        {checks.map((check) => (
+          <div key={check.label} className="flex items-center gap-1.5">
+            <div className={`w-1 h-1 rounded-full ${check.pass ? 'bg-success' : 'bg-muted-foreground/30'}`} />
+            <span className={`text-[10px] ${check.pass ? 'text-success' : 'text-muted-foreground'}`}>
+              {check.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function ResetForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -27,6 +66,22 @@ function ResetForm() {
     e.preventDefault()
     setError('')
 
+    if (password.length < 8 || password.length > 16) {
+      setError('Password must be between 8 and 16 characters')
+      return
+    }
+    if (!/[A-Z]/.test(password)) {
+      setError('Password must contain at least one uppercase letter')
+      return
+    }
+    if (!/[0-9]/.test(password)) {
+      setError('Password must contain at least one number')
+      return
+    }
+    if (!/[^A-Za-z0-9]/.test(password)) {
+      setError('Password must contain at least one special character')
+      return
+    }
     if (password !== confirmPassword) {
       setError('Passwords do not match')
       return
@@ -75,12 +130,13 @@ function ResetForm() {
             <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
             <Input
               type={showPassword ? 'text' : 'password'}
-              placeholder="Enter new password"
+              placeholder="Enter new password (8-16 chars)"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               className="pl-10 pr-10"
               required
               minLength={8}
+              maxLength={16}
             />
             <button
               type="button"
@@ -90,6 +146,7 @@ function ResetForm() {
               {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
           </div>
+          {password && <PasswordStrength password={password} />}
         </div>
 
         <div className="space-y-2">
@@ -103,6 +160,7 @@ function ResetForm() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               className="pl-10"
               required
+              maxLength={16}
             />
           </div>
         </div>

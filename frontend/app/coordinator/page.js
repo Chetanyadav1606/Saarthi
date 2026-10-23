@@ -15,8 +15,18 @@ import {
   Mail, Phone, Star, Award, Target, Zap, Activity
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { withCoordinatorRoute } from '@/lib/protected-route'
+import { coordinator as coordinatorApi } from '@/lib/api'
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+// Backend `UserRead` exposes `admission_status` (UPPERCASE enum values).
+// Normalize legacy/lowercase variants so badges + filters never silently break.
+function getAdmissionStatus(s) {
+  return (s.admission_status || s.status || '').toString().toUpperCase()
+}
+
+function formatStatusLabel(status) {
+  return status.toString().replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase())
+}
 
 const container = {
   hidden: { opacity: 0 },
@@ -32,16 +42,20 @@ const fadeUp = {
 }
 
 const statusMap = {
-  pending: 'warning',
-  approved: 'success',
-  rejected: 'destructive',
-  enrolled: 'info',
-  reviewed: 'default',
+  DOCUMENTS_UPLOADED: 'warning',
+  APPLIED: 'warning',
+  APPROVED: 'success',
+  REJECTED: 'destructive',
+  ENROLLED: 'info',
+  DOCUMENTS_VERIFIED: 'default',
+  NOT_APPLIED: 'secondary',
 }
 
-export default function CoordinatorDashboard() {
+function CoordinatorDashboard() {
   return <AppShell><CoordinatorContent /></AppShell>
 }
+
+export default withCoordinatorRoute(CoordinatorDashboard)
 
 function CoordinatorContent() {
   const { user } = useAuth()
@@ -49,20 +63,21 @@ function CoordinatorContent() {
   const [stats, setStats] = useState(null)
   const [students, setStudents] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState(null)
 
   useEffect(() => {
     async function load() {
       try {
-        const token = localStorage.getItem('token')
-        const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
-        const [statsRes, studentsRes] = await Promise.all([
-          fetch(`${API_BASE}/coordinator/dashboard`, { headers }),
-          fetch(`${API_BASE}/coordinator/students`, { headers }),
+        // Guardrail: shared api client handles auth + 401 refresh.
+        const [dashboardData, studentsData] = await Promise.all([
+          coordinatorApi.dashboard(),
+          coordinatorApi.students(),
         ])
-        if (statsRes.ok) setStats(await statsRes.json())
-        if (studentsRes.ok) setStudents(await studentsRes.json())
+        setStats(dashboardData)
+        setStudents(Array.isArray(studentsData) ? studentsData : [])
       } catch (e) {
         console.error('Failed to load coordinator data', e)
+        setLoadError(e.message || 'Failed to load coordinator data')
       } finally {
         setLoading(false)
       }
@@ -77,6 +92,17 @@ function CoordinatorContent() {
         <div className="grid gap-4 md:grid-cols-4">
           {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-28 rounded-xl" />)}
         </div>
+      </div>
+    )
+  }
+
+  if (loadError) {
+    return (
+      <div className="p-6 rounded-xl bg-destructive/10 border border-destructive/20 text-center">
+        <p className="text-sm text-destructive">{loadError}</p>
+        <Button size="sm" variant="outline" className="mt-3" onClick={() => window.location.reload()}>
+          Retry
+        </Button>
       </div>
     )
   }
@@ -111,8 +137,8 @@ function CoordinatorContent() {
         {[
           { label: 'Total Applicants', value: total, icon: Users, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students' },
           { label: 'Pending Review', value: pending, icon: Clock, bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-muted text-muted-foreground', href: '/coordinator/applications' },
-          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students?status=approved' },
-          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/coordinator/students?status=enrolled' },
+          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students?status=APPROVED' },
+          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/coordinator/students?status=ENROLLED' },
         ].map((stat) => (
           <div 
             key={stat.label} 
@@ -165,7 +191,7 @@ function CoordinatorContent() {
             <p className="section-desc">Students applying to your department</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/students')}>
               <Filter className="w-3.5 h-3.5 mr-1.5" /> Filter
             </Button>
             <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/applications')}>
@@ -193,28 +219,31 @@ function CoordinatorContent() {
                     </tr>
                   </thead>
                   <tbody>
-                    {students.slice(0, 8).map((s) => (
+                    {students.slice(0, 8).map((s) => {
+                      const st = getAdmissionStatus(s)
+                      return (
                       <tr key={s.id} className="border-b border-border hover:bg-accent/30 transition-colors">
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-2.5">
                             <div className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold text-xs">
-                              {(s.full_name || s.name || '?')[0]}
+                              {(s.full_name || s.email || '?')[0]}
                             </div>
-                            <span className="text-foreground font-medium">{s.full_name || s.name}</span>
+                            <span className="text-foreground font-medium">{s.full_name || s.email}</span>
                           </div>
                         </td>
                         <td className="py-3 px-4 text-muted-foreground hidden sm:table-cell">{s.email}</td>
                         <td className="py-3 px-4">
-                          <Badge variant={statusMap[s.status] || 'secondary'} className="capitalize">{s.status}</Badge>
+                          <Badge variant={statusMap[st] || 'secondary'} className="capitalize">{formatStatusLabel(st)}</Badge>
                         </td>
                         <td className="py-3 px-4 text-muted-foreground capitalize hidden md:table-cell">{s.stage || '-'}</td>
                         <td className="py-3 px-4 text-right">
-                          <Button variant="ghost" size="sm" onClick={() => router.push(`/coordinator/applications?id=${s.id}`)}>
+                          <Button variant="ghost" size="sm" onClick={() => router.push('/coordinator/applications')}>
                             Review
                           </Button>
                         </td>
                       </tr>
-                    ))}
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>

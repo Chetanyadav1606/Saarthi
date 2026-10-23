@@ -13,12 +13,12 @@ from sqlmodel import select, func
 
 from app.database import get_session, engine
 from app.schemas.user import UserRead, UserUpdate
-from app.middleware.auth import require_system_admin, get_current_user
+from app.middleware.auth import require_system_admin
 from app.models.user import User, UserRole
-from app.models.role import Role, Permission, RolePermission, UserRoleLink
+from app.models.role import Role, Permission, UserRoleLink
 from app.services.auth.rbac_service import (
     assign_role_to_user, seed_default_roles, seed_permissions,
-    seed_role_permissions, get_user_permissions,
+    seed_role_permissions,
 )
 from app.config import get_settings
 
@@ -91,12 +91,20 @@ async def set_user_role(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid role: {role_name}")
 
+    old_role = user.role.value if user.role else None
     user.role = role_enum
     user.is_system_admin = (role_enum == UserRole.SYSTEM_ADMIN)
     user.updated_at = datetime.utcnow()
     session.add(user)
 
     await assign_role_to_user(session, user, role_name)
+    from app.services.core.audit_service import audit_service
+    await audit_service.log(
+        session, action="user.role_changed", resource="users",
+        user_id=_admin.id, user_email=_admin.email,
+        resource_id=str(user_id),
+        details={"old_role": old_role, "new_role": role_name, "email": user.email},
+    )
     await session.commit()
     return {"message": f"User role updated to {role_name}", "user_id": str(user_id)}
 
@@ -111,22 +119,25 @@ async def list_roles(
     result = await session.execute(stmt)
     roles = result.scalars().all()
 
-    output = []
-    for role in roles:
-        count = (
+    counts = dict(
+        (
             await session.execute(
-                select(func.count(UserRoleLink.user_id)).where(
-                    UserRoleLink.role_id == role.id
+                select(UserRoleLink.role_id, func.count(UserRoleLink.user_id)).group_by(
+                    UserRoleLink.role_id
                 )
             )
-        ).scalar() or 0
-        output.append({
+        ).all()
+    )
+    output = [
+        {
             "id": str(role.id),
             "name": role.name,
             "description": role.description,
             "is_system": role.is_system,
-            "user_count": count,
-        })
+            "user_count": counts.get(role.id, 0),
+        }
+        for role in roles
+    ]
     return output
 
 
@@ -147,13 +158,33 @@ async def seed_rbac(
 async def get_audit_logs(
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
+    session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_system_admin),
 ):
-    """Get system audit logs (placeholder — extend with actual audit model)."""
+    """Get system audit logs (newest first)."""
+    from app.services.core.audit_service import audit_service
+    from app.models.audit_log import AuditLog
+    from sqlmodel import func as sql_func
+
+    logs = await audit_service.get_logs(session, limit=limit, offset=skip)
+    total = (
+        await session.execute(select(sql_func.count(AuditLog.id)))
+    ).scalar() or 0
     return {
-        "logs": [],
-        "total": 0,
-        "message": "Audit logging will be available in the next update",
+        "logs": [
+            {
+                "id": str(entry.id),
+                "user": entry.user_email,
+                "action": entry.action,
+                "resource": entry.resource,
+                "resource_id": entry.resource_id,
+                "details": entry.details,
+                "time": entry.created_at.isoformat() if entry.created_at else None,
+                "status": "success" if entry.success else "error",
+            }
+            for entry in logs
+        ],
+        "total": total,
     }
 
 
@@ -195,7 +226,15 @@ async def sysadmin_delete_user(
         raise HTTPException(status_code=404, detail="User not found")
     if user.role == UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot delete system admin accounts")
+    deleted_email = user.email
     await session.delete(user)
+    from app.services.core.audit_service import audit_service
+    await audit_service.log(
+        session, action="user.deleted", resource="users",
+        user_id=_admin.id, user_email=_admin.email,
+        resource_id=str(user_id),
+        details={"email": deleted_email},
+    )
     await session.commit()
     return None
 

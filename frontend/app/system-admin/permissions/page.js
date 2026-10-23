@@ -4,8 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge'
 import { Shield, Check, X } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withSystemAdminRoute } from '@/lib/protected-route'
 
-export default function SysAdminPermissions() {
+function SysAdminPermissions() {
   return <AppShell><SysAdminPermissionsContent /></AppShell>
 }
 
@@ -131,3 +132,6 @@ function SysAdminPermissionsContent() {
     </div>
   )
 }
+
+
+export default withSystemAdminRoute(SysAdminPermissions)

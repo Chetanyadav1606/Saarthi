@@ -8,8 +8,7 @@ Usage:
 
 import asyncio
 import sys
-import uuid
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -17,7 +16,7 @@ except AttributeError:
     pass
 
 from sqlmodel import select
-from app.database import engine, async_session, init_db
+from app.database import async_session, init_db
 from app.models.user import User, UserRole, OnboardingStage
 from app.models.task import OnboardingTask, TaskCategory
 from app.services.auth.auth_service import hash_password
@@ -152,34 +151,39 @@ async def seed_database():
                 email="admin@saarthi.dev",
                 full_name="Saarthi Admin",
                 google_id="admin-seed-account",
-                hashed_password=hash_password("admin123"),
+                hashed_password=hash_password("Admin@123"),
                 role=UserRole.ADMIN,
                 stage=OnboardingStage.COMPLETED,
             )
             session.add(admin)
-            print("[SUCCESS] Admin user created: admin@saarthi.dev / admin123")
-        elif not admin.hashed_password:
-            admin.hashed_password = hash_password("admin123")
+            print("[SUCCESS] Admin user created: admin@saarthi.dev / Admin@123")
+        else:
+            admin.hashed_password = hash_password("Admin@123")
             session.add(admin)
-            print("[INFO] Admin password set to admin123")
+            print("[INFO] Admin password set to Admin@123")
 
         # --- Seed Test Student (for email/password login) ---
         existing_student = await session.execute(
             select(User).where(User.email == "student@saarthi.dev")
         )
-        if not existing_student.scalar_one_or_none():
+        student = existing_student.scalar_one_or_none()
+        if not student:
             student = User(
                 email="student@saarthi.dev",
                 full_name="Test Student",
                 google_id="student-seed-account",
-                hashed_password=hash_password("student123"),
+                hashed_password=hash_password("Student@123"),
                 role=UserRole.STUDENT,
                 stage=OnboardingStage.PRE_ADMISSION,
             )
             session.add(student)
             await session.flush()
             await assign_all_tasks_to_user(session, student.id)
-            print("[SUCCESS] Test student created: student@saarthi.dev / student123")
+            print("[SUCCESS] Test student created: student@saarthi.dev / Student@123")
+        else:
+            student.hashed_password = hash_password("Student@123")
+            session.add(student)
+            print("[INFO] Student password set to Student@123")
 
         # --- Seed Onboarding Tasks ---
         existing_tasks = await session.execute(select(OnboardingTask))

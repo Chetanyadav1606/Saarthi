@@ -4,8 +4,8 @@ All endpoints require department_coordinator privileges.
 """
 
 import uuid
-from typing import Optional
-from pydantic import BaseModel
+from typing import Literal, Optional
+from pydantic import BaseModel, field_validator
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 import asyncio
@@ -14,14 +14,27 @@ from sqlmodel import select, func
 
 from app.database import get_session
 from app.schemas.user import UserRead
-from app.middleware.auth import require_coordinator, get_current_user
+from app.middleware.auth import require_coordinator
 from app.models.user import User, UserRole, AdmissionStatus
 from app.models.interview import Interview
 
 router = APIRouter(prefix="/coordinator", tags=["Coordinator"])
 
+# Guardrail: accept case-insensitive admission statuses from the frontend
+# (frontend sends lowercase e.g. "approved"; enum values are UPPERCASE).
 class StatusUpdate(BaseModel):
     status: AdmissionStatus
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def _coerce_status(cls, v):
+        if isinstance(v, str):
+            normalized = v.strip().upper()
+            # Allow friendly alias "PENDING" -> DOCUMENTS_UPLOADED (review queue).
+            if normalized == "PENDING":
+                normalized = AdmissionStatus.DOCUMENTS_UPLOADED.value
+            return normalized
+        return v
 
 class InterviewCreate(BaseModel):
     student_id: uuid.UUID
@@ -30,8 +43,18 @@ class InterviewCreate(BaseModel):
     panel: str
     program: str
 
+    @field_validator("date", "time", "panel", "program", mode="before")
+    @classmethod
+    def _non_empty(cls, v, info):
+        if not isinstance(v, str) or not v.strip():
+            raise ValueError(f"{info.field_name} must be a non-empty string")
+        return v.strip()
+
+# Guardrail: restrict interview transitions to known states only.
+InterviewStatus = Literal["scheduled", "pending", "completed", "cancelled"]
+
 class InterviewStatusUpdate(BaseModel):
-    status: str
+    status: InterviewStatus
 
 
 @router.get("/dashboard")
@@ -69,10 +92,24 @@ async def list_department_students(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """List students filtered by admission status."""
+    """List students filtered by admission status (case-insensitive)."""
     stmt = select(User).where(User.role == UserRole.STUDENT)
     if status:
-        stmt = stmt.where(User.admission_status == status)
+        # Guardrail: normalize frontend lowercase ("approved") to enum values
+        # ("APPROVED") and reject unknown values with a clear 422.
+        normalized = status.strip().upper()
+        if normalized == "PENDING":
+            # "Pending review" queue = documents uploaded, awaiting decision.
+            normalized = AdmissionStatus.DOCUMENTS_UPLOADED.value
+        try:
+            enum_status = AdmissionStatus(normalized)
+        except ValueError:
+            valid = sorted(e.value for e in AdmissionStatus)
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid status '{status}'. Valid values: {valid}",
+            )
+        stmt = stmt.where(User.admission_status == enum_status.value)
     stmt = stmt.order_by(User.created_at.desc()).offset(skip).limit(limit)
     result = await session.execute(stmt)
     return [UserRead.model_validate(u) for u in result.scalars().all()]
@@ -121,7 +158,8 @@ async def list_interviews(
     response = []
     for interview, user in result.all():
         data = interview.model_dump()
-        data["student_name"] = user.full_name or user.name or user.email
+        # Guardrail: User has `full_name`, not `name` — fall back to email.
+        data["student_name"] = user.full_name or user.email
         response.append(data)
     return response
 

@@ -8,8 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Search, Users, FileText, Eye, Loader2, Download, AlertCircle, ChevronRight, Settings2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
 import { useToast } from '@/components/ui/Toast'
-
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1'
+import { admin as adminApi } from '@/lib/api'
 
 function Input(props) {
   return (
@@ -121,31 +120,23 @@ function StudentFeesDialog({ open, onOpenChange, student, onSaved }) {
   const [room, setRoom] = useState('')
 
   // Intentional state sync from the selected student when the dialog opens.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (student) {
       setQuota(student.fee_quota || '')
       setRoom(student.hostel_room_type || '')
     }
   }, [student, open])
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   async function save() {
     if (!student) return
     setSaving(true)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/users/${student.id}`, {
-        method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fee_quota: quota || null,
-          hostel_room_type: room || null,
-        }),
+      await adminApi.updateUser(student.id, {
+        fee_quota: quota || null,
+        hostel_room_type: room || null,
       })
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}))
-        throw new Error(data.detail || 'Failed to update fee profile')
-      }
       addToast('Fee profile updated', 'success')
       onOpenChange(false)
       onSaved()
@@ -239,9 +230,7 @@ function AdminStudentsContent() {
 
   async function load() {
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/users?role=student`, { headers: { Authorization: `Bearer ${token}` } })
-      if (res.ok) setStudents(await res.json())
+      setStudents(await adminApi.listUsers({ role: 'student' }))
     } catch (e) { console.error(e) }
   }
 
@@ -253,14 +242,8 @@ function AdminStudentsContent() {
     setDocsLoading(true)
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/students/${student.id}/documents`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (res.ok) {
-        const data = await res.json()
-        setStudentDocs(data.documents || [])
-      }
+      const data = await adminApi.studentDocuments(student.id)
+      setStudentDocs(Array.isArray(data) ? data : (data.documents || []))
     } catch (e) {
       console.error('Failed to load documents', e)
       setStudentDocs([])
@@ -272,35 +255,19 @@ function AdminStudentsContent() {
   async function viewDocumentFile(docId, filename) {
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!res.ok) {
-        setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
-        return
-      }
-      const blob = await res.blob()
+      const blob = await adminApi.viewDocumentBlob(docId)
       const url = window.URL.createObjectURL(blob)
       window.open(url, '_blank')
     } catch (e) {
       console.error('Failed to view document', e)
-      setFileError(`Failed to view "${filename}"`)
+      setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
     }
   }
 
   async function downloadDocumentFile(docId, filename) {
     setFileError(null)
     try {
-      const token = localStorage.getItem('token')
-      const res = await fetch(`${API_BASE}/admin/documents/${docId}/file`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (!res.ok) {
-        setFileError(`"${filename}" — file not available on server. The uploaded file may have been deleted.`)
-        return
-      }
-      const blob = await res.blob()
+      const blob = await adminApi.viewDocumentBlob(docId)
       const url = window.URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url

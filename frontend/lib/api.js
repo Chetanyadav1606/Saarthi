@@ -97,6 +97,23 @@ async function request(endpoint, options = {}) {
   return res.json()
 }
 
+/** Authenticated binary download (documents, exports). Returns a Blob. */
+export async function getBlob(endpoint) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
+  const headers = {}
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  let res
+  try {
+    res = await fetch(`${API_BASE}${endpoint}`, { headers })
+  } catch {
+    throw new ApiError('Network error — backend may be offline', 0)
+  }
+
+  if (!res.ok) throw new ApiError('File not available on server', res.status)
+  return res.blob()
+}
+
 export const api = {
   get: (endpoint) => request(endpoint),
   post: (endpoint, body) => request(endpoint, { method: 'POST', body: JSON.stringify(body) }),
@@ -194,6 +211,7 @@ export const documents = {
     api.patch(`/documents/${docId}/change-type`, { document_type: documentType }),
   generateProfile: () => api.post('/documents/generate-profile'),
   getDocument: (docId) => api.get(`/documents/${docId}`),
+  viewFileBlob: (docId) => getBlob(`/documents/${docId}/file`),
   deleteDocument: (docId) => api.delete(`/documents/${docId}`),
   updateFields: (docId, fields) => api.patch(`/documents/${docId}/fields`, { fields }),
   clearAll: () => api.delete('/documents/clear'),
@@ -205,6 +223,8 @@ export const admission = {
   assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
   autoFill: () => api.post('/admission/auto-fill'),
   applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
+  verify: () => api.post('/admission/verify'),
+  verifyStudent: (studentId) => api.get(`/admission/verify/${studentId}`),
 }
 
 export const knowledge = {
@@ -212,12 +232,15 @@ export const knowledge = {
     const params = category ? `?category=${category}` : ''
     return api.get(`/knowledge/entries${params}`)
   },
+  create: (data) => api.post('/knowledge/entries', data),
   ingestDefaults: () => api.post('/knowledge/ingest-defaults'),
   stats: () => api.get('/knowledge/stats'),
 }
 
 export const admin = {
   dashboard: () => api.get('/admin/dashboard'),
+  resolveDiscrepancy: (userId, data) =>
+    api.post(`/admin/applications/${userId}/resolve-discrepancy`, data),
   applications: (params = {}) => {
     const q = new URLSearchParams()
     if (params.status) q.set('status', params.status)
@@ -241,14 +264,23 @@ export const admin = {
     const q = status ? `?status=${status}` : ''
     return api.get(`/admin/all-documents${q}`)
   },
-  viewDocument: (docId) => `${API_BASE}/admin/documents/${docId}/file`,
-  downloadDocument: (docId) => `${API_BASE}/admin/documents/${docId}/download`,
+  viewDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/file`),
+  downloadDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/download`),
+  exportBlob: () => getBlob('/admin/export'),
   verifyDocument: (docId, status, rejectionReason) =>
-    api.patch ? api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }) : null,
+    api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }),
   boardResultLookup: (seatNumber, motherName) =>
     api.post('/admin/board-result/lookup', { seat_number: seatNumber, mother_name: motherName }),
   autoAllotTickets: () => api.post('/admin/tickets/auto-allot'),
   verificationQueueCount: () => api.get('/admin/verification-queue-count'),
+  analytics: () => api.get('/admin/analytics'),
+  documentSummary: () => api.get('/admin/students/document-summary'),
+  listMentors: () => api.get('/admin/mentors'),
+  assignMentor: (studentId, mentorId) =>
+    api.post(`/admin/users/${studentId}/assign-mentor?mentor_id=${mentorId}`),
+  listTickets: (status = null) =>
+    api.get(`/tickets/${status ? `?status=${status}` : ''}`),
+  ticketSummary: () => api.get('/tickets/stats/summary'),
 }
 
 
@@ -269,16 +301,56 @@ export const messages = {
 }
 
 export const mentor = {
+  stats: () => api.get('/mentor/stats'),
   students: () => api.get('/mentor/students'),
   studentDetail: (studentId) => api.get(`/mentor/students/${studentId}`),
+  removeStudent: (studentId) => api.delete(`/mentor/students/${studentId}`),
   studentDocuments: (studentId) => api.get(`/mentor/students/${studentId}/documents`),
   studentApplication: (studentId) => api.get(`/mentor/students/${studentId}/application`),
   verifyDocument: (studentId, docId, body) =>
     api.patch(`/mentor/students/${studentId}/documents/${docId}/verify`, body),
-  viewStudentDocument: (studentId, docId) =>
-    `${API_BASE}/mentor/students/${studentId}/documents/${docId}/file`,
-  addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, { note }),
+  viewStudentDocumentBlob: (studentId, docId) =>
+    getBlob(`/mentor/students/${studentId}/documents/${docId}/file`),
+  notes: () => api.get('/mentor/notes'),
+  addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, note),
   studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+}
+
+export const coordinator = {
+  dashboard: () => api.get('/coordinator/dashboard'),
+  students: (status = null) => {
+    const q = status ? `?status=${encodeURIComponent(status)}` : ''
+    return api.get(`/coordinator/students${q}`)
+  },
+  updateStudentStatus: (studentId, status) =>
+    api.patch(`/coordinator/students/${studentId}/status`, { status }),
+  interviews: () => api.get('/coordinator/interviews'),
+  createInterview: (data) => api.post('/coordinator/interviews', data),
+  updateInterviewStatus: (interviewId, status) =>
+    api.patch(`/coordinator/interviews/${interviewId}/status`, { status }),
+}
+
+export const systemHealth = () => api.get('/health')
+
+export const sysadmin = {
+  dashboard: () => api.get('/sysadmin/dashboard'),
+  users: (role = null) => api.get(`/sysadmin/users${role ? `?role=${role}` : ''}`),
+  updateUser: (userId, data) => api.patch(`/sysadmin/users/${userId}`, data),
+  setUserRole: (userId, roleName) =>
+    api.post(`/sysadmin/users/${userId}/role?role_name=${roleName}`, {}),
+  deleteUser: (userId) => api.delete(`/sysadmin/users/${userId}`),
+  roles: () => api.get('/sysadmin/roles'),
+  seedRbac: () => api.post('/sysadmin/roles/seed', {}),
+  audit: () => api.get('/sysadmin/audit'),
+  config: () => api.get('/sysadmin/config'),
+}
+
+export const rbac = {
+  roles: () => api.get('/roles/'),
+  permissions: () => api.get('/roles/permissions'),
+  seed: () => api.post('/roles/seed', {}),
+  assign: (userId, roleName) => api.post(`/roles/users/${userId}/assign?role_name=${roleName}`, {}),
+  userRoles: (userId) => api.get(`/roles/users/${userId}`),
 }
 
 export const notifications = {
@@ -328,3 +400,12 @@ export const payments = {
     URL.revokeObjectURL(url)
   },
 }
+
+export const payment = {
+  summary: () => api.get('/payment/summary'),
+  createOrder: (amount, feeType = 'admission_fee', notes = {}) =>
+    api.post('/payment/create-order', { amount, fee_type: feeType, notes }),
+  verifyPayment: (data) => api.post('/payment/verify', data),
+  getReceiptUrl: (paymentId) => `${API_BASE}/payment/receipt/${paymentId}`,
+}
+

@@ -8,12 +8,21 @@
 
 ## 1. Pipeline Overview
 
-A deterministic, multi-stage pipeline for Indian engineering admission document processing. All stages run locally with zero API costs — PaddleOCR (CPU) + regex extraction only. No LLM/VLM calls.
+A resilient, multi-tier document extraction and verification architecture designed for Indian engineering admission documents (Aadhaar, Leaving Certificates, HSC/SSC Marksheets):
 
 ```
-Upload → Quality Gate → Type Classification → PaddleOCR → Extraction
-    → Normalization → Validation (3-stage) → Confidence → Merge → Auto-fill
+Upload → Quality Gate → Type Classification 
+    ├── Tier 0 (Text layer): PyMuPDF — born-digital PDFs, no OCR, no model calls
+    ├── Tier 1 (Primary):  GLM-OCR (glm-ocr:q8_0) + Qwen 2.5 (qwen2.5:1.5b)
+    └── Tier 2 (Fallback): PaddleOCR (CPU) + Layout-Aware Regex Extractor
+         │
+         ▼
+    Normalization → Validation (3-stage) → Confidence Scoring → Merge → Auto-fill
 ```
+
+- **Tier 0 (Text layer — PyMuPDF):** `pdf_text_layer.py` + `ocr_service.process_document_digital()`. If a PDF already carries its own text layer, the characters are read directly with their real bounding boxes and no OCR runs at all (≈40ms, no model calls). Gated on `settings.PDF_TEXT_LAYER_ENABLED`. Declines — falling through to Tier 1 — when a page fails the word-count / mean-token-length / alnum-ratio gates (so a scanner footer or a low-quality embedded OCR layer is not mistaken for text), or when fewer than `MIN_TEXT_LAYER_FIELDS` (3) fields come back. **All 5 fixtures in `backend/test pdf/` are scans, so this tier never fires on the bundled corpus.** Images are not eligible; only PDFs.
+- **Tier 1 (Primary — GLM-OCR + Qwen 2.5):** Two-stage VLM/LLM architecture. Stage 1 clamped (1024px) image perception with `glm-ocr:q8_0` extracts verbatim text and tabular structures. Stage 2 structured reasoning with `qwen2.5:1.5b` maps extracted text into Saarthi's strict JSON schema with zero-hallucination null enforcement.
+- **Tier 2 (Fallback — PaddleOCR + Regex):** Runs locally on CPU via `paddlepaddle==2.6.2` + `paddleocr==2.8.1`. Automatically triggered if Tier 1 is unavailable, produces empty fields, or returns low confidence.
 
 ---
 
@@ -24,45 +33,62 @@ Upload → Quality Gate → Type Classification → PaddleOCR → Extraction
 ```
 backend/app/services/
 ├── ocr/
-│   ├── ocr_service.py            # PaddleOCR init, process_document() entry point
-│   ├── paddle_regex_extractor.py # 1566 lines — denoise, classify, extract per doc type
+│   ├── pdf_text_layer.py         # Tier 0: PyMuPDF text-layer read + digital/scan verdict
+│   ├── glm_ocr_service.py        # Tier 1: GLM-OCR (perception) + Qwen 2.5 (structured JSON)
+│   ├── ocr_service.py            # Tier 2: PaddleOCR init, process_document() fallback entry
+│   ├── paddle_regex_extractor.py # Regex/layout-aware fallback parser per doc type
 │   ├── image_quality.py          # Quality gate — blur, brightness, contrast, resolution
 │   ├── ocr_types.py              # TypedDicts: OcrResult, OcrPage, OcrLine
 │   ├── ocr_debug.py              # Debug/visualization utilities
 │   └── ocr_eval.py               # Evaluation against ground truth
 ├── extraction/
-│   ├── extraction_pipeline.py    # Orchestrates OCR→normalize→validate→confidence→result
-│   ├── extraction_schemas.py     # Per-doc-type field schemas (5 types, 674 lines)
+│   ├── extraction_pipeline.py    # Orchestrates Tier 0 text layer → Tier 1 GLM-OCR → Tier 2 PaddleOCR fallback → normalize → validate
+│   ├── extraction_schemas.py     # Per-doc-type field schemas (strict nested models)
 │   ├── document_classifier.py    # 35-type keyword-based classifier
-│   ├── document_extractor.py     # Legacy regex extractor (backward compat)
+│   ├── document_extractor.py     # Regex extractor utilities
 │   └── document_merge_service.py # Deterministic merge of per-doc JSONs → unified profile
 └── core/
-    └── rule_validator.py         # 3-stage validation: Identity → Schema → Business
+    ├── rule_validator.py         # 3-stage validation: Identity → Schema → Business
+    └── audit_service.py          # Audit logging for uploads, extractions, and verification
 ```
 
 ### Flow per Document
 
 ```
-ocr_service.process_document(file_path)
-  ├── Fast Path (PDF): extract_text_fast() → if success:
-  │     ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
-  │     └── skip OCR
-  ├── Convert PDF pages / images → PIL Images
-  ├── PaddleOCR.run() → lines with text + confidence + bbox
-  ├── sort_lines_reading_order() → top-to-bottom, left-to-right
-  ├── validate_uploaded_document_type() → raise ValueError on mismatch/unreadable
-  ├── clean_ocr_lines() → remove chrome/overlay text per doc type
-  ├── classify_from_lines() → determine doc type from OCR text
-  ├── doc-type-specific denoise + extract() → structured fields
-  └── return dict with pages, text, fields, confidence, engine
-
-extraction_pipeline.process_document(file_path)
-  ├── ocr_service.process_document() → raw OCR result (propagates validation failures)
-  ├── normalize_field() → date formats, aadhaar spacing, case, trim
-  ├── validate_field() → 3-stage: Identity → Schema → Business rules
-  ├── compute_confidence() → 0-100 deterministic score
-  └── return structured result with extraction metadata
+extraction_pipeline.process_document(file_path, expected_type)
+  │  (upload-time image quality gate already ran in documents.py:120 — images only, not PDFs)
+  ├── 0. Tier 0 Text Layer (PDF only, pdf_text_layer.py):
+  │     ├── Gate: words ≥ 25, mean token ≥ 3, alnum ratio > 0.6
+  │     ├── Pass → read lines with real bboxes → classify → regex extract
+  │     │         → accept if ≥ MIN_TEXT_LAYER_FIELDS (3) → SUCCESS (Engine: "PyMuPDF text layer")
+  │     └── Fail → fall through to Tier 1
+  ├── 1. Tier 1 Execution (glm_ocr_service.py):
+  │     ├── Clamp image to MAX_IMAGE_DIM (1024px)
+  │     ├── Stage 1: Optical perception via Ollama (glm-ocr:q8_0)
+  │     ├── Stage 2: Structured reasoning via Qwen 2.5 (qwen2.5:1.5b)
+  │     └── If raw text, fields, and doc_type are valid → SUCCESS (Engine: "GLM-OCR + Qwen 2.5")
+  ├── 2. Tier 2 Fallback Trigger (if Tier 0/1 fail, error, or return unknown):
+  │     ├── ocr_service.process_document(file_path) via PaddleOCR (CPU)
+  │     ├── paddle_regex_extractor.py layout-aware parsing
+  │     └── Return fallback result (Engine: "PaddleOCR + Qwen 2.5")
+  ├── 3. Field Normalization (dates, Aadhaar spacing, uppercase)
+  ├── 3b. Flat→nested schema mapping (`_to_schema` → `_flat_to_nested`)
+  ├── 4. 3-Stage Rule Validation (Identity → Schema → Business)
+  ├── 5. Deterministic Confidence Scoring (0–100)
+  └── 6. Two-Step Verification Flow:
+        ├── Mentor "Accept" records mentor_review in verification_details (status remains unchanged)
+        └── Admin "Verify" endpoint confirms and transitions document status to VERIFIED
 ```
+
+> [!IMPORTANT]
+> **Flat→nested mapping must never be decided by value type.** `_to_schema()` routes fields
+> either straight through (already schema-shaped) or via `_flat_to_nested()` (regex output).
+> `_looks_structured()` decides this from **key casing**: the regex extractor emits snake_case
+> (`candidate_name`, `total_marks_obtained`), Qwen emits the schema's camelCase
+> (`candidateName`, `totalMarks`). Testing `isinstance(v, (dict, list))` cannot work — the regex
+> output *also* contains lists (`subjects`) and dicts (`admission`, `leaving`, `place_of_birth`,
+> `address_components`). Misreading a flat result as nested silently skips the conversion, so no
+> key ever reaches its schema name and **every** document fails its own required-field check.
 
 ---
 
@@ -72,7 +98,7 @@ extraction_pipeline.process_document(file_path)
 
 **File**: `app/services/ocr/image_quality.py`
 
-Runs on uploaded images before any OCR processing. Rejects unreadable documents.
+Runs at **upload time** in the documents router (`app/routers/documents.py:120-135`), on image uploads only — before saving and long before any OCR. PDFs skip it entirely (including Tier 0, which never rasterises). Rejects unreadable images with HTTP 400; a gate that errors internally logs a warning and lets the upload continue.
 
 | Check | Threshold | File |
 |---|---|---|
@@ -112,17 +138,26 @@ To prevent extraction failures and maintain data integrity, a pre-extraction val
 > 2. Update the `EXPECTED_TO_CANONICAL` mapping to include the new option's canonical target if it requires pre-extraction validation.
 > 3. Update the `CANONICAL_DISPLAY_NAMES`, `MIN_THRESHOLDS`, and `score_ocr_text` signature sets with distinct keyword/pattern scoring rules for the new type.
 
-### Stage 3: OCR (PaddleOCR only — Implemented)
+### Stage 3: OCR (Three-Tier — Implemented)
 
-**File**: `app/services/ocr/ocr_service.py`
+**Files**: `pdf_text_layer.py` (Tier 0), `glm_ocr_service.py` (Tier 1), `ocr_service.py` (Tier 2)
 
-PaddleOCR is the **sole OCR engine**. No Tesseract, no VLM fallback.
+Execution order is Tier 0 → Tier 1 → Tier 2. PDFs are eligible for all three tiers; images skip Tier 0.
 
-- **Engine**: PaddleOCR 2.8.1 (CPU, `paddlepaddle==2.6.2`)
-- **Language**: English (`lang='en'`)
-- **Angle classification**: Enabled (`use_angle_cls=True`)
-- **Init**: Lazy — first call loads model (~2-5s), subsequent calls cached
-- **Fast path**: PDF text extraction skips OCR entirely if text is extractable
+- **Tier 0**: PyMuPDF 1.28.0 reads the PDF's own text layer (`pdf_text_layer.py`) — ~40ms, no model calls. Gates and fall-through conditions are in §1.
+- **Tier 1**: GLM-OCR + Qwen 2.5 over Ollama — see §1.
+- **Tier 2**: PaddleOCR 2.8.1 (CPU, `paddlepaddle==2.6.2`), `lang='en'`, `use_angle_cls=True`. Model init is lazy — first call loads (~2-5s), later calls cached. Tesseract is not used.
+- **Rendering**: Tiers 1 and 2 consume page images rendered by PyMuPDF, called directly rather than through `pdf_text_layer.py` — `glm_ocr_service.py:62` (110 dpi, then clamped to 1024px), `ocr_service.py:367` (150 dpi, with a `pdf2image`/Poppler fallback at `ocr_service.py:373`), `image_quality.py:152` (150 dpi). Tier 0 never rasterises.
+- **Engine tag**: written to `document.ocr_engine` as one of `"GLM-OCR + Qwen 2.5"`, `"PaddleOCR + Qwen 2.5"` or `"PyMuPDF text layer"` via `_format_engine_name()` (`app/routers/documents.py`).
+
+> [!WARNING]
+> **The `"PaddleOCR + Qwen 2.5"` tag is a legacy label, not a description of what ran.**
+> `ocr_service.py` contains no Ollama/HTTP client at all — Tier 2 is PaddleOCR recognition plus
+> the deterministic regex extractor (`paddle_regex_extractor.py`, stdlib only). So a document can
+> be tagged `"PaddleOCR + Qwen 2.5"` without any Qwen inference having executed, which is exactly
+> what happens whenever Ollama is down (`fallbackReason=model_unavailable`). The audit trail
+> therefore credits a model that took no part in the result. Worth correcting the next time that
+> label is touched.
 
 ### Stage 4: Field Extraction (Deterministic — Implemented)
 
@@ -165,7 +200,7 @@ Extraction pipeline per doc type:
 Scored 0-100 based on:
 - Keyword match strength (identity keywords found / expected)
 - Required field coverage (required fields extracted / total required)
-- OCR average confidence from PaddleOCR
+- OCR average confidence reported by whichever tier ran (PyMuPDF text layer, GLM-OCR, or PaddleOCR)
 
 ### Stage 8: Merge (Implemented)
 
@@ -218,7 +253,7 @@ See `app/services/extraction/document_classifier.py:DOCUMENT_TYPES` for full lis
 
 ## 6. Key Architectural Decisions
 
-1. **PaddleOCR only** — Tesseract dropped (worse on Indian docs with mixed English/Devanagari). VLM dropped (no GPU infra, 3-10s latency, low ROI for structured certs).
+1. **Engine selection** — Tesseract dropped (worse on Indian docs with mixed English/Devanagari). The earlier "PaddleOCR only" decision was later revised into the three-tier chain: Tier 0 text layer for born-digital PDFs, Tier 1 GLM-OCR + Qwen 2.5 as primary, Tier 2 PaddleOCR + regex as the offline fallback.
 
 2. **Deterministic extraction** — No LLM/VLM for field extraction. Regex is faster (ms vs seconds), perfectly reproducible, and sufficient for structured Indian education documents.
 
@@ -227,6 +262,10 @@ See `app/services/extraction/document_classifier.py:DOCUMENT_TYPES` for full lis
 4. **Protobuf pinning** — `os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"]="python"` set before all imports (`ocr_service.py:14`). Required because protobuf 3.20.2 is pinned for PaddleOCR compat.
 
 5. **Service reorganization** (Phase 11) — Flat `services/` restructured into `ocr/`, `extraction/`, `core/`, `admission/`, `auth/`, `conversation/`, `knowledge/`.
+
+6. **Text layer before OCR (Tier 0)** — a born-digital PDF is read directly rather than rasterised and re-read by a vision model. PyMuPDF was already a hard requirement (it renders for Tier 1/2); the only change is that `pymupdf==1.28.0` is now pinned in `requirements.txt` instead of being an undeclared transitive install. Scans are unaffected — every bundled fixture bypasses Tier 0.
+
+7. **Flat→nested mapping is decided by key casing, never by value type** — see the callout in §2. The regex extractor emits snake_case, Qwen emits schema camelCase, and that casing difference is the only reliable signal.
 
 ---
 
@@ -239,3 +278,9 @@ See `app/services/extraction/document_classifier.py:DOCUMENT_TYPES` for full lis
 | Admin auto-verify on high confidence | Not implemented — always requires admin |
 | Structured `verification_errors` JSONB | Partially — `rejection_reason` string only |
 | Cross-user duplicate check | Not implemented |
+| `find_tables()` → `subjects[]` mapping for Tier 0 | Not implemented — the text layer exposes ruled tables, but subjects are still parsed line-by-line by regex |
+| Multi-page PDFs in Tier 1 | Tier 1 reads page 0 only. Tier 0 reads every page; Tier 2 uses the first rendered page |
+| LC `reasonForLeaving` | Not extracted for either LC fixture — the only missing required field left after schema mapping |
+| Aadhaar `address.district` / `.state` / `.pincode` | `parse_aadhaar_address()` assumes the pincode is the last token and the state the last comma-segment; both fail when `DIST: ...` trails the address, and the district branch is then skipped because it requires `state` to have matched first |
+| `extract_ssc` subject table anchor | Gated on the literal regex `subject\s+code` (`paddle_regex_extractor.py:856`) — a perfectly readable table without that exact header yields zero subjects |
+| Engine tag accuracy | `"PaddleOCR + Qwen 2.5"` names a model Tier 2 never calls — see the warning in Stage 3 |

@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # --- File Uploads ---
     UPLOAD_DIR: str = "./storage/uploads"
     MAX_UPLOAD_SIZE_MB: int = 10
-    ALLOWED_FILE_TYPES: list = ["pdf", "jpg", "jpeg", "png", "docx", "doc"]
+    ALLOWED_FILE_TYPES: list = ["pdf", "jpg", "jpeg", "png", "webp", "tiff", "docx", "doc"]
 
     # --- Ollama (Phase 2+) ---
     OLLAMA_BASE_URL: str = "http://localhost:11434"
@@ -66,11 +66,28 @@ class Settings(BaseSettings):
     VECTOR_CHUNK_SIZE: int = 1000
     VECTOR_CHUNK_OVERLAP: int = 200
 
-    # --- OCR ---
+    # --- OCR & Extraction (Two-Stage Pipeline) ---
+    TESSERACT_PATH: Optional[str] = None
     ENABLE_OCR: bool = True
     OCR_LANGUAGE: str = "eng+hin"
     OCR_DEBUG_ENABLED: bool = False
     OCR_DEBUG_DIR: str = "./storage/ocr_debug"
+    OCR_ENGINE: str = "glm-ocr"
+    OCR_MODEL: str = "glm-ocr:q8_0"
+    EXTRACTOR_LLM: str = "qwen2.5:1.5b"
+    MAX_IMAGE_DIM: int = 1024
+    # Tier 0: read a born-digital PDF's own text layer instead of OCR-ing it.
+    # No effect on scans (they have no text layer and fall through to OCR).
+    PDF_TEXT_LAYER_ENABLED: bool = True
+
+    # --- Razorpay Payment Gateway ---
+    RAZORPAY_KEY_ID: str = ""
+    RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_TEST_MODE: bool = True
+
+    # --- VLM ---
+    VLM_ENABLED: bool = True
+    VLM_PROVIDER: str = "ollama"
 
     # --- S3 ---
     USE_S3: bool = False
@@ -116,6 +133,7 @@ class Settings(BaseSettings):
         env_file = ".env"
         env_file_encoding = "utf-8"
         case_sensitive = True
+        extra = "ignore"
 
 
 @lru_cache()

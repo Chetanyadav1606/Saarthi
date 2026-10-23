@@ -53,7 +53,7 @@ const NAV_CONFIG = {
     items: [
       { key: 'dashboard', href: '/coordinator', label: 'Dashboard', icon: LayoutDashboard },
       { key: 'students', href: '/coordinator/students', label: 'Department Students', icon: Users },
-      { key: 'applications', href: '/coordinator/applications', label: 'Applications', icon: Inbox, badge: '5' },
+      { key: 'applications', href: '/coordinator/applications', label: 'Applications', icon: Inbox },
       { key: 'interviews', href: '/coordinator/interviews', label: 'Interviews', icon: Calendar },
       { key: 'reports', href: '/coordinator/reports', label: 'Reports', icon: BarChart3 },
     ],
@@ -196,9 +196,12 @@ export default function Sidebar() {
         'flex items-center border-b border-sidebar-border transition-all duration-300',
         collapsed ? 'justify-center px-2 py-4' : 'gap-3 px-4 py-4'
       )}>
-        <div className="w-8 h-8 bg-primary rounded-xl flex items-center justify-center text-primary-foreground font-bold text-sm flex-shrink-0 shadow-sm">
-          S
-        </div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/saarthi-icon.svg"
+          alt="Saarthi Logo"
+          className="w-8 h-8 rounded-xl object-contain flex-shrink-0 shadow-sm"
+        />
         <AnimatePresence mode="wait">
           {!collapsed && (
             <motion.div
@@ -210,7 +213,7 @@ export default function Sidebar() {
             >
               <div className="min-w-0">
                 <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
-                <p className="text-[10px] text-muted-foreground truncate">Onboarding Platform</p>
+                <p className="text-[10px] text-muted-foreground truncate">Agentic Onboarding</p>
               </div>
               <button
                 onClick={toggleCollapsed}

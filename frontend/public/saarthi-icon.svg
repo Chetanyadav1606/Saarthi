@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="icon-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+
+    <!-- Mentor Gradient -->
+    <linearGradient id="m-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60A5FA" />
+      <stop offset="100%" stop-color="#2563EB" />
+    </linearGradient>
+
+    <!-- Student Gradient -->
+    <linearGradient id="s-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDBA74" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+
+    <!-- Gold Flame / Cap -->
+    <linearGradient id="g-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+
+  <!-- Modern Squircle Container -->
+  <rect width="64" height="64" rx="16" fill="url(#icon-bg)" />
+  <rect width="64" height="64" rx="16" stroke="rgba(255,255,255,0.08)" stroke-width="1.2" />
+
+  <!-- Base Bridge / Open Pages of Knowledge -->
+  <path d="M12 50 C22 45, 34 45, 52 52 C40 56, 20 56, 12 50 Z" fill="#10B981" opacity="0.9" />
+
+  <!-- Mentor Figure (Left) -->
+  <circle cx="21" cy="18" r="5.5" fill="url(#m-grad)" />
+  <path d="M11 48 C9 36, 15 28, 23 27 C28 26.5, 32 29, 32 34 C29 37, 25 40, 19 44 C16 46, 13 47, 11 48 Z" fill="url(#m-grad)" />
+  <path d="M26 29 C32 30, 38 27, 42 21 C41 24, 37 32, 30 34 C28 32, 27 30, 26 29 Z" fill="url(#m-grad)" opacity="0.95" />
+
+  <!-- Student Figure with Graduation Cap (Right) -->
+  <circle cx="43" cy="23" r="4.6" fill="url(#s-grad)" />
+  <path d="M36 20 L43 16 L50 20 L43 22 Z" fill="url(#g-grad)" />
+  <path d="M48 20 L49.5 24" stroke="#D97706" stroke-width="1" stroke-linecap="round" />
+  <path d="M35 34 C37 31, 41 29, 45 30 C50 31, 52 37, 51 47 C45 49, 39 47, 36 43 C34 40, 34 37, 35 34 Z" fill="url(#s-grad)" />
+
+  <!-- Guiding Light / Spark of Discovery -->
+  <path d="M30 22 C31 17, 33 14, 33 10 C34 14, 36 17, 37 22 C35 20, 32 20, 30 22 Z" fill="url(#g-grad)" />
+</svg>
