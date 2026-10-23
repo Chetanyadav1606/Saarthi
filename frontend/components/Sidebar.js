@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth'
 import { useSidebar } from '@/lib/sidebar-context'
+import { isRouteAuthorized } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard, Sparkles, FileText, MessageCircle, CreditCard,
@@ -171,6 +172,9 @@ export default function Sidebar() {
   const config = NAV_CONFIG[role] || NAV_CONFIG.student
   const colors = roleColors[role] || roleColors.student
   const RoleIcon = config.icon
+  // ROLE_ROUTES is authoritative (A-14). Hiding a stray item here also keeps
+  // the sidebar from advertising a route that AppShell will reject.
+  const navItems = config.items.filter((item) => isRouteAuthorized(role, item.href))
 
   const handleLogout = () => {
     logout()
@@ -182,7 +186,7 @@ export default function Sidebar() {
     return pathname === href || pathname.startsWith(href + '/')
   }
 
-  const activeHref = config.items
+  const activeHref = navItems
     .filter((item) => isRouteMatch(item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null
 
@@ -256,7 +260,7 @@ export default function Sidebar() {
       {/* Navigation */}
       <nav className={cn('flex-1 overflow-y-auto scrollbar-hide', collapsed ? 'px-2 py-3' : 'px-3 py-3')}>
         <div className="space-y-0.5">
-          {config.items.map((item, idx) => {
+          {navItems.map((item) => {
             const Icon = item.icon
             const isActive = item.href === activeHref
             const isMessages = item.key === 'messages'
@@ -369,17 +373,19 @@ export default function Sidebar() {
                       <Settings className="w-4 h-4" />
                       <span>Account Settings</span>
                     </Link>
-                    <Link
-                      href="/chat"
-                      onClick={() => {
-                        setProfileMenuOpen(false)
-                        closeMobile()
-                      }}
-                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                      <span>Help & Support</span>
-                    </Link>
+                    {role === 'student' && (
+                      <Link
+                        href="/chat"
+                        onClick={() => {
+                          setProfileMenuOpen(false)
+                          closeMobile()
+                        }}
+                        className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
+                      >
+                        <HelpCircle className="w-4 h-4" />
+                        <span>Help & Support</span>
+                      </Link>
+                    )}
                     <div className="my-1 border-t border-border/60" />
                     <button
                       onClick={() => {

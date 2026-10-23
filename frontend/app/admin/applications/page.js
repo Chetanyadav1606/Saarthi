@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { admin as adminApi } from '@/lib/api'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -34,7 +35,7 @@ const fadeUp = {
   show: { opacity: 1, y: 0 }
 }
 
-export default function AdminApplicationsPage() {
+function AdminApplicationsPage() {
   return (
     <AppShell>
       <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading applications...</div>}>
@@ -268,3 +269,5 @@ function AdminApplicationsContent() {
     </motion.div>
   )
 }
+
+export default withAdminRoute(AdminApplicationsPage)

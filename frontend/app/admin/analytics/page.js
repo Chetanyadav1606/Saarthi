@@ -5,9 +5,10 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Button } from '@/components/ui/button'
 import { RefreshCw, Loader2, Download, TrendingUp, Building2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { admin as adminApi } from '@/lib/api'
 
-export default function AdminAnalytics() {
+function AdminAnalytics() {
   return <AppShell><AdminAnalyticsContent /></AppShell>
 }
 
@@ -155,3 +156,5 @@ function AdminAnalyticsContent() {
     </div>
   )
 }
+
+export default withAdminRoute(AdminAnalytics)

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import { admin as adminApi, api } from '@/lib/api'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ const STATUS_COLORS = {
   enrolled: 'bg-purple-100 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400',
 }
 
-export default function ApplicationDetailPage() {
+function ApplicationDetailPage() {
   return <AppShell><ApplicationDetailContent /></AppShell>
 }
 
@@ -655,3 +656,5 @@ function VerificationTab({ ai, application, userId, onRefresh }) {
     </motion.div>
   )
 }
+
+export default withAdminRoute(ApplicationDetailPage)

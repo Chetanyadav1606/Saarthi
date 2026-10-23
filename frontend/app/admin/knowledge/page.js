@@ -2,11 +2,12 @@
 
 import { useState, useEffect } from 'react'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
 import { knowledge } from '@/lib/api'
 
-export default function AdminKnowledgePage() {
+function AdminKnowledgePage() {
   const { user } = useAuth()
   const router = useRouter()
   const [entries, setEntries] = useState([])
@@ -147,3 +148,5 @@ export default function AdminKnowledgePage() {
     </AppShell>
   )
 }
+
+export default withAdminRoute(AdminKnowledgePage)

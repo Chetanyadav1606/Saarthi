@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useCallback } from 'react'
+import { useEffect } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
 import { SidebarProvider, useSidebar } from '@/lib/sidebar-context'
-import { isRouteAuthorized } from '@/lib/roles'
+import { getDashboardByRole, isRouteAuthorized } from '@/lib/roles'
 import Sidebar from '@/components/Sidebar'
 import TopNavbar from '@/components/TopNavbar'
 import { cn } from '@/lib/utils'
@@ -18,16 +18,6 @@ function ShellContent({ children }) {
   const router = useRouter()
   const pathname = usePathname()
   const { collapsed, mobileOpen, closeMobile } = useSidebar()
-  const getDashboard = useCallback((role) => {
-    const dashboards = {
-      student: '/dashboard',
-      admin: '/admin',
-      mentor: '/mentor',
-      department_coordinator: '/coordinator',
-      system_admin: '/system-admin',
-    }
-    return dashboards[role] || '/dashboard'
-  }, [])
 
   useEffect(() => {
     if (!loading && !user) {
@@ -38,13 +28,13 @@ function ShellContent({ children }) {
     }
     if (user && !PUBLIC_PATHS.includes(pathname)) {
       if (!isRouteAuthorized(user.role, pathname)) {
-        router.push(getDashboard(user.role))
+        router.push(getDashboardByRole(user.role))
       }
     }
-  }, [user, loading, router, pathname, getDashboard])
+  }, [user, loading, router, pathname])
   const unauthorized = user && !PUBLIC_PATHS.includes(pathname) && !isRouteAuthorized(user.role, pathname);
 
-  useEffect(() => { closeMobile() }, [pathname])
+  useEffect(() => { closeMobile() }, [pathname, closeMobile])
   useEffect(() => {
     return () => { document.body.style.overflow = '' }
   }, [])

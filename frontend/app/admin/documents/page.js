@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import {
   FileText, CheckCircle2, XCircle, Eye, Download, User,
   RefreshCw, Loader2, Clock, Bot, AlertCircle, CheckCheck,
@@ -101,7 +102,7 @@ function DocListItem({ doc, active, onClick }) {
   )
 }
 
-export default function AdminDocumentsPage() {
+function AdminDocumentsPage() {
   return <AppShell><AdminDocumentsContent /></AppShell>
 }
 
@@ -597,3 +598,5 @@ function AdminDocumentsContent() {
     </motion.div>
   )
 }
+
+export default withAdminRoute(AdminDocumentsPage)

@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Ticket, CheckCircle, Loader2, Zap, MessageSquare, Users, Trash2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { useToast } from '@/components/ui/Toast'
 import { tickets as ticketsApi, admin as adminApi } from '@/lib/api'
 import TicketActionsMenu from '@/components/TicketActionsMenu'
@@ -62,7 +63,7 @@ function TicketTableRow({ t, actions }) {
   )
 }
 
-export default function AdminTickets() {
+function AdminTickets() {
   return <AppShell><AdminTicketsContent /></AppShell>
 }
 
@@ -253,3 +254,5 @@ function AdminTicketsContent() {
     </div>
   )
 }
+
+export default withAdminRoute(AdminTickets)

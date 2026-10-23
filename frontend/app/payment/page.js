@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
+import { withStudentRoute } from '@/lib/protected-route'
 import { payment as paymentApi } from '@/lib/api'
 import {
   CreditCard, Download, CheckCircle2, AlertCircle, ShieldCheck,
@@ -14,7 +15,7 @@ import {
   Smartphone, Wallet
 } from 'lucide-react'
 
-export default function PaymentPage() {
+function PaymentPage() {
   const { user } = useAuth()
   const [summary, setSummary] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -434,3 +435,5 @@ export default function PaymentPage() {
     </AppShell>
   )
 }
+
+export default withStudentRoute(PaymentPage)

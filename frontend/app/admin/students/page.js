@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Search, Users, FileText, Eye, Loader2, Download, AlertCircle, ChevronRight, Settings2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { useToast } from '@/components/ui/Toast'
 import { admin as adminApi } from '@/lib/api'
 
@@ -214,7 +215,7 @@ function StudentCard({ s, onViewDocs, onEditFees }) {
   )
 }
 
-export default function AdminStudents() {
+function AdminStudents() {
   return <AppShell><AdminStudentsContent /></AppShell>
 }
 
@@ -389,3 +390,5 @@ function AdminStudentsContent() {
     </div>
   )
 }
+
+export default withAdminRoute(AdminStudents)
