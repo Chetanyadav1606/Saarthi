@@ -70,7 +70,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | PATCH | `/documents/{doc_id}/verify` | SCR-31 | admin | **Only path that sets `VERIFIED`** |
 | GET | `/documents/diag-engines` | SCR-41 | auth | OCR engine diagnostics |
 | GET | `/documents/{doc_id}` | SCR-08, SCR-31 | auth | Ownership/admin check |
-| GET | `/documents/{doc_id}/file` | SCR-08, SCR-31 | auth | Ownership/admin check; no path exposure |
+| GET | `/documents/{doc_id}/file` | SCR-08, SCR-31 | auth | Owner or admin/system admin only; staff use their own routes (P0-08); no path exposure |
 | DELETE | `/documents/clear` | SCR-08 | auth | Clears current user's docs; audit in P0-12 |
 | DELETE | `/documents/{doc_id}` | SCR-08 | auth | Ownership checked; hard delete |
 | POST | `/documents/{doc_id}/process-ocr` | SCR-08, SCR-31 | auth | Synchronous today; stays debug-only after W3 |
@@ -197,7 +197,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | GET | `/coordinator/dashboard` | SCR-22 | coordinator | All students today; no department scope (W6-01); concurrent session use (W6-01) |
 | GET | `/coordinator/students` | SCR-23 | coordinator | Status filter only; no department filter yet |
 | GET | `/coordinator/students/{student_id}` | SCR-23, SCR-24 | coordinator | Any student today; scoped in W6-01 |
-| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Can set `VERIFIED`/`ENROLLED` today → remove (P0-08) |
+| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Blocks `DOCUMENTS_VERIFIED`/`ENROLLED` with 403 (P0-08); `APPROVED`/`REJECTED` remain screening actions |
 | GET | `/coordinator/interviews` | SCR-25 | coordinator | All interviews |
 | POST | `/coordinator/interviews` | SCR-25 | coordinator | String date/time; no conflict check; no notification (W6-04) |
 | PATCH | `/coordinator/interviews/{interview_id}/status` | SCR-25 | coordinator | `scheduled/pending/completed/cancelled` |
