@@ -43,11 +43,19 @@ class EmailLoginRequest(BaseModel):
 
 
 class EmailRegisterRequest(BaseModel):
-    """Email/password signup request."""
+    """Email/password signup request.
+
+    The role is validated against the public-registration allowlist in the
+    router so that privileged roles are rejected with a 403 instead of a
+    schema-level 422.
+    """
     email: EmailStr
     password: str = Field(min_length=8, max_length=16)
     name: str
-    role: Optional[UserRole] = Field(default=UserRole.STUDENT, description="User role during registration")
+    role: Optional[UserRole] = Field(
+        default=UserRole.STUDENT,
+        description="Public roles: student, mentor, department_coordinator",
+    )
 
     @field_validator("password")
     @classmethod
