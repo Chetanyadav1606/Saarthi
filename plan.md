@@ -29,15 +29,15 @@ These apply to **every** task, no exceptions.
 1. **One task = one commit = one push.** Never mix two task IDs in a commit.
 2. **Test before commit.** A task is not done until its verification commands pass.
 3. **Never push red.** If a task fails after push, `git revert` it immediately, move the
-   task to `Blocked` in `tracker.md`, and fix forward in a new commit.
+   task to `Blocked` in `TRACKER.md`, and fix forward in a new commit.
 4. **Commit message format:**
    `perf(<TASK-ID>): <what changed>`
    Example: `perf(P2.2): replace applications N+1 with join aggregate`
 5. **Push target:** `origin/main`. Current branch is `working-ocr`; Preflight P0.1 must
    resolve this before any task commits.
 6. **Scope discipline:** touch only files listed for the task. If a fix needs more, split
-   the task and record the split in `tracker.md`.
-7. **Update `tracker.md` in the same commit** as the code it describes.
+   the task and record the split in `TRACKER.md`.
+7. **Update `TRACKER.md` in the same commit** as the code it describes.
 8. **Ruff on changed files only.** The repo baseline is not clean; full-repo ruff is not a gate.
 9. **No behaviour changes hidden inside perf commits.** If semantics change (e.g. 202
    instead of 200), it must be listed in the task and in the PR/commit body.
@@ -49,7 +49,7 @@ These apply to **every** task, no exceptions.
 ## 3. Preflight (blocking)
 
 The working tree currently has **113 pending entries** (81 modified, 29 untracked, 3 deleted)
-on branch `working-ocr`, which is not `main`. `plan.md`/`tracker.md` are being added on top.
+on branch `working-ocr`, which is not `main`. `plan.md`/`TRACKER.md` are being added on top.
 Executing tasks on top of an uncommitted tree makes "revert on failure" impossible.
 
 **P0.1 requires a human decision. Choose one:**
@@ -61,7 +61,7 @@ Executing tasks on top of an uncommitted tree makes "revert on failure" impossib
 | **C** | Stash/commit current work elsewhere, branch from `main` as-is, and re-apply OCR work later | Cleanest history, but risks the in-flight work |
 
 **Reproduction step before choosing:** `git status --porcelain` must be clean (except the
-two planning docs) before P0.2 starts. Record the chosen option in `tracker.md` → Decision Log.
+two planning docs) before P0.2 starts. Record the chosen option in `TRACKER.md` → Decision Log.
 
 ---
 
@@ -95,7 +95,7 @@ two planning docs) before P0.2 starts. Record the chosen option in `tracker.md` 
 5. `cd frontend; npx playwright test`
 6. Manual role smoke: login as `student`, `mentor`, `admin`, `department_coordinator`,
    `system_admin` — land on dashboard, open one list, open one detail, one write action
-7. Re-run the Phase 0 probe suite; fill the "Phase result" table in `tracker.md`
+7. Re-run the Phase 0 probe suite; fill the "Phase result" table in `TRACKER.md`
 8. Tag: `git tag phase-<N>-complete && git push origin main --tags`
 
 If any gate item fails, the phase is **not** complete; fix in a new task, do not tag.
@@ -337,7 +337,7 @@ npx playwright test
 npx playwright test tests/<spec>.spec.js
 
 # Git (one task)
-git add <files> plan.md tracker.md   # tracker only if status changed
+git add <files> plan.md TRACKER.md   # tracker only if status changed
 git commit -m "perf(P1.1): lazy-init PaddleOCR on first use"
 git push origin main
 ```
