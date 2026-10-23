@@ -3,16 +3,15 @@ Task service — business logic for managing onboarding tasks and student assign
 """
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import List, Optional
 
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from fastapi import HTTPException, status
+from fastapi import HTTPException
 
 from app.models.task import OnboardingTask, UserTask, TaskStatus
-from app.models.user import User
 
 
 async def create_onboarding_task(
@@ -27,9 +26,15 @@ async def create_onboarding_task(
 
 async def get_all_onboarding_tasks(
     session: AsyncSession,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
 ) -> List[OnboardingTask]:
     """Fetch all onboarding task templates, ordered by sort_order."""
     statement = select(OnboardingTask).order_by(OnboardingTask.sort_order)
+    if offset is not None:
+        statement = statement.offset(offset)
+    if limit is not None:
+        statement = statement.limit(limit)
     result = await session.execute(statement)
     return result.scalars().all()
 

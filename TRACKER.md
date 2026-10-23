@@ -133,10 +133,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (8/11)
+### Wave 2 — Query budgets, caching, pagination (9/11)
 - [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [x] W2-03 All-documents join
 - [x] W2-04 Mentor stats aggregate · [x] W2-05 Cache service · [x] W2-06 Cache dashboard/stats
-- [x] W2-07 Redis rate limiter · [x] W2-08 Index audit · [ ] W2-09 Pagination audit
+- [x] W2-07 Redis rate limiter · [x] W2-08 Index audit · [x] W2-09 Pagination audit
 - [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
 
 > **W2-01 evidence:** `pytest test_admin_dashboard_single_query.py -v` → 2 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Replaced 16 individual SELECT count queries in `admin_dashboard` with a single cross-joined aggregate query joining 6 table subqueries (`users`, `documents`, `user_tasks`, `support_tickets`, `conversations`, `knowledge_entries`). Query count dropped from 17 queries (16 dashboard + 1 auth) to 2 queries (1 auth + 1 single aggregate query), well within the ≤3 budget. Response JSON fields and values verified byte-identical against the baseline on 500-student volume seed.
@@ -154,6 +154,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-07 evidence:** `pytest test_rate_limiter.py -v` → 6 passed; combined with fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 11 passed; `ruff check` on modified files → 0 errors. Replaced single-process in-memory rate limiting with Redis-backed atomic Lua sliding window using sorted sets (ZSET). Two-worker test verifies strict enforcement of a shared limit across simulated worker processes. 429 response shape (`detail` and `retry_after_seconds`) is byte-compatible with existing clients. Added circuit-breaker cooldown on Redis connection failure with automatic seamless in-memory `TTLCache` fallback. Enforced trusted proxy policy (S9): direct peer IP is checked against `Settings.TRUSTED_PROXIES` before accepting `X-Forwarded-For`, preventing IP spoofing attacks. Health probes and docs routes exempt from rate limiting.
 >
 > **W2-08 evidence:** `pytest test_index_audit.py -v` → 6 passed; combined with fast gates → 11 passed; `ruff check` on modified files → 0 errors. Created Alembic migration `20261023_0013_audit_trgm_and_composite_indexes.py` with `IF NOT EXISTS` idempotent DDL: enabled `pg_trgm` extension and created GIN trigram indexes on `users(full_name, email)` for fast substring `ILIKE` searches; created indexes on `users(role, admission_status, role+admission_status, role+mentor_id)`, `audit_logs(created_at DESC, user_id+created_at, action+created_at)`, `notifications(recipient_id+created_at, recipient_id+is_read)`, `documents(status, created_at DESC)`, and `support_tickets(status, assigned_to+status)`. Query plan execution verified via `EXPLAIN` to utilize `Bitmap Index Scan` on `ix_users_full_name_trgm` and index scans on composite indexes. Re-execution verified idempotent.
+>
+> **W2-09 evidence:** `pytest test_pagination_audit.py -v` → 1 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Audited GET list endpoints across all routers (`documents`, `mentor`, `messages`, `admin`, `tickets`, `coordinator`, `knowledge`, `sysadmin`, `users`, `tasks`, `roles`, `payments`). All endpoints enforce default limit ≤ 50, maximum limit ≤ 200, and non-negative offset (`Query(default=50, ge=1, le=200)` and `Query(default=0, ge=0)`). Out-of-bounds queries (`limit=201`, `offset=-1`) return 422 Unprocessable Entity. No list endpoint returns an unbounded result set.
 
 
 ### Wave 3 — Async document pipeline (0/8)

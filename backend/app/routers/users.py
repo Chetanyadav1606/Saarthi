@@ -2,8 +2,8 @@
 Users router — profile management and admin user listing.
 """
 
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -17,7 +17,9 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 @router.get("/", response_model=List[UserRead])
 async def list_users(
-    role: str = None,
+    role: Optional[str] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
@@ -25,7 +27,7 @@ async def list_users(
     statement = select(User)
     if role:
         statement = statement.where(User.role == role)
-    statement = statement.order_by(User.created_at.desc())
+    statement = statement.order_by(User.created_at.desc()).offset(offset).limit(limit)
     result = await session.execute(statement)
     users = result.scalars().all()
     return [UserRead.model_validate(u) for u in users]

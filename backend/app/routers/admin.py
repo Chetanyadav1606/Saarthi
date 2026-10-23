@@ -782,11 +782,19 @@ async def admin_view_document_file(
 
 @router.get("/mentors", response_model=list[UserRead])
 async def admin_list_mentors(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all users with mentor role."""
-    stmt = select(User).where(User.role == UserRole.MENTOR).order_by(User.full_name)
+    """List users with mentor role with pagination."""
+    stmt = (
+        select(User)
+        .where(User.role == UserRole.MENTOR)
+        .order_by(User.full_name)
+        .offset(offset)
+        .limit(limit)
+    )
     result = await session.execute(stmt)
     mentors = result.scalars().all()
 
@@ -1114,6 +1122,8 @@ async def admin_get_student_documents(
 
 @router.get("/students/document-summary", response_model=list[StudentDocumentSummary])
 async def admin_student_document_summary(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
@@ -1150,6 +1160,8 @@ async def admin_student_document_summary(
         .where(User.role == UserRole.STUDENT)
         .group_by(User.id)
         .order_by(User.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     out = []

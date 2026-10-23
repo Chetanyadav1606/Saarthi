@@ -311,12 +311,24 @@ class MessageService:
         return total
 
     async def get_contacts(
-        self, session: AsyncSession, user: User
+        self,
+        session: AsyncSession,
+        user: User,
+        limit: int = 50,
+        offset: int = 0,
+        search: str | None = None,
     ) -> list[User]:
+        from sqlmodel import or_
+
         if user.role == UserRole.STUDENT:
             if user.mentor_id:
                 mentor = await session.get(User, user.mentor_id)
-                return [mentor] if mentor else []
+                if mentor:
+                    if not search or (
+                        search.lower() in (mentor.full_name or "").lower()
+                        or search.lower() in (mentor.email or "").lower()
+                    ):
+                        return [mentor]
             return []
 
         if user.role == UserRole.MENTOR:
@@ -324,21 +336,47 @@ class MessageService:
                 User.mentor_id == user.id,
                 User.role == UserRole.STUDENT,
             )
+            if search:
+                students_stmt = students_stmt.where(
+                    or_(
+                        User.full_name.ilike(f"%{search}%"),
+                        User.email.ilike(f"%{search}%"),
+                    )
+                )
+            students_stmt = students_stmt.order_by(User.full_name).offset(offset).limit(limit)
             result = await session.execute(students_stmt)
             students = list(result.scalars().all())
 
-            admins_stmt = select(User).where(
-                User.role.in_([UserRole.ADMIN, UserRole.SYSTEM_ADMIN])
-            )
-            result = await session.execute(admins_stmt)
-            admins = list(result.scalars().all())
+            admins: list[User] = []
+            if len(students) < limit and offset == 0:
+                admins_stmt = select(User).where(
+                    User.role.in_([UserRole.ADMIN, UserRole.SYSTEM_ADMIN])
+                )
+                if search:
+                    admins_stmt = admins_stmt.where(
+                        or_(
+                            User.full_name.ilike(f"%{search}%"),
+                            User.email.ilike(f"%{search}%"),
+                        )
+                    )
+                admins_stmt = admins_stmt.order_by(User.full_name).limit(limit - len(students))
+                result = await session.execute(admins_stmt)
+                admins = list(result.scalars().all())
 
-            return students + admins
+            return (students + admins)[:limit]
 
         if user.role == UserRole.ADMIN:
             staff_stmt = select(User).where(
                 User.role.in_([UserRole.MENTOR, UserRole.SYSTEM_ADMIN])
             )
+            if search:
+                staff_stmt = staff_stmt.where(
+                    or_(
+                        User.full_name.ilike(f"%{search}%"),
+                        User.email.ilike(f"%{search}%"),
+                    )
+                )
+            staff_stmt = staff_stmt.order_by(User.full_name).offset(offset).limit(limit)
             result = await session.execute(staff_stmt)
             return list(result.scalars().all())
 
@@ -346,6 +384,14 @@ class MessageService:
             staff_stmt = select(User).where(
                 User.role.in_([UserRole.ADMIN, UserRole.MENTOR])
             )
+            if search:
+                staff_stmt = staff_stmt.where(
+                    or_(
+                        User.full_name.ilike(f"%{search}%"),
+                        User.email.ilike(f"%{search}%"),
+                    )
+                )
+            staff_stmt = staff_stmt.order_by(User.full_name).offset(offset).limit(limit)
             result = await session.execute(staff_stmt)
             return list(result.scalars().all())
 

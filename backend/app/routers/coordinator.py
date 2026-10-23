@@ -183,13 +183,21 @@ async def update_student_status(
 
 @router.get("/interviews")
 async def list_interviews(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """List all scheduled interviews."""
-    stmt = select(Interview, User).join(User, Interview.student_id == User.id).order_by(Interview.created_at.desc())
+    """List scheduled interviews with pagination."""
+    stmt = (
+        select(Interview, User)
+        .join(User, Interview.student_id == User.id)
+        .order_by(Interview.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     result = await session.execute(stmt)
-    
+
     response = []
     for interview, user in result.all():
         data = interview.model_dump()

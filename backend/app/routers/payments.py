@@ -14,7 +14,7 @@ import logging
 from typing import List
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -195,6 +195,8 @@ async def pay_fee(
 
 @router.get("/payments", response_model=PaymentHistoryResponse)
 async def payment_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -203,6 +205,8 @@ async def payment_history(
         select(Payment)
         .where(Payment.user_id == current_user.id)
         .order_by(Payment.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(stmt)
     payments = result.scalars().all()

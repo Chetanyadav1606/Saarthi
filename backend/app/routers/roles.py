@@ -1,5 +1,5 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -23,20 +23,24 @@ router = APIRouter(prefix="/roles", tags=["Roles & Permissions"])
 
 @router.get("/", response_model=list[RoleRead])
 async def list_roles(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    stmt = select(Role).order_by(Role.name)
+    stmt = select(Role).order_by(Role.name).offset(offset).limit(limit)
     result = await session.execute(stmt)
     return result.scalars().all()
 
 
 @router.get("/permissions", response_model=list[PermissionRead])
 async def list_permissions(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    stmt = select(Permission).order_by(Permission.resource, Permission.action)
+    stmt = select(Permission).order_by(Permission.resource, Permission.action).offset(offset).limit(limit)
     result = await session.execute(stmt)
     return result.scalars().all()
 

@@ -90,12 +90,14 @@ async def create_entry(
 async def list_entries(
     category: Optional[str] = Query(default=None),
     active_only: bool = Query(default=True),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _user: User = Depends(get_current_user),
 ):
     """List all knowledge base entries. Optionally filter by category."""
     entries = await knowledge_service.get_all_entries(
-        session, category=category, active_only=active_only
+        session, category=category, active_only=active_only, limit=limit, offset=offset
     )
     return [KnowledgeEntryRead.model_validate(e) for e in entries]
 

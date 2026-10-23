@@ -193,6 +193,8 @@ class KnowledgeService:
         session: AsyncSession,
         category: Optional[str] = None,
         active_only: bool = True,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
     ) -> List[KnowledgeEntry]:
         """Get all knowledge base entries from PostgreSQL."""
         statement = select(KnowledgeEntry)
@@ -202,9 +204,13 @@ class KnowledgeService:
                 KnowledgeEntry.category == KnowledgeCategory(category)
             )
         if active_only:
-            statement = statement.where(KnowledgeEntry.is_active == True)
+            statement = statement.where(KnowledgeEntry.is_active.is_(True))
 
         statement = statement.order_by(KnowledgeEntry.category, KnowledgeEntry.created_at)
+        if offset is not None:
+            statement = statement.offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
         result = await session.execute(statement)
         return result.scalars().all()
 

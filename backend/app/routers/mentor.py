@@ -6,7 +6,7 @@ All endpoints require mentor privileges.
 import os
 import uuid
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, Body
+from fastapi import APIRouter, Depends, HTTPException, Body, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
@@ -301,10 +301,12 @@ async def add_mentor_note(
 
 @router.get("/notes")
 async def list_mentor_notes(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(require_mentor),
     session: AsyncSession = Depends(get_session),
 ):
-    """List all notes written by the current mentor for assigned students."""
+    """List notes written by current mentor for assigned students with pagination."""
     from app.models.mentor_note import MentorNote
 
     stmt = (
@@ -312,6 +314,8 @@ async def list_mentor_notes(
         .join(User, MentorNote.student_id == User.id)
         .where(MentorNote.mentor_id == current_user.id)
         .order_by(MentorNote.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(stmt)
     rows = result.all()

@@ -64,15 +64,17 @@ async def sysadmin_dashboard(
 async def list_all_users(
     role: Optional[str] = Query(default=None),
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, ge=1, le=500),
+    offset: Optional[int] = Query(default=None, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_system_admin),
 ):
     """List all users with full details (system admin only)."""
+    effective_offset = offset if offset is not None else skip
     stmt = select(User)
     if role:
         stmt = stmt.where(User.role == role)
-    stmt = stmt.order_by(User.created_at.desc()).offset(skip).limit(limit)
+    stmt = stmt.order_by(User.created_at.desc()).offset(effective_offset).limit(limit)
     result = await session.execute(stmt)
     return [UserRead.model_validate(u) for u in result.scalars().all()]
 

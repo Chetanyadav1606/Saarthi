@@ -714,14 +714,18 @@ async def generate_admission_profile(
 
 @router.get("/my-documents", response_model=List[DocumentRead])
 async def list_my_documents(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """List all documents uploaded by the current user."""
+    """List documents uploaded by the current user with pagination."""
     statement = (
         select(Document)
         .where(Document.user_id == current_user.id)
         .order_by(Document.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     docs = result.scalars().all()
@@ -796,14 +800,18 @@ async def get_document_checklist(
 
 @router.get("/pending", response_model=List[DocumentRead])
 async def list_pending_documents(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all extracted documents awaiting admin verification (admin only)."""
+    """List extracted documents awaiting admin verification with pagination (admin only)."""
     statement = (
         select(Document)
         .where(Document.status == DocumentStatus.EXTRACTION_COMPLETED)
         .order_by(Document.created_at.asc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     docs = result.scalars().all()
