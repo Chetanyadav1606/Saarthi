@@ -58,7 +58,7 @@ class EndpointSpec:
     suite: str
     method: str
     path: str
-    role: str = "none"  # "admin", "student", "none"
+    role: str = "none"  # a key of ROLE_CREDENTIALS, or "none"
     payload: Optional[dict[str, Any]] = None
     description: str = ""
 
@@ -80,6 +80,15 @@ class ProbeMetric:
     raw_latencies: list[float] = field(default_factory=list)
 
 
+# Defaults match app.seed (admin/student) and app.dev_seed (staff personas).
+ROLE_CREDENTIALS: dict[str, tuple[str, str]] = {
+    "admin": ("admin@saarthi.dev", "Admin@123"),
+    "student": ("student@saarthi.dev", "Student@123"),
+    "mentor": ("mentor@saarthi.dev", "Mentor@123"),
+    "coordinator": ("coordinator@saarthi.dev", "Coord@123"),
+    "sysadmin": ("sysadmin@saarthi.dev", "Sysadmin@123"),
+}
+
 SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
     "dashboard": [
         EndpointSpec(
@@ -99,7 +108,28 @@ SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
         EndpointSpec(
             suite="dashboard",
             method="GET",
-            path="/api/v1/tasks/my",
+            path="/api/v1/mentor/stats",
+            role="mentor",
+            description="Mentor summary statistics (PLAN 8.4 budget)",
+        ),
+        EndpointSpec(
+            suite="dashboard",
+            method="GET",
+            path="/api/v1/coordinator/dashboard",
+            role="coordinator",
+            description="Coordinator dashboard (A-29)",
+        ),
+        EndpointSpec(
+            suite="dashboard",
+            method="GET",
+            path="/api/v1/sysadmin/dashboard",
+            role="sysadmin",
+            description="System admin dashboard",
+        ),
+        EndpointSpec(
+            suite="dashboard",
+            method="GET",
+            path="/api/v1/tasks/my-tasks",
             role="student",
             description="Student personalized task list",
         ),
@@ -129,16 +159,30 @@ SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
         EndpointSpec(
             suite="lists",
             method="GET",
-            path="/api/v1/documents",
+            path="/api/v1/admin/all-documents?limit=500",
+            role="admin",
+            description="All documents across students (PLAN 8.4 budget)",
+        ),
+        EndpointSpec(
+            suite="lists",
+            method="GET",
+            path="/api/v1/documents/my-documents",
             role="student",
             description="Student uploaded document collection",
         ),
         EndpointSpec(
             suite="lists",
             method="GET",
-            path="/api/v1/tickets",
+            path="/api/v1/tickets/my-tickets",
             role="student",
-            description="Support ticket list",
+            description="Student support ticket list",
+        ),
+        EndpointSpec(
+            suite="lists",
+            method="GET",
+            path="/api/v1/tickets/",
+            role="admin",
+            description="Staff support ticket queue",
         ),
         EndpointSpec(
             suite="lists",
@@ -158,15 +202,8 @@ SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
         ),
         EndpointSpec(
             suite="chat",
-            method="GET",
-            path="/api/v1/chat/history",
-            role="student",
-            description="Chat conversation history",
-        ),
-        EndpointSpec(
-            suite="chat",
             method="POST",
-            path="/api/v1/chat/message",
+            path="/api/v1/chat",
             role="student",
             payload={"message": "What documents are required for admission?"},
             description="AI agent chat message and RAG response",
@@ -176,14 +213,21 @@ SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
         EndpointSpec(
             suite="docs",
             method="GET",
-            path="/api/v1/documents",
+            path="/api/v1/documents/my-documents",
             role="student",
             description="List student documents",
         ),
         EndpointSpec(
             suite="docs",
             method="GET",
-            path="/api/v1/knowledge",
+            path="/api/v1/documents/checklist",
+            role="student",
+            description="Student document checklist",
+        ),
+        EndpointSpec(
+            suite="docs",
+            method="GET",
+            path="/api/v1/knowledge/entries",
             role="student",
             description="Searchable knowledge base entries",
         ),
@@ -223,27 +267,25 @@ class PerfProbe:
         iterations: int = 5,
         warmup: int = 1,
         timeout: float = 15.0,
-        admin_email: str = "admin@saarthi.dev",
-        admin_password: str = "Admin@123",
-        student_email: str = "student@saarthi.dev",
-        student_password: str = "Student@123",
+        admin_email: str = ROLE_CREDENTIALS["admin"][0],
+        admin_password: str = ROLE_CREDENTIALS["admin"][1],
+        student_email: str = ROLE_CREDENTIALS["student"][0],
+        student_password: str = ROLE_CREDENTIALS["student"][1],
         in_process: bool = False,
+        credentials: Optional[dict[str, tuple[str, str]]] = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.iterations = max(1, iterations)
         self.warmup = max(0, warmup)
         self.timeout = timeout
-        self.admin_email = admin_email
-        self.admin_password = admin_password
-        self.student_email = student_email
-        self.student_password = student_password
+        self.credentials = dict(ROLE_CREDENTIALS)
+        self.credentials["admin"] = (admin_email, admin_password)
+        self.credentials["student"] = (student_email, student_password)
+        self.credentials.update(credentials or {})
         self.in_process = in_process
 
-        self.tokens: dict[str, Optional[str]] = {
-            "admin": None,
-            "student": None,
-            "none": None,
-        }
+        self.tokens: dict[str, Optional[str]] = {role: None for role in self.credentials}
+        self.tokens["none"] = None
 
         if self.in_process:
             # Import FastAPI app directly
@@ -274,27 +316,25 @@ class PerfProbe:
         if self.tokens.get(role):
             return True
 
-        if role == "admin":
-            email = self.admin_email
-            password = self.admin_password
-        elif role == "student":
-            email = self.student_email
-            password = self.student_password
-        else:
+        if role not in self.credentials:
             return False
+        email, password = self.credentials[role]
 
         try:
+            # /auth/login takes a JSON EmailLoginRequest, not an OAuth2 form.
             resp = self.client.post(
                 "/api/v1/auth/login",
-                data={"username": email, "password": password},
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                json={"email": email, "password": password},
             )
             if resp.status_code == 200:
                 data = resp.json()
                 self.tokens[role] = data.get("access_token")
                 return True
-            else:
-                return False
+            print(
+                f"[WARN] Login failed for {role} ({email}): HTTP {resp.status_code}",
+                file=sys.stderr,
+            )
+            return False
         except Exception as e:
             print(f"[WARN] Failed to authenticate {role} ({email}): {e}", file=sys.stderr)
             return False
@@ -395,22 +435,26 @@ class PerfProbe:
             raw_latencies=latencies,
         )
 
-    def run_suite(self, suite_name: str) -> list[ProbeMetric]:
-        """Run all endpoints within a suite or 'all'."""
+    def run_suite(self, suite_name: str, suite_pause: float = 0.0) -> list[ProbeMetric]:
+        """Run all endpoints within a suite or 'all'.
+
+        ``suite_pause`` sleeps between suites of an ``all`` run so each suite
+        starts with an empty RateLimitMiddleware window (200 req/60 s per IP)
+        instead of measuring 429s.
+        """
         if suite_name == "all":
-            all_specs: list[EndpointSpec] = []
-            for s in ["dashboard", "lists", "chat", "docs", "health"]:
-                all_specs.extend(SUITE_DEFINITIONS[s])
-            specs = all_specs
+            suites = ["dashboard", "lists", "chat", "docs", "health"]
         elif suite_name in SUITE_DEFINITIONS:
-            specs = SUITE_DEFINITIONS[suite_name]
+            suites = [suite_name]
         else:
             raise ValueError(f"Unknown suite '{suite_name}'. Choose from: {list(SUITE_DEFINITIONS.keys()) + ['all']}")
 
         results: list[ProbeMetric] = []
-        for spec in specs:
-            metric = self.run_endpoint(spec)
-            results.append(metric)
+        for index, name in enumerate(suites):
+            if index and suite_pause > 0:
+                time.sleep(suite_pause)
+            for spec in SUITE_DEFINITIONS[name]:
+                results.append(self.run_endpoint(spec))
         return results
 
     def format_markdown(self, metrics: list[ProbeMetric], suite_name: str) -> str:
@@ -548,6 +592,12 @@ def main():
         action="store_true",
         help="Exit with non-zero status if any endpoint encounters an error",
     )
+    parser.add_argument(
+        "--suite-pause",
+        type=float,
+        default=0.0,
+        help="Seconds to wait between suites of an 'all' run (use 61 to clear the rate-limit window)",
+    )
 
     args = parser.parse_args()
 
@@ -563,7 +613,7 @@ def main():
     )
 
     try:
-        metrics = probe.run_suite(args.suite)
+        metrics = probe.run_suite(args.suite, suite_pause=args.suite_pause)
 
         if args.format == "markdown":
             formatted = probe.format_markdown(metrics, args.suite)

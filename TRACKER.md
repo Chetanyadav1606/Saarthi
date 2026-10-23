@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 13/14 done, P0-14 next |
+| Current phase | **Phase 0 - security and correctness foundations**: 14/14 done, Phase 0 gate next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -44,7 +44,7 @@ cd frontend; npm run lint; npm run build
 | PostgreSQL | `postgres:root@localhost:5432/saarthi` (this repo's `.env`) |
 | Admin | `admin@saarthi.dev` / `Admin@123` |
 | Student | `student@saarthi.dev` / `Student@123` |
-| Mentor / coordinator / sysadmin | **not seeded today** — use the dev seed (A-42); `/sysadmin` cannot create the first sysadmin |
+| Mentor / coordinator / sysadmin | `python -m app.dev_seed` (dev only): `mentor@saarthi.dev` / `Mentor@123`, `coordinator@saarthi.dev` / `Coord@123`, `sysadmin@saarthi.dev` / `Sysadmin@123`; plus 500 `perf-student-NNNN@saarthi.dev` / `Student@123`. `--reset` removes the volume students. |
 | Health | `GET /api/v1/health` (full); `/health/live` + `/health/ready` planned W1-06 |
 
 ---
@@ -53,7 +53,7 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 - Security and correctness foundations (13/14)
+#### Phase 0 - Security and correctness foundations (14/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
 - [x] P0-03 Self-service profile allowlist
@@ -67,7 +67,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - [x] P0-11 CSRF + config fail-closed
 - [x] P0-12 Audit coverage for staff mutations
 - [x] P0-13 `perf_probe.py` + SQL query counter
-- [ ] P0-14 Dev role/volume seed + baseline + PERF_LOG
+- [x] P0-14 Dev role/volume seed + baseline + PERF_LOG
 
 > **P0-02 evidence:** `pytest test_registration_roles.py -v` → 7 passed. Allowed roles are student, mentor and department_coordinator; default is student; admin and system_admin return 403; an unknown role returns 422. None of the rejected requests created a user row.
 >
@@ -92,6 +92,17 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **P0-12 evidence:** `pytest test_audit_coverage.py -v` → 8 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; payment integrity (`test_payment_integrity.py`) → 18 passed; `ruff check` on modified backend files → 0 errors. Audit logging (`audit_service.log`) wired across staff mutations, payment lifecycle, and data operations: admin `export_data` (`export.generated`), admin application approval/rejection/reupload/discrepancy (`application.approved`, `application.rejected`, `application.reupload_requested`, `application.discrepancy_resolved`), admin mentor assignment (`mentor.assigned`), admin and sysadmin user deletion (`user.deleted` with safe `mentor_id` unlinking and notification cleanup), coordinator status updates & interviews (`coordinator.status_updated`, `interview.created`, `interview.updated`), mentor student removal (`mentor.student_removed`), payment lifecycle (`payment.order_created`, `payment.captured`, `payment.failed`), knowledge base CRUD & toggles (`knowledge.defaults_ingested`, `knowledge.created`, `knowledge.updated`, `knowledge.deleted`, `knowledge.toggled`), and document clear/delete (`document.cleared`, `document.deleted`). Added Alembic migration `20261023_0012_payment_status_column.py` to synchronize PostgreSQL `payments.status` schema with the SQLModel definition.
 >
 > **P0-13 evidence:** `pytest test_perf_probe.py -v` → 17 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified backend files → 0 errors. Built `backend/scripts/perf_probe.py` supporting CLI and in-process ASGI modes, preset suites (`dashboard`, `lists`, `chat`, `docs`, `health`, `all`), warmup and timed iterations, and output formats (Markdown table, JSON, CSV) with min/p50/p95/max/mean metrics. Implemented dev SQL query counter via SQLAlchemy `before_cursor_execute` event listener and contextvars, gated behind `Settings.SQL_QUERY_COUNT` (default false), and integrated with `RequestLoggingMiddleware` to log `queries=<N>` and set `X-SQL-Queries` response header.
+>
+> **P0-14 evidence:** `pytest test_dev_seed.py -v` → 11 passed; `pytest test_perf_probe.py -v` → 21 passed; each Phase 0 suite run in its own process → 124 passed in total (see §6 for the combined-run caveat); `ruff check` on changed files → clean.
+> - **Seed.** `python -m app.dev_seed` refuses unless `APP_ENV=development`. It is idempotent by email and deterministic (seed 42). It creates the three personas plus 4 extra mentors and 500 students: 439 applications, 5 000 tasks, 1 561 metadata-only documents and 170 tickets. It ran in 8 s; a re-run created 0 rows. A persona email held by another role aborts without changing the role. Each account gets exactly one `user_roles` link that matches `users.role`. Personas log in and reach their own dashboards; a mentor gets 403 on `/admin/dashboard`.
+> - **Probe fixes.** P0-13 shipped with broken paths (`/tasks/my`, `/documents`, `/tickets`, `/knowledge`, `/chat/history`, `/chat/message`) and form-encoded login against a JSON endpoint, so it could not authenticate. The probe now uses real routes and JSON login, adds the mentor, coordinator and sysadmin roles, and probes `/admin/all-documents` and `/mentor/stats`. A `--suite-pause` option clears the 200 req/60 s limiter between suites. A test asserts that every probed path resolves to a registered route.
+> - **Baseline** ([`docs/PERF_BASELINE.md`](docs/PERF_BASELINE.md), raw data in `docs/perf/`; log template [`docs/PERF_LOG.md`](docs/PERF_LOG.md)):
+>   - Cold start: median 20.9 s with Ollama up, 31.4 s with it down; importing `app.main` alone takes 17 s.
+>   - Query counts: admin dashboard 17, applications 102 (2N+2), all-documents 477 (≈N+1), mentor stats 103 (N+3), conversations 18.
+>   - First-load JS: 822–962 KB raw per route.
+>   - Lighthouse: `/admin` 99–100, `/dashboard` 99–100 (real login).
+>   - Waterfall: first API call starts at 271–415 ms; last API response lands at 415–673 ms.
+>   - Query counts were identical across 5 runs; latency is not reproducible within 10% on this laptop (re-scoped, §4).
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -134,9 +145,13 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-14** - dev role/volume seed + baseline + PERF_LOG.
+1. **Phase 0 gate**:
+   - Run the full Phase 0 security suite, one process per file until the isolation issue in §6 is fixed.
+   - Do the manual five-role matrix (Appendix A) with the dev-seed personas.
+   - Record the result here, commit `Phase 0 complete`, tag `phase-0-complete`, and push.
+2. **W1-01**: lazy PaddleOCR. The baseline shows 17 s of the cold start is `import app.main`.
 
-P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, P0-09 closed cross-role route previews, P0-10 made health probes bounded, P0-11 closed CSRF and config fail-closed gaps, P0-12 closed staff mutation audit gaps, and P0-13 built the repeatable performance probe harness and SQL query counter. Do not deploy while the volume seed gap is open.
+All 14 Phase 0 stories are done. The gate itself has not been run yet.
 
 ---
 
@@ -153,6 +168,9 @@ P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room joi
 | 2026-10-23 | P0.1 Option A: commit `working-ocr`, open a PR, merge to `main` | Merged `working-ocr` into local `main` (`c00b168`), then branched `perf/optimization`; push/PR deferred to the phase gate | Tree was already clean; the only main-only code delta was 2 lines in `config.py`; local merge gave a revert-safe base without blocking on remote review |
 | 2026-10-23 | A-23: enrollment requires `VERIFIED` documents + admin approval | Also require the full admission fee before setting `ENROLLED` outside the demo shortcut | A 60% installment must not confer enrollment; the demo shortcut still operates only in development |
 | 2026-10-23 | A-18: admins are the only final approvers | Coordinator status guard blocks only `DOCUMENTS_VERIFIED`/`ENROLLED`; coordinator `APPROVED`/`REJECTED` remains the screening action | P0-08's explicit scope names only those two states, and the coordinator review UI's Approve/Reject is its screening workflow. Final enrollment still requires admin approval + a verified document + full fee (P0-06). Revisit in W6-02 if `APPROVED` itself must be admin-only. |
+| 2026-10-23 | P0-14 done-when: baseline "reproduced twice within 10%" | Gate is **exact SQL query counts** (identical on 22/22 endpoints across 5 runs); latency is recorded as two warm runs with their spread. `PERF_LOG.md` treats a p50 change under ~15% or ~2 ms as noise | Two attempts (`-n 10`, `-n 20`) matched only 9/22 and 11/22 p50s within 10%. Noise on the dev laptop (OneDrive, single worker, SQL echo) gave 5–10× outliers with no code change. User approved the re-scope |
+| 2026-10-23 | P0-13 delivered a working probe | P0-14 fixed the probe: 6 non-existent paths, form login against a JSON endpoint, missing mentor/coordinator/sysadmin roles, no `all-documents`/`mentor/stats` coverage, plus a `--suite-pause` option for the limiter | The baseline could not be captured otherwise. A route-resolution test now guards the suite definitions |
+| 2026-10-23 | PLAN §8.4 query counts 16 / 101 / 501 / 1+N+1 | Measured 17 / 102 / 477 / 103 (N=100) | Code is authoritative. The targets (≤3/≤4/≤3/≤3) are unchanged |
 
 ---
 
@@ -207,7 +225,10 @@ P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room joi
 - **Socket rooms are participant-only:** `join_conversation` requires a `conversation_participants` row; socket CORS uses `settings.CORS_ORIGINS`, never `*`.
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`. Extraction never auto-verifies.
 - **Document access is policy-checked:** general `/documents/{id}` and `/file` allow the owner or admin/system admin; mentors use `/mentor/students/{student_id}/documents/{doc_id}/file` and must be assigned; coordinators have no direct document route.
-- **Seed has only admin + student.** `john@saarthi.dev` is not seeded; create mentor/coordinator/sysadmin for the role matrix.
+- **Seeds:** `app.seed` creates admin + student; `app.dev_seed` (dev only) adds mentor/coordinator/sysadmin personas and the 500-student volume fixture. Volume documents are metadata-only, so their file routes return 404.
+- **Pytest isolation:** running several Phase 0 suites in **one** pytest process fails with `asyncpg InterfaceError: another operation is in progress`. The cause is pooled connections reused across per-test event loops; it starts in `test_registration_roles.py` and reproduces without the P0-14 files. Every suite passes in its own process (124 tests). Fix before CI (H-01), e.g. a session-scoped loop or `NullPool` in tests.
+- **Rate limiter vs probes:** the 200 req/60 s per-IP limiter is per-process and trusts `X-Forwarded-For` (S9, W2-07). Use `perf_probe.py --suite-pause 61` for `--suite all`.
+- **`/health` takes ≥3 s when Redis is absent:** the Redis probe waits for the full timeout instead of failing fast (W1-06).
 - **Health is bounded, not split:** `/health` probes every dependency with a timeout and returns `degraded` instead of 500; a cheap liveness/readiness split is still planned for W1-06.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
 - **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-10 regressions plus admin/sysadmin), a frontend route-map guard (`npm run check:routes`), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
@@ -226,10 +247,10 @@ P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room joi
 | ID | Task | Status | Commit | Tests / evidence |
 |---|---|---|---|---|
 | P0.1 | Resolve branch + working tree | `[x]` | `c00b168` | clean `git status`; decision D-001; evidence below |
-| P0.2 | `scripts/perf_probe.py` | `[ ]` | — | sample output pasted |
-| P0.3 | Dev SQL query counter | `[ ]` | — | log line showing `queries=N` |
-| P0.4 | Capture baseline → `docs/PERF_BASELINE.md` | `[ ]` | — | file linked |
-| P0.5 | `docs/PERF_LOG.md` template | `[ ]` | — | file linked |
+| P0.2 | `scripts/perf_probe.py` | `[x]` | `6350387` + P0-14 fixes | `docs/perf/baseline-run*.json` |
+| P0.3 | Dev SQL query counter | `[x]` | `6350387` | `X-SQL-Queries` in every probe row |
+| P0.4 | Capture baseline → `docs/PERF_BASELINE.md` | `[x]` | P0-14 | [`docs/PERF_BASELINE.md`](docs/PERF_BASELINE.md) |
+| P0.5 | `docs/PERF_LOG.md` template | `[x]` | P0-14 | [`docs/PERF_LOG.md`](docs/PERF_LOG.md) |
 
 **P0.1 preflight evidence**
 
@@ -252,8 +273,8 @@ $ git log -1 --oneline working-ocr
 <details>
 <summary>Phase 0 gate</summary>
 
-- [ ] Baseline reproduced twice within 10% variance
-- [ ] Probe script committed and documented
+- [x] Baseline reproduced: query counts identical across 5 runs (latency criterion re-scoped, §4)
+- [x] Probe script committed and documented
 - [ ] `docs/PERF_BASELINE.md` reviewed
 - [ ] Gate tagged: `phase-0-complete`
 
@@ -510,9 +531,10 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-08 | `6647fec` | Enforce two-step verification and document access policy | No | 2026-10-23 |
 | P0-09 | `5d5d12b` | Sync route and role maps | No | 2026-10-23 |
 | P0-10 | `fb0abb5` | Bound health probes and never 500 | No | 2026-10-23 |
-| P0-11 | `13ccc05` | Enforce fail-closed CSRF and production configuration | No | 2026-10-23 |
+| P0-11 | `8c36757` | Enforce fail-closed CSRF and production configuration | No | 2026-10-23 |
 | P0-12 | `362987d` | Expand audit coverage for staff mutations and exports | No | 2026-10-23 |
-| P0-13 | `db9bedc` | Build perf_probe harness and dev SQL query counter | No | 2026-10-23 |
+| P0-13 | `6350387` | Build perf_probe harness and dev SQL query counter | No | 2026-10-23 |
+| P0-14 | this commit | Add dev role/volume seed and capture performance baseline | No | 2026-10-23 |
 
 ---
 
@@ -531,3 +553,4 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-11 completed: production config fails closed on default secret, invalid token expiry, payment shortcuts, dev-token, wildcard/empty/local CORS; access token expiry defaults to 60m; CSRFMiddleware fails closed without Origin/Referer in production and prevents Referer hijacking. 21 tests passed; fast gates and payment suites green. | P0-12 — audit coverage for staff mutations |
 | 2026-10-23 | P0-12 completed: audit coverage wired across admin exports/approvals/discrepancies/assignments/deletions, coordinator screening & interviews, mentor removals, payment lifecycle (order/capture/failure), knowledge CRUD, and document clear/delete. User deletion unlinks mentor assignments and cleans notifications safely. Missing payments.status column migrated. 8 audit tests passed, 18 payment integrity tests passed, 5 fast gate tests passed, ruff clean. | P0-13 — perf_probe.py + SQL query counter |
 | 2026-10-23 | P0-13 completed: perf_probe.py CLI and programmatic harness built (dashboard/lists/chat/docs/health/all suites, p50/p95/min/max, in-process ASGI mode, markdown/json/csv output). SQLAlchemy before_cursor_execute query counter wired behind SQL_QUERY_COUNT with contextvars, X-SQL-Queries header, and access log integration. 17 test_perf_probe tests passed, fast gates green, ruff clean. | P0-14 — dev role/volume seed + baseline + PERF_LOG |
+| 2026-10-23 | P0-14 completed:<br>• Dev-only, idempotent, deterministic role + 500-student seed.<br>• Probe fixed: real routes, JSON login, 5 roles, limiter pacing.<br>• Baseline captured: cold start, 22-endpoint latency + query counts, scaling, route JS, Lighthouse and waterfall with real login.<br>• Latency reproducibility failed twice; re-scoped to exact query counts with user approval.<br>• Found a combined-run pytest isolation bug that predates P0-14.<br>• Corrected the P0-11/P0-13 commit hashes. | Phase 0 gate |

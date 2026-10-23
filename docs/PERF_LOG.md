@@ -1,0 +1,42 @@
+# Saarthi — Performance log
+
+One row per performance-affecting story, recorded **in the same commit** as the change. Baseline: [`PERF_BASELINE.md`](PERF_BASELINE.md) (P0-14). Targets: `PLAN §8.4` / A-41.
+
+## How to measure
+
+Measure the same way the baseline did, or the comparison is invalid.
+
+```powershell
+cd backend
+python -m app.dev_seed                                   # 500-student volume fixture (idempotent)
+$env:SQL_QUERY_COUNT="true"; uvicorn app.main:app --port 8000
+# second shell — run twice, compare the two warm runs
+python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format json -o ..\docs\perf\<story>-runN.json
+```
+
+- `--suite-pause 61` is required for `--suite all` until W2-07: the in-process limiter allows 200 requests/60 s per IP and an unpaced run measures 429s.
+- Discard the first run after a server start; report the second and third (see `PERF_BASELINE.md` §1).
+- Query counts are deterministic and are the primary gate. Latency on a dev laptop is noisy; treat a p50 change under ~15% or ~2 ms as noise.
+- Paste raw JSON under `docs/perf/` and summarise here.
+
+## Log
+
+| Date | Story | Metric | Before | After | Target | Evidence | Commit |
+|---|---|---|---|---|---|---|---|
+| 2026-10-23 | P0-14 | Baseline captured | — | see `PERF_BASELINE.md` | — | `docs/perf/baseline-run{1,2,3}.json` | P0-14 |
+
+<!-- Template row:
+| YYYY-MM-DD | W2-01 | `GET /admin/dashboard` queries | 17 | 3 | ≤3 | docs/perf/w2-01-run2.json | abc1234 |
+-->
+
+## Phase summaries
+
+Fill at each wave gate: the targets for that wave, before/after, met or waived with reason.
+
+| Wave | Target | Before | After | Met? | Note |
+|---|---|---|---|---|---|
+| Wave 1 | Cold start, Ollama up / down | see baseline §2 | — | — | ≤5 s / ≤8 s |
+| Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 | — | — | 17→≤3, 102→≤4, 477→≤3, 103→≤3, 18→≤4 |
+| Wave 3 | `POST /documents/start-extraction` | not measured (needs OCR fixture) | — | — | 202 ≤500 ms |
+| Wave 4 | Heaviest route first-load JS | see baseline §4 | — | — | −25% |
+| Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |

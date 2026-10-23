@@ -18,6 +18,7 @@ from app.database import (
 )
 from app.main import _fastapi_app
 from scripts.perf_probe import (
+    ROLE_CREDENTIALS,
     SUITE_DEFINITIONS,
     EndpointSpec,
     PerfProbe,
@@ -147,7 +148,7 @@ def test_suite_definitions_presence():
             assert isinstance(spec, EndpointSpec)
             assert spec.method in {"GET", "POST", "PUT", "DELETE"}
             assert spec.path.startswith("/api/v1/")
-            assert spec.role in {"admin", "student", "none"}
+            assert spec.role in set(ROLE_CREDENTIALS) | {"none"}
 
 
 def test_perf_probe_format_markdown():
@@ -249,3 +250,63 @@ def test_perf_probe_login_failure_handled_gracefully():
         success = probe.login("admin")
         assert success is False
         assert probe.tokens["admin"] is None
+
+
+# ─── P0-14: probed paths are real routes; login sends JSON ───────────────────
+
+def _route_exists(method: str, path: str) -> bool:
+    from starlette.routing import Match
+
+    scope = {"type": "http", "method": method, "path": path.split("?", 1)[0], "root_path": ""}
+    return any(route.matches(scope)[0] == Match.FULL for route in _fastapi_app.routes)
+
+
+def test_every_suite_path_resolves_to_a_route():
+    missing = [
+        f"{spec.method} {spec.path}"
+        for specs in SUITE_DEFINITIONS.values()
+        for spec in specs
+        if not _route_exists(spec.method, spec.path)
+    ]
+    assert missing == []
+
+
+def test_plan_query_budget_endpoints_are_probed():
+    paths = {spec.path.split("?", 1)[0] for specs in SUITE_DEFINITIONS.values() for spec in specs}
+    for required in (
+        "/api/v1/admin/dashboard",
+        "/api/v1/admin/applications",
+        "/api/v1/admin/all-documents",
+        "/api/v1/mentor/stats",
+        "/api/v1/messages/conversations",
+    ):
+        assert required in paths
+
+
+def test_all_suite_pauses_between_suites_only():
+    probe = PerfProbe(iterations=1, warmup=0)
+    fake = ProbeMetric("s", "GET", "/p", 200, 1, 1, 1, 1, 1, 1)
+    with patch.object(probe, "run_endpoint", return_value=fake), \
+            patch("scripts.perf_probe.time.sleep") as sleep:
+        results = probe.run_suite("all", suite_pause=61)
+        assert len(results) == sum(len(v) for v in SUITE_DEFINITIONS.values())
+        assert [c.args for c in sleep.call_args_list] == [(61,)] * (len(SUITE_DEFINITIONS) - 1)
+
+        sleep.reset_mock()
+        probe.run_suite("dashboard", suite_pause=61)
+        sleep.assert_not_called()
+    probe.close()
+
+
+def test_login_posts_json_credentials_for_each_role():
+    with PerfProbe(in_process=True, credentials={"mentor": ("m@saarthi.dev", "Mentor@123")}) as probe:
+        response = MagicMock(status_code=200)
+        response.json.return_value = {"access_token": "tok"}
+        probe.client.post = MagicMock(return_value=response)
+
+        assert probe.login("mentor") is True
+        _, kwargs = probe.client.post.call_args
+        assert kwargs["json"] == {"email": "m@saarthi.dev", "password": "Mentor@123"}
+        assert "data" not in kwargs
+        assert probe.tokens["mentor"] == "tok"
+        assert probe.login("unknown-role") is False
