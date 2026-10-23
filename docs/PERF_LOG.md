@@ -32,7 +32,11 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W1-06 | Liveness probe latency | 3011 ms (`/health`) | 28.6 ms (`/health/live`) | <20 ms | `test_health.py` (live/ready split) | `b852d80` |
 | 2026-10-23 | W1-07 | FAQ seed queries / embeds | 75 SQL, 75 embeds | 1 SQL, 2 embeds | ≤5 SQL, ≤3 embed | `test_batch_seeding.py` | `86b7325` |
 | 2026-10-23 | W1-08 | Chroma handle acquisition | 1 create call/op | cached handle lookup | 0 create in query | `test_cached_collection.py` | `883f4f0` |
-| 2026-10-23 | W1-10 | Cold start (import + live 200) | 17.3 s import / 31.4 s cold | 4.62 s import / 7.73–8.64 s cold | import <10 s, live ≤8 s | `backend/scripts/measure_cold_start.py` | `d5fa686` |
+| 2026-10-23 | W1-09 | Lifespan event-loop blocking | blocking sync I/O | `asyncio.to_thread` | non-blocking loop | `test_startup_threads.py` | `35bf9cd` |
+| 2026-10-23 | W1-10 | Cold start (import + live 200) | 17.3 s import / 31.4 s cold | 4.62 s import / 7.73–8.64 s cold | import <10 s, live ≤8 s | `backend/scripts/measure_cold_start.py` | `44a3238` |
+| 2026-10-23 | W2-01 | `GET /admin/dashboard` queries | 17 | 2 (1 auth + 1 aggregate) | ≤3 | `test_admin_dashboard_single_query.py` | `bf352d3` |
+
+
 
 
 <!-- Template row:

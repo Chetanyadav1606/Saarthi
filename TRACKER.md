@@ -6,8 +6,9 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Wave 1 — Boot and per-request quick wins**: 10/10 done, Wave 1 Exit Gate passed |
-| Next milestone | Wave 2 — Query budgets, caching, pagination |
+| Current phase | **Wave 2 — Query budgets, caching, pagination**: 1/11 done, W2-02 next |
+| Next milestone | Wave 2 exit: all query budgets met, cache invalidation, rate limiter |
+
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -132,11 +133,14 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (0/11)
-- [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
+### Wave 2 — Query budgets, caching, pagination (1/11)
+- [x] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
 - [ ] W2-04 Mentor stats aggregate · [ ] W2-05 Cache service · [ ] W2-06 Cache dashboard/stats
 - [ ] W2-07 Redis rate limiter · [ ] W2-08 Index audit · [ ] W2-09 Pagination audit
 - [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
+
+> **W2-01 evidence:** `pytest test_admin_dashboard_single_query.py -v` → 2 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Replaced 16 individual SELECT count queries in `admin_dashboard` with a single cross-joined aggregate query joining 6 table subqueries (`users`, `documents`, `user_tasks`, `support_tickets`, `conversations`, `knowledge_entries`). Query count dropped from 17 queries (16 dashboard + 1 auth) to 2 queries (1 auth + 1 single aggregate query), well within the ≤3 budget. Response JSON fields and values verified byte-identical against the baseline on 500-student volume seed.
+
 
 ### Wave 3 — Async document pipeline (0/8)
 - [ ] W3-01 Stream uploads · [ ] W3-02 `document_jobs` + worker · [ ] W3-03 202 extraction
@@ -347,7 +351,8 @@ $ git log -1 --oneline working-ocr
 
 | ID | Task | Status | Commit | Tests / evidence |
 |---|---|---|---|---|
-| P2.1 | Admin dashboard → 1 aggregate query | `[ ]` | — | query count 16 → ? ; JSON diff |
+| P2.1 | Admin dashboard → 1 aggregate query | `[x]` | `bf352d3` | `test_admin_dashboard_single_query.py` 2 passed; 16 queries → 1 aggregate (2 total with auth) |
+
 | P2.2 | `list_applications` N+1 | `[ ]` | — | 101 → ? |
 | P2.3 | `admin_list_all_documents` N+1 | `[ ]` | — | 501 → ? |
 | P2.4 | `mentor_stats` N+1 | `[ ]` | — | 1+N+1 → ? |
@@ -362,8 +367,9 @@ $ git log -1 --oneline working-ocr
 
 | Endpoint | Queries before | Queries after | p95 before | p95 after |
 |---|---|---|---|---|
-| `/admin/dashboard` | 16 | — | — | — |
+| `/admin/dashboard` | 16 | 1 (+1 auth) | — | — |
 | `/admin/applications?limit=50` | 101 | — | — | — |
+
 | `/admin/all-documents?limit=500` | 501 | — | — | — |
 | `/mentor/stats` | 1+N+1 | — | — | — |
 
@@ -565,7 +571,9 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | W1-07 | `86b7325` | Batch startup knowledge seeding | No | 2026-10-23 |
 | W1-08 | `883f4f0` | Cache Chroma collection handle | No | 2026-10-23 |
 | W1-09 | `35bf9cd` | Move blocking startup work off event loop | No | 2026-10-23 |
-| W1-10 | `d5fa686` | Measure and record cold start performance and document single-worker constraint | No | 2026-10-23 |
+| W1-10 | `44a3238` | Measure and record cold start performance and document single-worker constraint | No | 2026-10-23 |
+| W2-01 | `bf352d3` | Rewrite admin dashboard as single cross-joined aggregate query | No | 2026-10-23 |
+
 
 ---
 
@@ -587,4 +595,6 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-14 completed:<br>• Dev-only, idempotent, deterministic role + 500-student seed.<br>• Probe fixed: real routes, JSON login, 5 roles, limiter pacing.<br>• Baseline captured: cold start, 22-endpoint latency + query counts, scaling, route JS, Lighthouse and waterfall with real login.<br>• Latency reproducibility failed twice; re-scoped to exact query counts with user approval.<br>• Found a combined-run pytest isolation bug that predates P0-14.<br>• Corrected the P0-11/P0-13 commit hashes. | Phase 0 gate |
 | 2026-10-23 | Phase 0 gate completed: full security test suites green (124 tests across individual runs), route-map check green, five-role matrix verified across all personas, baseline reviewed. Tagged phase-0-complete. | W1-01 — Lazy PaddleOCR |
 | 2026-10-23 | Wave 1 completed (W1-01 through W1-10):<br>• W1-01: PaddleOCR lazy-initialized on demand, cutting import time from 13.5s to 8.2s.<br>• W1-02: Async, cached, 1.5s-timeout Ollama probe prevents boot stalls.<br>• W1-03: SQL_ECHO flag defaults to False, eliminating stdout log flood.<br>• W1-04: get_session commits only on mutating HTTP methods, eliminating idle GET commit queries.<br>• W1-05: Trailing-slash normalization uses startup frozenset O(1) lookups.<br>• W1-06: Health endpoints split into /health/live (<20ms) and /health/ready (bounded).<br>• W1-07: Batched startup FAQ seeding (1 SELECT, 2 embed calls instead of 75).<br>• W1-08: Cached Chroma collection handle eliminates per-query collection creation.<br>• W1-09: Moved blocking startup work (Alembic + Chroma stats) off event loop via asyncio.to_thread.<br>• W1-10: Cold start benchmarked (import 4.62s vs 17.3s, live 200: 7.73–8.64s vs 31.4s), single-worker constraint documented. | Wave 1 Exit Gate & User Approval for Wave 2 |
+| 2026-10-23 | W2-01 completed: rewrote /admin/dashboard with a single cross-joined aggregate query over 6 table subqueries (users, documents, user_tasks, support_tickets, conversations, knowledge_entries). Query count dropped from 17 queries to 2 queries (1 auth + 1 aggregate query), beating the ≤3 target. 2 tests passed, fast gates green, ruff clean. | W2-02 — Applications join |
+
 

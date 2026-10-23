@@ -14,8 +14,9 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case
+from sqlalchemy import case, true
 from sqlmodel import select, func, or_
+
 
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
@@ -40,122 +41,88 @@ async def admin_dashboard(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Get aggregated dashboard statistics for the admin panel."""
-    # User counts by role
-    total_users = (await session.execute(select(func.count(User.id)))).scalar() or 0
-    student_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.STUDENT)
-        )
-    ).scalar() or 0
-    admin_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.ADMIN)
-        )
-    ).scalar() or 0
-    mentor_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.MENTOR)
-        )
-    ).scalar() or 0
+    """Get aggregated dashboard statistics for the admin panel in a single query."""
+    u = select(
+        func.count(User.id).label("total_users"),
+        func.count(case((User.role == UserRole.STUDENT, 1))).label("student_count"),
+        func.count(case((User.role == UserRole.ADMIN, 1))).label("admin_count"),
+        func.count(case((User.role == UserRole.MENTOR, 1))).label("mentor_count"),
+        func.count(case((User.admission_status.in_([
+            AdmissionStatus.APPLIED.value,
+            AdmissionStatus.DOCUMENTS_UPLOADED.value,
+            AdmissionStatus.DOCUMENTS_VERIFIED.value,
+        ]), 1))).label("applied_count"),
+        func.count(case((User.admission_status.in_([
+            AdmissionStatus.DOCUMENTS_UPLOADED.value,
+            AdmissionStatus.DOCUMENTS_VERIFIED.value,
+        ]), 1))).label("docs_uploaded_count"),
+        func.count(case((User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value, 1))).label("verified_count"),
+        func.count(case((User.admission_status == AdmissionStatus.APPROVED.value, 1))).label("approved_count"),
+        func.count(case((User.admission_status == AdmissionStatus.ENROLLED.value, 1))).label("enrolled_count"),
+    ).subquery("u")
 
-    # Admission funnel
-    applied_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status.in_([
-                    AdmissionStatus.APPLIED.value,
-                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
-                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
-                ])
-            )
-        )
-    ).scalar() or 0
-    approved_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value)
-        )
-    ).scalar() or 0
-    enrolled_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value)
-        )
-    ).scalar() or 0
+    d = select(
+        func.count(Document.id).label("total_docs"),
+        func.count(case((Document.status == "uploaded", 1))).label("pending_docs"),
+    ).subquery("d")
 
-    docs_uploaded_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status.in_([
-                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
-                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
-                ])
-            )
-        )
-    ).scalar() or 0
-    verified_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value
-            )
-        )
-    ).scalar() or 0
+    t = select(
+        func.count(UserTask.id).label("total_tasks"),
+        func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+    ).subquery("t")
 
-    # Document counts
-    total_docs = (await session.execute(select(func.count(Document.id)))).scalar() or 0
-    pending_docs = (
-        await session.execute(
-            select(func.count(Document.id)).where(
-                Document.status == "uploaded"
-            )
-        )
-    ).scalar() or 0
+    k = select(
+        func.count(case((SupportTicket.status == TicketStatus.OPEN, 1))).label("open_tickets"),
+    ).subquery("k")
 
-    # Task completion stats
-    total_tasks = (await session.execute(select(func.count(UserTask.id)))).scalar() or 0
-    completed_tasks = (
-        await session.execute(
-            select(func.count(UserTask.id)).where(
-                UserTask.status == TaskStatus.COMPLETED
-            )
-        )
-    ).scalar() or 0
+    c = select(
+        func.count(Conversation.id).label("total_convs"),
+    ).subquery("c")
 
-    # Ticket stats
-    open_tickets = (
-        await session.execute(
-            select(func.count(SupportTicket.id)).where(
-                SupportTicket.status == TicketStatus.OPEN
-            )
-        )
-    ).scalar() or 0
+    b = select(
+        func.count(KnowledgeEntry.id).label("total_kb"),
+    ).subquery("b")
 
-    # Conversation stats
-    total_convs = (
-        await session.execute(select(func.count(Conversation.id)))
-    ).scalar() or 0
+    stmt = select(
+        u.c.total_users,
+        u.c.student_count,
+        u.c.admin_count,
+        u.c.mentor_count,
+        u.c.applied_count,
+        u.c.docs_uploaded_count,
+        u.c.verified_count,
+        u.c.approved_count,
+        u.c.enrolled_count,
+        d.c.total_docs,
+        d.c.pending_docs,
+        t.c.total_tasks,
+        t.c.completed_tasks,
+        k.c.open_tickets,
+        c.c.total_convs,
+        b.c.total_kb,
+    ).select_from(u).join(d, true()).join(t, true()).join(k, true()).join(c, true()).join(b, true())
 
-    # Knowledge base
-    total_kb = (
-        await session.execute(select(func.count(KnowledgeEntry.id)))
-    ).scalar() or 0
+    row = (await session.execute(stmt)).one()
+    total_tasks = row.total_tasks or 0
+    completed_tasks = row.completed_tasks or 0
 
-    data = {
+    return {
         "users": {
-            "total": total_users,
-            "students": student_count,
-            "admins": admin_count,
-            "mentors": mentor_count,
+            "total": row.total_users or 0,
+            "students": row.student_count or 0,
+            "admins": row.admin_count or 0,
+            "mentors": row.mentor_count or 0,
         },
         "admissions": {
-            "applied": applied_count,
-            "documents_uploaded": docs_uploaded_count,
-            "verified": verified_count,
-            "approved": approved_count,
-            "enrolled": enrolled_count,
+            "applied": row.applied_count or 0,
+            "documents_uploaded": row.docs_uploaded_count or 0,
+            "verified": row.verified_count or 0,
+            "approved": row.approved_count or 0,
+            "enrolled": row.enrolled_count or 0,
         },
         "documents": {
-            "total": total_docs,
-            "pending_verification": pending_docs,
+            "total": row.total_docs or 0,
+            "pending_verification": row.pending_docs or 0,
         },
         "tasks": {
             "total": total_tasks,
@@ -165,16 +132,15 @@ async def admin_dashboard(
             else 0,
         },
         "tickets": {
-            "open": open_tickets,
+            "open": row.open_tickets or 0,
         },
         "conversations": {
-            "total": total_convs,
+            "total": row.total_convs or 0,
         },
         "knowledge_base": {
-            "total_entries": total_kb,
+            "total_entries": row.total_kb or 0,
         },
     }
-    return data
 
 
 @router.get("/dashboard/refresh")
