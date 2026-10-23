@@ -206,9 +206,22 @@ async def list_applications(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all student applications with optional filters."""
+    """List all student applications with optional filters in a single query."""
+    doc_count_subq = (
+        select(func.count(Document.id))
+        .where(Document.user_id == User.id)
+        .correlate(User)
+        .scalar_subquery()
+        .label("document_count")
+    )
     statement = (
-        select(User)
+        select(
+            User,
+            AdmissionApplication.program_choice,
+            AdmissionApplication.pipeline_percent,
+            doc_count_subq,
+        )
+        .outerjoin(AdmissionApplication, AdmissionApplication.user_id == User.id)
         .where(User.role == UserRole.STUDENT)
         .order_by(User.created_at.desc())
     )
@@ -222,25 +235,10 @@ async def list_applications(
             )
         )
     result = await session.execute(statement.offset(skip).limit(limit))
-    students = result.scalars().all()
+    rows = result.all()
 
     applications = []
-    for student in students:
-        # Get application data
-        app_stmt = select(AdmissionApplication).where(
-            AdmissionApplication.user_id == student.id
-        )
-        app_result = await session.execute(app_stmt)
-        app = app_result.scalar_one_or_none()
-
-        # Get document count
-        doc_stmt = select(func.count(Document.id)).where(
-            Document.user_id == student.id
-        )
-        doc_count = (await session.execute(doc_stmt)).scalar() or 0
-
-        # Filter by search done on DB level
-
+    for student, program_choice, pipeline_percent, doc_count in rows:
         applications.append({
             "id": str(student.id),
             "full_name": student.full_name,
@@ -250,9 +248,9 @@ async def list_applications(
             "admission_status": student.admission_status,
             "stage": student.stage,
             "created_at": student.created_at.isoformat() if student.created_at else None,
-            "program_choice": app.program_choice if app else None,
-            "pipeline_percent": app.pipeline_percent if app else 0,
-            "document_count": doc_count,
+            "program_choice": program_choice,
+            "pipeline_percent": pipeline_percent if pipeline_percent is not None else 0,
+            "document_count": doc_count or 0,
             "mentor_id": str(student.mentor_id) if student.mentor_id else None,
         })
 

@@ -34,7 +34,8 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W1-08 | Chroma handle acquisition | 1 create call/op | cached handle lookup | 0 create in query | `test_cached_collection.py` | `883f4f0` |
 | 2026-10-23 | W1-09 | Lifespan event-loop blocking | blocking sync I/O | `asyncio.to_thread` | non-blocking loop | `test_startup_threads.py` | `35bf9cd` |
 | 2026-10-23 | W1-10 | Cold start (import + live 200) | 17.3 s import / 31.4 s cold | 4.62 s import / 7.73–8.64 s cold | import <10 s, live ≤8 s | `backend/scripts/measure_cold_start.py` | `44a3238` |
-| 2026-10-23 | W2-01 | `GET /admin/dashboard` queries | 17 | 2 (1 auth + 1 aggregate) | ≤3 | `test_admin_dashboard_single_query.py` | `bf352d3` |
+| 2026-10-23 | W2-01 | `GET /admin/dashboard` queries | 17 | 2 (1 auth + 1 aggregate) | ≤3 | `test_admin_dashboard_single_query.py` | `0472d79` |
+| 2026-10-23 | W2-02 | `GET /admin/applications` queries | 102 | 2 (1 auth + 1 joined list) | ≤4 | `test_list_applications_query_budget.py` | `9fb16ef` |
 
 
 
