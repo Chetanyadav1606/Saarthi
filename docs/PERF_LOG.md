@@ -43,6 +43,7 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W2-07 | Redis sliding-window rate limiter (P2.7) | per-process in-memory (N-worker drift) | Redis ZSET atomic Lua sliding window + in-memory fallback + trusted proxy | 2-worker shared limit enforced; 429 shape unchanged | `test_rate_limiter.py` | `15ced6f` |
 | 2026-10-23 | W2-08 | Index audit & GIN trigram (P2.8) | sequential scan on ILIKE / unindexed foreign keys & status | pg_trgm GIN on full_name/email + composite users/audit/notif indexes | EXPLAIN shows Bitmap Index Scan / Index Scan | `test_index_audit.py` | `9e3adcd` |
 | 2026-10-23 | W2-09 | List pagination audit (P2.9) | unbounded result sets across routers | limit default=50, max=200, offset>=0 across all 17 routers | bounded results, 422 on limit>200 | `test_pagination_audit.py` | `cdeacbe` |
+| 2026-10-23 | W2-10 | Query-budget test suite (P2.10) | manual/fragmented query verification | automated pytest assertions on 500-student volume | dashboard≤3, apps≤4, docs≤3, stats≤3 | `test_query_budgets.py` | `e36ed39` |
 
 
 
