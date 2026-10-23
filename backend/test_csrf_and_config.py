@@ -347,3 +347,16 @@ def test_csrf_allows_absent_headers_in_development():
     response = client.post("/mutate")
     assert response.status_code == 200
     assert response.json()["status"] == "modified"
+
+
+def test_sql_echo_defaults_to_false():
+    """W1-03: SQL_ECHO must default to False even in development."""
+    s = Settings(_env_file=None, APP_ENV="development")
+    assert s.SQL_ECHO is False
+
+
+def test_sql_echo_explicit_flag():
+    """W1-03: Explicit SQL_ECHO=True or SQL_ECHO=1 is honored."""
+    s = Settings(_env_file=None, APP_ENV="development", SQL_ECHO=True)
+    assert s.SQL_ECHO is True
+

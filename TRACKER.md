@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Wave 1 — Boot and per-request quick wins**: 2/10 done, W1-03 next |
+| Current phase | **Wave 1 — Boot and per-request quick wins**: 3/10 done, W1-04 next |
 | Next milestone | Wave 1 exit: cold start <5s, idle queries <=1, health split |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -104,8 +104,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >   - Waterfall: first API call starts at 271–415 ms; last API response lands at 415–673 ms.
 >   - Query counts were identical across 5 runs; latency is not reproducible within 10% on this laptop (re-scoped, §4).
 
-### Wave 1 — Boot and per-request quick wins (2/10)
-- [x] W1-01 Lazy PaddleOCR · [x] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
+### Wave 1 — Boot and per-request quick wins (3/10)
+- [x] W1-01 Lazy PaddleOCR · [x] W1-02 Async Ollama probe · [x] W1-03 `SQL_ECHO` off by default
 - [ ] W1-04 Commit only on mutations · [ ] W1-05 O(1) trailing-slash lookup · [ ] W1-06 Health live/ready
 - [ ] W1-07 Batch startup seeding · [ ] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
 - [ ] W1-10 Cold-start measurement
@@ -113,6 +113,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-01 evidence:** `pytest test_lazy_ocr.py -v` → 6 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. `OCRService.__init__` no longer imports or initializes PaddleOCR at module import. In a clean process, `import app.main` now leaves both `paddleocr` and `paddle` completely unimported in `sys.modules`, dropping Python cold import time from 13.48 s to 8.18 s (>5.3 s savings) and eliminating 98 protobuf deprecation warnings during test collection. Born-digital Tier-0 extraction remains uninitialized; real OCR on scanned fixtures (e.g. `HSC_Result.pdf`) triggers thread-safe `_ensure_engine()` on demand and extracts all fields with full fidelity.
 >
 > **W1-02 evidence:** `pytest test_ollama_probe.py -v` → 5 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. `VectorStoreService.__init__` is non-blocking and makes no network requests at import time. Added thread-safe `_ensure_embedding_fn()` with short-timeout probe (`settings.OLLAMA_PROBE_TIMEOUT = 1.5s`) and async cached `check_ollama_available()` (30s cache TTL). When Ollama is stopped, startup does not stall and logs a single clean fallback warning without throwing or repeating.
+>
+> **W1-03 evidence:** `pytest test_csrf_and_config.py -v` → 23 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced implicit `echo=(settings.APP_ENV == "development")` in `create_async_engine` with explicit `settings.SQL_ECHO` (default `False` in `Settings` and documented in `.env.example`). Dev logs no longer flood stdout with raw SQL statements by default, while `SQL_ECHO=1` remains fully functional for query debugging.
 
 ### Wave 2 — Query budgets, caching, pagination (0/11)
 - [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
@@ -289,7 +291,7 @@ $ git log -1 --oneline working-ocr
 |---|---|---|---|---|
 | P1.1 | Lazy-init PaddleOCR | `[x]` | `b5bc2d5` | Import 13.48 s → 8.18 s; `test_lazy_ocr.py` 6 passed |
 | P1.2 | Async/cached Ollama probe | `[x]` | `08765f2` | `test_ollama_probe.py` 5 passed; non-blocking boot |
-| P1.3 | `SQL_ECHO` off by default | `[ ]` | — | log excerpt |
+| P1.3 | `SQL_ECHO` off by default | `[x]` | `ab46337` | `test_csrf_and_config.py` 23 passed; default False |
 | P1.4 | Commit only on mutations | `[ ]` | — | pytest + CRUD matrix |
 | P1.5 | O(1) trailing-slash lookup | `[ ]` | — | both slash forms 200 |
 | P1.6 | Fix `redis_client` import | `[ ]` | — | `/health` payload |

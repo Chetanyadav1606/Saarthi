@@ -39,6 +39,7 @@ class Settings(BaseSettings):
     # --- Database ---
     DATABASE_URL: str = "postgresql+asyncpg://postgres:root@localhost:5432/saarthi"
     DATABASE_URL_SYNC: str = "postgresql://postgres:root@localhost:5432/saarthi"
+    SQL_ECHO: bool = False
 
     # --- JWT ---
     JWT_SECRET_KEY: str = "change-this-in-production-use-a-strong-random-key"
