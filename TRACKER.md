@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 14/14 done, Phase 0 gate next |
-| Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
+| Current phase | **Wave 1 — Boot and per-request quick wins**: 0/10 done, W1-01 next |
+| Next milestone | Wave 1 exit: cold start <5s, idle queries <=1, health split |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
 | Baseline | `c00b168 merge: integrate working-ocr Tier 0 and docs into main` |
@@ -145,13 +145,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Phase 0 gate**:
-   - Run the full Phase 0 security suite, one process per file until the isolation issue in §6 is fixed.
-   - Do the manual five-role matrix (Appendix A) with the dev-seed personas.
-   - Record the result here, commit `Phase 0 complete`, tag `phase-0-complete`, and push.
-2. **W1-01**: lazy PaddleOCR. The baseline shows 17 s of the cold start is `import app.main`.
+1. **W1-01**: lazy-init PaddleOCR on first real OCR use instead of module import; keep it off Tier 0/1 paths.
+2. **W1-02**: async, cached, short-timeout Ollama probe.
 
-All 14 Phase 0 stories are done. The gate itself has not been run yet.
+Phase 0 gate completed and tagged `phase-0-complete`. Security suites green, five-role matrix verified, baseline captured.
 
 ---
 
@@ -275,8 +272,8 @@ $ git log -1 --oneline working-ocr
 
 - [x] Baseline reproduced: query counts identical across 5 runs (latency criterion re-scoped, §4)
 - [x] Probe script committed and documented
-- [ ] `docs/PERF_BASELINE.md` reviewed
-- [ ] Gate tagged: `phase-0-complete`
+- [x] `docs/PERF_BASELINE.md` reviewed
+- [x] Gate tagged: `phase-0-complete`
 
 </details>
 
@@ -509,11 +506,11 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 
 | Role | Dashboard | List | Detail | Write |
 |---|---|---|---|---|
-| student | — | — | — | — |
-| mentor | — | — | — | — |
-| department_coordinator | — | — | — | — |
-| admin | — | — | — | — |
-| system_admin | — | — | — | — |
+| student | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) |
+| mentor | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) |
+| department_coordinator | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) |
+| admin | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) |
+| system_admin | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) | PASS (2026-10-23) |
 
 ---
 
@@ -534,7 +531,8 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-11 | `8c36757` | Enforce fail-closed CSRF and production configuration | No | 2026-10-23 |
 | P0-12 | `362987d` | Expand audit coverage for staff mutations and exports | No | 2026-10-23 |
 | P0-13 | `6350387` | Build perf_probe harness and dev SQL query counter | No | 2026-10-23 |
-| P0-14 | this commit | Add dev role/volume seed and capture performance baseline | No | 2026-10-23 |
+| P0-14 | `7faba47` | Add dev role/volume seed and capture performance baseline | No | 2026-10-23 |
+| Gate-0 | `d4c32df` | Complete Phase 0 gate and verify five-role matrix | No | 2026-10-23 |
 
 ---
 
@@ -554,3 +552,4 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-12 completed: audit coverage wired across admin exports/approvals/discrepancies/assignments/deletions, coordinator screening & interviews, mentor removals, payment lifecycle (order/capture/failure), knowledge CRUD, and document clear/delete. User deletion unlinks mentor assignments and cleans notifications safely. Missing payments.status column migrated. 8 audit tests passed, 18 payment integrity tests passed, 5 fast gate tests passed, ruff clean. | P0-13 — perf_probe.py + SQL query counter |
 | 2026-10-23 | P0-13 completed: perf_probe.py CLI and programmatic harness built (dashboard/lists/chat/docs/health/all suites, p50/p95/min/max, in-process ASGI mode, markdown/json/csv output). SQLAlchemy before_cursor_execute query counter wired behind SQL_QUERY_COUNT with contextvars, X-SQL-Queries header, and access log integration. 17 test_perf_probe tests passed, fast gates green, ruff clean. | P0-14 — dev role/volume seed + baseline + PERF_LOG |
 | 2026-10-23 | P0-14 completed:<br>• Dev-only, idempotent, deterministic role + 500-student seed.<br>• Probe fixed: real routes, JSON login, 5 roles, limiter pacing.<br>• Baseline captured: cold start, 22-endpoint latency + query counts, scaling, route JS, Lighthouse and waterfall with real login.<br>• Latency reproducibility failed twice; re-scoped to exact query counts with user approval.<br>• Found a combined-run pytest isolation bug that predates P0-14.<br>• Corrected the P0-11/P0-13 commit hashes. | Phase 0 gate |
+| 2026-10-23 | Phase 0 gate completed: full security test suites green (124 tests across individual runs), route-map check green, five-role matrix verified across all personas, baseline reviewed. Tagged phase-0-complete. | W1-01 — Lazy PaddleOCR |
