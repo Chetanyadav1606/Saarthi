@@ -197,20 +197,68 @@ app.add_middleware(
 )
 
 
+# Route caches for O(1) trailing-slash normalization (W1-05 / P1.5)
+_STATIC_ROUTES_NO_SLASH: frozenset[str] = frozenset()
+_STATIC_ROUTES_WITH_SLASH: frozenset[str] = frozenset()
+_PARAM_REGEXES_NO_SLASH: tuple = ()
+_PARAM_REGEXES_WITH_SLASH: tuple = ()
+
+
+def init_route_cache(application):
+    """Build immutable route lookup tables for O(1) trailing-slash normalization."""
+    global _STATIC_ROUTES_NO_SLASH, _STATIC_ROUTES_WITH_SLASH
+    global _PARAM_REGEXES_NO_SLASH, _PARAM_REGEXES_WITH_SLASH
+
+    static_no_slash = set()
+    static_with_slash = set()
+    param_no_slash = []
+    param_with_slash = []
+
+    for route in application.routes:
+        path = getattr(route, "path", None)
+        regex = getattr(route, "path_regex", None)
+        if not path or regex is None:
+            continue
+        if "{" in path:
+            if path.endswith("/") and path != "/":
+                param_with_slash.append(regex)
+            elif not path.endswith("/"):
+                param_no_slash.append(regex)
+        else:
+            if path.endswith("/") and path != "/":
+                static_with_slash.add(path)
+            elif not path.endswith("/"):
+                static_no_slash.add(path)
+
+    _STATIC_ROUTES_NO_SLASH = frozenset(static_no_slash)
+    _STATIC_ROUTES_WITH_SLASH = frozenset(static_with_slash)
+    _PARAM_REGEXES_NO_SLASH = tuple(param_no_slash)
+    _PARAM_REGEXES_WITH_SLASH = tuple(param_with_slash)
+
+
 @app.middleware("http")
 async def normalize_trailing_slash(request: Request, call_next):
-    """Internally append the trailing slash when the no-slash form of a registered
-    route is requested. Prevents Starlette's 307 redirects, which browsers follow
-    cross-origin while stripping the Authorization header, breaking the Next.js proxy."""
+    """Internally normalize the trailing slash when a registered route's variant
+    is requested. Prevents Starlette's 307 redirects, which browsers follow
+    cross-origin while stripping the Authorization header, breaking the Next.js proxy.
+    Uses O(1) set lookups for static routes with zero regex iteration."""
     path = request.scope.get("path", "")
-    if path != "/" and not path.endswith("/"):
-        candidate = path + "/"
-        for route in _fastapi_app.routes:
-            regex = getattr(route, "path_regex", None)
-            if regex is not None and regex.fullmatch(candidate):
+    if path != "/":
+        if path.endswith("/"):
+            candidate = path[:-1]
+            if candidate in _STATIC_ROUTES_NO_SLASH or (
+                _PARAM_REGEXES_NO_SLASH and any(rx.fullmatch(candidate) for rx in _PARAM_REGEXES_NO_SLASH)
+            ):
                 request.scope["path"] = candidate
                 request.scope["raw_path"] = candidate.encode("utf-8")
-                break
+        else:
+            candidate = path + "/"
+            if candidate in _STATIC_ROUTES_WITH_SLASH or (
+                _PARAM_REGEXES_WITH_SLASH and any(rx.fullmatch(candidate) for rx in _PARAM_REGEXES_WITH_SLASH)
+            ):
+                request.scope["path"] = candidate
+                request.scope["raw_path"] = candidate.encode("utf-8")
+
     return await call_next(request)
 
 app.include_router(auth.router, prefix="/api/v1")
@@ -268,6 +316,9 @@ async def health_check():
         "vector_store": snapshot["vector_store"],
     }
 
+
+# Initialize route lookup tables once all routers and routes are registered
+init_route_cache(_fastapi_app)
 
 import socketio as _socketio
 from app.socket.manager import sio as _sio
