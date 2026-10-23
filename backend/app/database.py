@@ -4,6 +4,7 @@ Supports alembic migrations with create_all fallback.
 """
 
 import contextvars
+from starlette.requests import Request
 from sqlmodel import SQLModel
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
@@ -76,12 +77,19 @@ def _before_cursor_execute(conn, cursor, statement, parameters, context, execute
 event.listen(engine.sync_engine, "before_cursor_execute", _before_cursor_execute)
 
 
-async def get_session() -> AsyncSession:
-    """Dependency that yields an async database session."""
+async def get_session(request: Request = None) -> AsyncSession:
+    """Dependency that yields an async database session.
+
+    Commits only for mutating operations when the session has pending changes
+    (new, dirty, or deleted objects). Read-only requests (GET/HEAD/OPTIONS/TRACE)
+    exit without issuing an extra COMMIT query.
+    """
     async with async_session() as session:
         try:
             yield session
-            await session.commit()
+            is_safe_method = request is not None and request.method in ("GET", "HEAD", "OPTIONS", "TRACE")
+            if not is_safe_method and session.is_active and (session.new or session.dirty or session.deleted):
+                await session.commit()
         except Exception:
             await session.rollback()
             raise

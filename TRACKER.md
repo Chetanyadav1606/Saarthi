@@ -104,9 +104,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >   - Waterfall: first API call starts at 271–415 ms; last API response lands at 415–673 ms.
 >   - Query counts were identical across 5 runs; latency is not reproducible within 10% on this laptop (re-scoped, §4).
 
-### Wave 1 — Boot and per-request quick wins (3/10)
+### Wave 1 — Boot and per-request quick wins (4/10)
 - [x] W1-01 Lazy PaddleOCR · [x] W1-02 Async Ollama probe · [x] W1-03 `SQL_ECHO` off by default
-- [ ] W1-04 Commit only on mutations · [ ] W1-05 O(1) trailing-slash lookup · [ ] W1-06 Health live/ready
+- [x] W1-04 Commit only on mutations · [ ] W1-05 O(1) trailing-slash lookup · [ ] W1-06 Health live/ready
 - [ ] W1-07 Batch startup seeding · [ ] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
 - [ ] W1-10 Cold-start measurement
 
@@ -115,6 +115,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-02 evidence:** `pytest test_ollama_probe.py -v` → 5 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. `VectorStoreService.__init__` is non-blocking and makes no network requests at import time. Added thread-safe `_ensure_embedding_fn()` with short-timeout probe (`settings.OLLAMA_PROBE_TIMEOUT = 1.5s`) and async cached `check_ollama_available()` (30s cache TTL). When Ollama is stopped, startup does not stall and logs a single clean fallback warning without throwing or repeating.
 >
 > **W1-03 evidence:** `pytest test_csrf_and_config.py -v` → 23 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced implicit `echo=(settings.APP_ENV == "development")` in `create_async_engine` with explicit `settings.SQL_ECHO` (default `False` in `Settings` and documented in `.env.example`). Dev logs no longer flood stdout with raw SQL statements by default, while `SQL_ECHO=1` remains fully functional for query debugging.
+>
+> **W1-04 evidence:** `pytest test_session_commit.py -v` → 5 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Modified `get_session` in `backend/app/database.py` to inspect the Starlette request method and pending session state: safe read methods (`GET`, `HEAD`, `OPTIONS`, `TRACE`) exit without issuing a redundant `COMMIT` query. Mutating methods (`POST`, `PUT`, `PATCH`, `DELETE`) or direct non-request session usages commit only if pending mutations exist (`session.new or session.dirty or session.deleted`), eliminating idle DB commit roundtrips on all read endpoints while ensuring full rollback on exceptions.
 
 ### Wave 2 — Query budgets, caching, pagination (0/11)
 - [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
@@ -292,7 +294,7 @@ $ git log -1 --oneline working-ocr
 | P1.1 | Lazy-init PaddleOCR | `[x]` | `b5bc2d5` | Import 13.48 s → 8.18 s; `test_lazy_ocr.py` 6 passed |
 | P1.2 | Async/cached Ollama probe | `[x]` | `08765f2` | `test_ollama_probe.py` 5 passed; non-blocking boot |
 | P1.3 | `SQL_ECHO` off by default | `[x]` | `ab46337` | `test_csrf_and_config.py` 23 passed; default False |
-| P1.4 | Commit only on mutations | `[ ]` | — | pytest + CRUD matrix |
+| P1.4 | Commit only on mutations | `[x]` | pending | `test_session_commit.py` 5 passed; skips commit on GET |
 | P1.5 | O(1) trailing-slash lookup | `[ ]` | — | both slash forms 200 |
 | P1.6 | Fix `redis_client` import | `[ ]` | — | `/health` payload |
 | P1.7 | Fix unbound `doc_count` | `[ ]` | — | simulated failure log |
