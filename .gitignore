@@ -78,6 +78,9 @@ logs/
 # Generated reports
 eval_report/
 
+# Local docs template kit (separate git repository; referenced by docs/source)
+project-docs-template/
+
 # IDE stats
 .VSCodeCounter/
 
