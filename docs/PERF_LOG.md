@@ -40,6 +40,7 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W2-04 | `GET /mentor/stats` queries | 103 | 3 (1 auth + 1 grouped tasks + 1 notes) | ≤3 | `test_mentor_stats_query_budget.py` | `038635d` |
 | 2026-10-23 | W2-05 | Redis cache service (P2.5) | no cache service | async get/set/get_or_set/namespace/TTL | graceful no-op | `test_cache_service.py` | `9dec1e2` |
 | 2026-10-23 | W2-06 | Dashboard & stats caching (P2.6) | uncached (every req queries DB) | cached admin/mentor/coord (30s), KB (5m) | p95 target met; invalidation on mutations | `test_cached_stats.py` | `f9eac66` |
+| 2026-10-23 | W2-07 | Redis sliding-window rate limiter (P2.7) | per-process in-memory (N-worker drift) | Redis ZSET atomic Lua sliding window + in-memory fallback + trusted proxy | 2-worker shared limit enforced; 429 shape unchanged | `test_rate_limiter.py` | `15ced6f` |
 
 
 

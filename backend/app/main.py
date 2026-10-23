@@ -190,7 +190,12 @@ from app.middleware.csrf import CSRFMiddleware
 
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(AdminAuditMiddleware)
-app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
+app.add_middleware(
+    RateLimitMiddleware,
+    max_requests=settings.RATE_LIMIT_MAX_REQUESTS,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+    trusted_proxies=settings.TRUSTED_PROXIES,
+)
 app.add_middleware(
     CSRFMiddleware,
     allowed_origins=settings.CORS_ORIGINS,

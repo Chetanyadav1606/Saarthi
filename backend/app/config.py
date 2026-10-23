@@ -117,6 +117,12 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379"
     REDIS_CACHE_TTL: int = 3600
 
+    # --- Rate Limiting & Proxies (W2-07 / S9) ---
+    RATE_LIMIT_ENABLED: bool = True
+    RATE_LIMIT_MAX_REQUESTS: int = 200
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    TRUSTED_PROXIES: list[str] = ["127.0.0.1", "::1"]
+
     # --- Health probes ---
     HEALTH_PROBE_TIMEOUT_SECONDS: float = 3.0
 
