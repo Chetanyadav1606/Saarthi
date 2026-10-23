@@ -31,6 +31,7 @@ from app.schemas.document import (
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User, AdmissionStatus
 from app.models.document import Document, DocumentStatus
+from app.services.auth.authorization_service import authorization_service
 from app.services.extraction.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
 from app.services.ocr.image_quality import check_image_quality
 from app.services.extraction.extraction_pipeline import extraction_pipeline
@@ -389,13 +390,10 @@ async def start_extraction(
                 model_name = metadata.get("extractorModel", "")
                 document.ocr_engine = _format_engine_name(source, model_name)
 
-                # Set final status based on confidence
-                confidence = pipe_result.get("confidence", 0)
-                if confidence == 100:
-                    document.status = DocumentStatus.VERIFIED
-                else:
-                    document.status = DocumentStatus.EXTRACTION_COMPLETED
-                    
+                # Extraction never verifies a document. Only the admin verify
+                # endpoint may set VERIFIED (two-step verification, A-18).
+                document.status = DocumentStatus.EXTRACTION_COMPLETED
+
                 session.add(document)
                 await session.flush()
                 await session.commit()
@@ -504,7 +502,7 @@ async def change_document_type(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Update type
@@ -550,7 +548,7 @@ async def update_document_fields(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
 
     existing = document.extracted_fields or {}
@@ -818,7 +816,7 @@ async def verify_document(
     session: AsyncSession = Depends(get_session),
     admin: User = Depends(require_admin),
 ):
-    """Verify or reject a document (admin only)."""
+    """Verify or reject a document (admin only; the only path that sets VERIFIED)."""
     statement = select(Document).where(Document.id == doc_id)
     result = await session.execute(statement)
     document = result.scalar_one_or_none()
@@ -954,7 +952,7 @@ async def get_document(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
     return DocumentRead.model_validate(document)
 
@@ -971,7 +969,7 @@ async def serve_document_file(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.exists(document.file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
@@ -1017,9 +1015,9 @@ async def delete_document(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
-    
+
     # Delete file from disk if exists
     if os.path.exists(document.file_path):
         try:
@@ -1047,7 +1045,7 @@ async def process_document_ocr(
         document = result.scalar_one_or_none()
         if not document:
             raise HTTPException(status_code=404, detail="Document not found")
-        if current_user.role == "student" and document.user_id != current_user.id:
+        if not authorization_service.can_access_document(current_user, document):
             raise HTTPException(status_code=403, detail="Access denied")
         if not os.path.exists(document.file_path):
             raise HTTPException(status_code=404, detail="File not found on disk")

@@ -20,6 +20,12 @@ from app.models.interview import Interview
 
 router = APIRouter(prefix="/coordinator", tags=["Coordinator"])
 
+# A-18: coordinators screen applications, but cannot perform the admin-only
+# document-verification or enrollment transitions.
+COORDINATOR_FORBIDDEN_STATUSES = frozenset(
+    {AdmissionStatus.DOCUMENTS_VERIFIED, AdmissionStatus.ENROLLED}
+)
+
 # Guardrail: accept case-insensitive admission statuses from the frontend
 # (frontend sends lowercase e.g. "approved"; enum values are UPPERCASE).
 class StatusUpdate(BaseModel):
@@ -139,6 +145,14 @@ async def update_student_status(
     student = await session.get(User, student_id)
     if not student or student.role != UserRole.STUDENT:
         raise HTTPException(status_code=404, detail="Student not found")
+    if payload.status in COORDINATOR_FORBIDDEN_STATUSES:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Coordinators cannot set DOCUMENTS_VERIFIED or ENROLLED; "
+                "this requires an admin action"
+            ),
+        )
     student.admission_status = payload.status
     student.updated_at = datetime.utcnow()
     session.add(student)

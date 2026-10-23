@@ -18,6 +18,7 @@ from app.models.document import Document, DocumentStatus
 from app.schemas.user import UserRead
 from app.schemas.document import DocumentRead, MentorDocumentVerify
 from app.schemas.admission import AdmissionApplicationRead
+from app.services.auth.authorization_service import authorization_service
 
 router = APIRouter(prefix="/mentor", tags=["Mentor"])
 
@@ -127,6 +128,10 @@ async def serve_student_document_file(
     document = await session.get(Document, doc_id)
     if not document or document.user_id != student.id:
         raise HTTPException(status_code=404, detail="Document not found")
+    if not await authorization_service.can_mentor_view_document(
+        session, current_user, document, student=student
+    ):
+        raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.exists(document.file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
     return FileResponse(
