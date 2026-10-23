@@ -105,6 +105,17 @@ Env vars defined in `backend/app/config.py` with defaults. Override via `.env`.
 - [ ] **Rate limiter** adjusted (default: 200 req/60s, in-memory)
 - [ ] **Ollama** secured (not exposed publicly)
 - [ ] **Logging** configured for production output
+- [ ] **Single-worker deployment** enforced (`--workers 1`, see below)
+
+### Concurrency & Single-Worker Constraint (ADR / W1-10)
+
+The backend must be deployed as a **single worker process** (`uvicorn app.main:app --workers 1`):
+1. **Rate limiting**: `RateLimitMiddleware` maintains in-process IP sliding windows in memory. Multi-worker deployments split rate-limit counters until Wave 2 (W2-07 Redis rate limiter).
+2. **Socket.IO**: Realtime events use an in-memory manager (`socketio.AsyncServer()`). Room broadcasts are confined to the single process until Redis pub/sub adapter is configured.
+3. **ChromaDB**: Chroma uses local filesystem SQLite at `./chroma_data`. Concurrent writes from multi-worker processes cause SQLite file lock contention.
+4. **Connection pooling**: Each Uvicorn worker allocates 20 pool connections + 10 overflow to PostgreSQL (F-F49). Multi-worker deployment without PgBouncer can exhaust database connections.
+
+Multi-worker support with Redis state sharing and external connection pooling is scheduled for **Hardening (H-07)**.
 
 ### SSL/TLS
 Place certs in `certs/` directory and set env:
@@ -112,6 +123,7 @@ Place certs in `certs/` directory and set env:
 SSL_CERT_PATH=./certs/fullchain.pem
 SSL_KEY_PATH=./certs/privkey.pem
 ```
+
 
 ---
 

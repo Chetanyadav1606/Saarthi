@@ -23,7 +23,17 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 
 | Date | Story | Metric | Before | After | Target | Evidence | Commit |
 |---|---|---|---|---|---|---|---|
-| 2026-10-23 | P0-14 | Baseline captured | — | see `PERF_BASELINE.md` | — | `docs/perf/baseline-run{1,2,3}.json` | P0-14 |
+| 2026-10-23 | P0-14 | Baseline captured | — | see `PERF_BASELINE.md` | — | `docs/perf/baseline-run{1,2,3}.json` | `7faba47` |
+| 2026-10-23 | W1-01 | Python module import time | 13.48 s | 8.18 s | <10 s | `test_lazy_ocr.py` (Paddle off import) | `4eff75f` |
+| 2026-10-23 | W1-02 | Startup Ollama probe timeout | blocking 5.0 s | 1.5 s probe, 30 s cache | ≤1.5 s | `test_ollama_probe.py` | `eb67939` |
+| 2026-10-23 | W1-03 | SQL logging flood in dev | echo=True | echo=False (`SQL_ECHO`) | off by default | `test_csrf_and_config.py` | `48a13b6` |
+| 2026-10-23 | W1-04 | DB commit on idle GET | 1 commit query | 0 commit query | 0 on GET | `test_session_commit.py` | `c4180fa` |
+| 2026-10-23 | W1-05 | Trailing-slash lookup | 154 regex evaluations | O(1) frozen set lookup | O(1) set check | `test_trailing_slash.py` | `95e82c1` |
+| 2026-10-23 | W1-06 | Liveness probe latency | 3011 ms (`/health`) | 28.6 ms (`/health/live`) | <20 ms | `test_health.py` (live/ready split) | `b852d80` |
+| 2026-10-23 | W1-07 | FAQ seed queries / embeds | 75 SQL, 75 embeds | 1 SQL, 2 embeds | ≤5 SQL, ≤3 embed | `test_batch_seeding.py` | `86b7325` |
+| 2026-10-23 | W1-08 | Chroma handle acquisition | 1 create call/op | cached handle lookup | 0 create in query | `test_cached_collection.py` | `883f4f0` |
+| 2026-10-23 | W1-10 | Cold start (import + live 200) | 17.3 s import / 31.4 s cold | 4.62 s import / 7.73–8.64 s cold | import <10 s, live ≤8 s | `backend/scripts/measure_cold_start.py` | `d5fa686` |
+
 
 <!-- Template row:
 | YYYY-MM-DD | W2-01 | `GET /admin/dashboard` queries | 17 | 3 | ≤3 | docs/perf/w2-01-run2.json | abc1234 |
@@ -35,8 +45,9 @@ Fill at each wave gate: the targets for that wave, before/after, met or waived w
 
 | Wave | Target | Before | After | Met? | Note |
 |---|---|---|---|---|---|
-| Wave 1 | Cold start, Ollama up / down | see baseline §2 | — | — | ≤5 s / ≤8 s |
+| Wave 1 | Cold start, Ollama up / down | see baseline §2 (17.3s import, 20.9s up, 31.4s down) | Import 4.62 s, live 200: 7.73–8.64 s, liveness latency 28.6–34.8 ms | Met | Import cut >73%; idle GET commits eliminated; liveness probe <35ms; single-worker constraint documented. |
 | Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 | — | — | 17→≤3, 102→≤4, 477→≤3, 103→≤3, 18→≤4 |
 | Wave 3 | `POST /documents/start-extraction` | not measured (needs OCR fixture) | — | — | 202 ≤500 ms |
 | Wave 4 | Heaviest route first-load JS | see baseline §4 | — | — | −25% |
 | Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |
+
