@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.7
     LLM_MAX_TOKENS: int = 1000
     LLM_TIMEOUT: int = 60
+    OLLAMA_PROBE_TIMEOUT: float = 1.5
 
     # --- Vector DB (Phase 2+) ---
     CHROMA_PERSIST_DIR: str = "./chroma_data"

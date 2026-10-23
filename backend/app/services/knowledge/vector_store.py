@@ -7,6 +7,8 @@ Uses Ollama embeddings via nomic-embed-text for semantic search.
 
 import asyncio
 import logging
+import threading
+import time
 from typing import List, Optional, Dict, Any
 from concurrent.futures import ThreadPoolExecutor
 
@@ -31,45 +33,103 @@ class VectorStoreService:
     def __init__(self):
         self._client: Optional[chromadb.ClientAPI] = None
         self._embedding_fn = None
-        self._init_embedding_fn()
+        self._embedding_fn_initialized = False
+        self._probe_lock = threading.Lock()
+        self._ollama_probe_cached: Optional[bool] = None
+        self._ollama_probe_timestamp: float = 0.0
 
-    def _init_embedding_fn(self):
-        """Initialize the embedding function — Ollama via ChromaDB or fallback."""
-        fallback_msg = "Falling back to DefaultEmbeddingFunction (HuggingFace all-MiniLM-L6-v2)"
-        try:
-            from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
-            import httpx
-            # Quick check if the embedding model exists in Ollama
+    def _ensure_embedding_fn(self):
+        """Initialize the embedding function lazily on first use.
+
+        Thread-safe. Does not run during module import or application boot.
+        Uses a short timeout probe (default 1.5s) to avoid stalling when Ollama is stopped,
+        and logs a single clean warning on failure before falling back.
+        """
+        if self._embedding_fn_initialized:
+            return self._embedding_fn
+        with self._probe_lock:
+            if self._embedding_fn_initialized:
+                return self._embedding_fn
+
+            fallback_msg = "Falling back to DefaultEmbeddingFunction (HuggingFace all-MiniLM-L6-v2)"
+            emb_model = settings.EMBEDDING_MODEL_NAME
+            probe_timeout = getattr(settings, "OLLAMA_PROBE_TIMEOUT", 1.5)
+
+            ollama_ok = False
             try:
+                import httpx
                 resp = httpx.get(
                     f"{settings.OLLAMA_BASE_URL}/api/tags",
-                    timeout=5,
+                    timeout=probe_timeout,
                 )
                 if resp.status_code == 200:
-                    models = [m["name"] for m in resp.json().get("models", [])]
-                    emb_model = settings.EMBEDDING_MODEL_NAME
-                    if not any(emb_model in m for m in models):
+                    models = [m.get("name", "") for m in resp.json().get("models", [])]
+                    if any(emb_model in m for m in models):
+                        ollama_ok = True
+                    else:
                         logger.warning(
-                            f"Ollama model '{emb_model}' not found (have: {models}). {fallback_msg}"
+                            "Ollama model '%s' not found (have: %s). %s",
+                            emb_model, models, fallback_msg,
                         )
-                        raise RuntimeError(f"Model {emb_model} not available")
-            except Exception as check_err:
-                logger.warning(f"Ollama model check failed ({check_err}). {fallback_msg}")
-                raise
-            self._embedding_fn = OllamaEmbeddingFunction(
-                model_name=settings.EMBEDDING_MODEL_NAME,
-                url=f"{settings.OLLAMA_BASE_URL}/api/embeddings",
-            )
-            logger.info(f"Using OllamaEmbeddingFunction with model '{settings.EMBEDDING_MODEL_NAME}'")
-        except Exception as e:
-            logger.warning(f"Ollama embedding unavailable ({e}). {fallback_msg}")
-            try:
-                from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
-                self._embedding_fn = DefaultEmbeddingFunction()
-                logger.info("Using DefaultEmbeddingFunction (HuggingFace all-MiniLM-L6-v2)")
-            except Exception as e2:
-                logger.warning(f"DefaultEmbeddingFunction also failed ({e2}), using no-op embedding")
-                self._embedding_fn = None
+                else:
+                    logger.warning("Ollama /api/tags returned HTTP %s. %s", resp.status_code, fallback_msg)
+            except Exception as e:
+                logger.warning(
+                    "Ollama model probe failed for '%s' (%s). %s",
+                    emb_model, e, fallback_msg,
+                )
+
+            if ollama_ok:
+                try:
+                    from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
+                    self._embedding_fn = OllamaEmbeddingFunction(
+                        model_name=emb_model,
+                        url=f"{settings.OLLAMA_BASE_URL}/api/embeddings",
+                    )
+                    logger.info("Using OllamaEmbeddingFunction with model '%s'", emb_model)
+                except Exception as ef_err:
+                    logger.warning("OllamaEmbeddingFunction creation failed (%s). %s", ef_err, fallback_msg)
+                    ollama_ok = False
+
+            if not ollama_ok:
+                try:
+                    from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
+                    self._embedding_fn = DefaultEmbeddingFunction()
+                    logger.info("Using DefaultEmbeddingFunction (HuggingFace all-MiniLM-L6-v2)")
+                except Exception as e2:
+                    logger.warning("DefaultEmbeddingFunction also failed (%s), using no-op embedding", e2)
+                    self._embedding_fn = None
+
+            self._embedding_fn_initialized = True
+            return self._embedding_fn
+
+    def _init_embedding_fn(self):
+        """Backward-compatible alias for _ensure_embedding_fn."""
+        return self._ensure_embedding_fn()
+
+    @property
+    def embedding_fn(self):
+        """Return the embedding function, lazily initializing if not done."""
+        return self._ensure_embedding_fn()
+
+    async def check_ollama_available(self, timeout: Optional[float] = None) -> bool:
+        """Async, cached check for Ollama availability. Cache valid for 30 seconds."""
+        now = time.monotonic()
+        if self._ollama_probe_cached is not None and (now - self._ollama_probe_timestamp) < 30.0:
+            return self._ollama_probe_cached
+
+        t = timeout if timeout is not None else getattr(settings, "OLLAMA_PROBE_TIMEOUT", 1.5)
+        try:
+            import httpx
+            async with httpx.AsyncClient(timeout=t) as client:
+                r = await client.get(f"{settings.OLLAMA_BASE_URL}/api/tags")
+                available = r.status_code == 200
+        except Exception:
+            available = False
+
+        self._ollama_probe_cached = available
+        self._ollama_probe_timestamp = now
+        return available
 
     @property
     def client(self) -> chromadb.ClientAPI:
@@ -88,8 +148,9 @@ class VectorStoreService:
             "name": self.COLLECTION_NAME,
             "metadata": {"description": "Saarthi student onboarding knowledge base"},
         }
-        if self._embedding_fn is not None:
-            kwargs["embedding_function"] = self._embedding_fn
+        fn = self.embedding_fn
+        if fn is not None:
+            kwargs["embedding_function"] = fn
         return self.client.get_or_create_collection(**kwargs)
 
     async def add_documents(
