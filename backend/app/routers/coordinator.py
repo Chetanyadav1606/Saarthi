@@ -17,6 +17,7 @@ from app.schemas.user import UserRead
 from app.middleware.auth import require_coordinator
 from app.models.user import User, UserRole, AdmissionStatus
 from app.models.interview import Interview
+from app.services.core.audit_service import audit_service
 
 router = APIRouter(prefix="/coordinator", tags=["Coordinator"])
 
@@ -153,9 +154,22 @@ async def update_student_status(
                 "this requires an admin action"
             ),
         )
+    old_status = student.admission_status
     student.admission_status = payload.status
     student.updated_at = datetime.utcnow()
     session.add(student)
+    await audit_service.log(
+        session,
+        action="coordinator.status_updated",
+        resource="student",
+        user_id=_coordinator.id,
+        user_email=_coordinator.email,
+        resource_id=str(student_id),
+        details={
+            "old_status": old_status.value if hasattr(old_status, "value") else str(old_status),
+            "new_status": payload.status.value if hasattr(payload.status, "value") else str(payload.status),
+        },
+    )
     await session.commit()
     return {"message": f"Student status updated to {payload.status.value}", "student_id": str(student_id)}
 
@@ -197,6 +211,21 @@ async def create_interview(
         status="scheduled"
     )
     session.add(interview)
+    await audit_service.log(
+        session,
+        action="interview.created",
+        resource="interview",
+        user_id=_coordinator.id,
+        user_email=_coordinator.email,
+        resource_id=str(interview.id),
+        details={
+            "student_id": str(payload.student_id),
+            "date": payload.date,
+            "time": payload.time,
+            "panel": payload.panel,
+            "program": payload.program,
+        },
+    )
     await session.commit()
     await session.refresh(interview)
     return interview
@@ -213,8 +242,18 @@ async def update_interview_status(
     if not interview:
         raise HTTPException(status_code=404, detail="Interview not found")
         
+    old_status = interview.status
     interview.status = payload.status
     interview.updated_at = datetime.utcnow()
     session.add(interview)
+    await audit_service.log(
+        session,
+        action="interview.updated",
+        resource="interview",
+        user_id=_coordinator.id,
+        user_email=_coordinator.email,
+        resource_id=str(interview_id),
+        details={"old_status": old_status, "new_status": payload.status},
+    )
     await session.commit()
     return {"message": f"Interview status updated to {payload.status}", "interview_id": str(interview_id)}

@@ -216,7 +216,6 @@ async def sysadmin_delete_user(
     if user.role == UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot delete system admin accounts")
     deleted_email = user.email
-    await session.delete(user)
     from app.services.core.audit_service import audit_service
     await audit_service.log(
         session, action="user.deleted", resource="users",
@@ -224,6 +223,21 @@ async def sysadmin_delete_user(
         resource_id=str(user_id),
         details={"email": deleted_email},
     )
+    from app.models.notification import Notification
+    from sqlalchemy import delete as sql_delete, update as sql_update, or_ as sql_or
+
+    await session.execute(
+        sql_update(User).where(User.mentor_id == user_id).values(mentor_id=None)
+    )
+    await session.execute(
+        sql_delete(Notification).where(
+            sql_or(
+                Notification.recipient_id == user_id,
+                Notification.sender_id == user_id,
+            )
+        )
+    )
+    await session.delete(user)
     await session.commit()
     return None
 

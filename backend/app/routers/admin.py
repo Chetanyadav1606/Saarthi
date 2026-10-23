@@ -29,6 +29,7 @@ from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
 from app.schemas.document import DocumentRead, StudentDocumentSummary
+from app.services.core.audit_service import audit_service
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 settings = get_settings()
@@ -211,6 +212,16 @@ async def export_data(
         ])
     
     output.seek(0)
+    await audit_service.log(
+        session,
+        action="export.generated",
+        resource="student_data",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        details={"format": "csv", "count": len(students)},
+    )
+    await session.commit()
+
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
@@ -412,6 +423,15 @@ async def approve_application(
         body="Your admission application has been approved by the admissions team.",
         payload={"route": "/dashboard"},
     )
+    await audit_service.log(
+        session,
+        action="application.approved",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={"student_id": str(user_id)},
+    )
     await session.commit()
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
@@ -444,6 +464,15 @@ async def reject_application(
         body="Your admission application has been rejected by the admissions team.",
         payload={"route": "/dashboard"},
     )
+    await audit_service.log(
+        session,
+        action="application.rejected",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={"student_id": str(user_id)},
+    )
     await session.commit()
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
@@ -475,6 +504,15 @@ async def request_reupload(
         title="Document Re-upload Requested",
         body="The admissions team has requested you to re-upload some documents. Please check your verification status.",
         payload={"route": "/documents"},
+    )
+    await audit_service.log(
+        session,
+        action="application.reupload_requested",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={"student_id": str(user_id)},
     )
     await session.commit()
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
@@ -514,6 +552,20 @@ async def resolve_discrepancy(
 
     application.updated_at = datetime.utcnow()
     session.add(application)
+    await audit_service.log(
+        session,
+        action="application.discrepancy_resolved",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={
+            "field": field,
+            "resolution_action": action,
+            "override_value": str(override_val) if override_val is not None else None,
+            "document_value": str(doc_val) if doc_val is not None else None,
+        },
+    )
     await session.commit()
     return {
         "success": True,
@@ -697,6 +749,17 @@ async def admin_assign_mentor(
 
         for notice in notices:
             await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
+        await audit_service.log(
+            session,
+            action="mentor.assigned",
+            resource="user",
+            user_id=admin.id,
+            user_email=admin.email,
+            resource_id=str(user_id),
+            details={"student_id": str(user_id), "mentor_id": str(mentor_id)},
+        )
+        await session.commit()
     else:
         await session.commit()
 
@@ -895,6 +958,29 @@ async def admin_delete_user(
         raise HTTPException(status_code=404, detail="User not found")
     if user.role == UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot delete system admin accounts")
+    await audit_service.log(
+        session,
+        action="user.deleted",
+        resource="user",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        resource_id=str(user_id),
+        details={"deleted_email": user.email, "deleted_role": user.role},
+    )
+    from app.models.notification import Notification
+    from sqlalchemy import delete as sql_delete, update as sql_update, or_ as sql_or
+
+    await session.execute(
+        sql_update(User).where(User.mentor_id == user_id).values(mentor_id=None)
+    )
+    await session.execute(
+        sql_delete(Notification).where(
+            sql_or(
+                Notification.recipient_id == user_id,
+                Notification.sender_id == user_id,
+            )
+        )
+    )
     await session.delete(user)
     await session.commit()
     return None

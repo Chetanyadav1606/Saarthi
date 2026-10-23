@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 11/14 done, P0-12 next |
+| Current phase | **Phase 0 - security and correctness foundations**: 12/14 done, P0-13 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -53,7 +53,7 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 - Security and correctness foundations (10/14)
+#### Phase 0 - Security and correctness foundations (12/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
 - [x] P0-03 Self-service profile allowlist
@@ -65,7 +65,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - [x] P0-09 Route/role map sync
 - [x] P0-10 Health cannot 500
 - [x] P0-11 CSRF + config fail-closed
-- [ ] P0-12 Audit coverage for staff mutations
+- [x] P0-12 Audit coverage for staff mutations
 - [ ] P0-13 `perf_probe.py` + SQL query counter
 - [ ] P0-14 Dev role/volume seed + baseline + PERF_LOG
 
@@ -88,6 +88,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **P0-10 evidence:** `pytest test_health.py -v` → 7 passed; combined P0-02…P0-10 regression → 63 passed. `/api/v1/health` now runs DB/Redis/Ollama/Chroma probes concurrently with `HEALTH_PROBE_TIMEOUT_SECONDS` (3s default); each failure or timeout returns a structured entry and HTTP 200 `degraded`, never `NameError`/500. `/api/v1/chat/health` bounds Ollama, Chroma and graph probes the same way and adds an overall `status`. `redis_client` now exists (optional, closed on shutdown), and the lifespan initializes `doc_count = None` before the vector probe so a Chroma failure cannot raise `UnboundLocalError`. Tests cover DB, Redis, Chroma, graph and slow-Ollama failures plus the startup path. Commit `fb0abb5`.
 >
 > **P0-11 evidence:** `pytest test_csrf_and_config.py -v` → 21 passed; `pytest test_payment_integrity.py -v` → 18 passed; fast gates → 5 passed. `Settings` fails closed outside development when `JWT_SECRET_KEY` is default or <16 chars, `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` is <=0 or >1440, `RAZORPAY_TEST_MODE` or `PAYMENT_DEMO_MODE` or `ALLOW_DEV_TOKEN` is true, or `CORS_ORIGINS` is empty, wildcard, or contains local/LAN origins. Access token expiry defaults to 60 minutes. `CSRFMiddleware` enforces Origin/Referer allowlist on state-changing methods (POST/PUT/PATCH/DELETE), prevents Referer subdomain/prefix hijacking, bypasses safe methods (GET/HEAD/OPTIONS/TRACE) and public auth/docs endpoints, and fails closed in production when both Origin and Referer are absent while allowing absent headers in development. Commit `13ccc05`.
+>
+> **P0-12 evidence:** `pytest test_audit_coverage.py -v` → 8 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; payment integrity (`test_payment_integrity.py`) → 18 passed; `ruff check` on modified backend files → 0 errors. Audit logging (`audit_service.log`) wired across staff mutations, payment lifecycle, and data operations: admin `export_data` (`export.generated`), admin application approval/rejection/reupload/discrepancy (`application.approved`, `application.rejected`, `application.reupload_requested`, `application.discrepancy_resolved`), admin mentor assignment (`mentor.assigned`), admin and sysadmin user deletion (`user.deleted` with safe `mentor_id` unlinking and notification cleanup), coordinator status updates & interviews (`coordinator.status_updated`, `interview.created`, `interview.updated`), mentor student removal (`mentor.student_removed`), payment lifecycle (`payment.order_created`, `payment.captured`, `payment.failed`), knowledge base CRUD & toggles (`knowledge.defaults_ingested`, `knowledge.created`, `knowledge.updated`, `knowledge.deleted`, `knowledge.toggled`), and document clear/delete (`document.cleared`, `document.deleted`). Added Alembic migration `20261023_0012_payment_status_column.py` to synchronize PostgreSQL `payments.status` schema with the SQLModel definition.
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -130,11 +132,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-12** - audit coverage.
-2. **P0-13** - performance probe.
-3. **P0-14** - dev role/volume seed + baseline + PERF_LOG.
+1. **P0-13** - performance probe (`perf_probe.py` + SQL query counter).
+2. **P0-14** - dev role/volume seed + baseline + PERF_LOG.
 
-P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, P0-09 closed cross-role route previews, P0-10 made health probes bounded, and P0-11 closed CSRF and config fail-closed gaps. Do not deploy while the remaining audit and volume seed gaps are open.
+P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, P0-09 closed cross-role route previews, P0-10 made health probes bounded, P0-11 closed CSRF and config fail-closed gaps, and P0-12 closed staff mutation audit gaps. Do not deploy while the volume seed gap is open.
 
 ---
 
@@ -509,6 +510,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-09 | `5d5d12b` | Sync route and role maps | No | 2026-10-23 |
 | P0-10 | `fb0abb5` | Bound health probes and never 500 | No | 2026-10-23 |
 | P0-11 | `13ccc05` | Enforce fail-closed CSRF and production configuration | No | 2026-10-23 |
+| P0-12 | `461fa26` | Expand audit coverage for staff mutations and exports | No | 2026-10-23 |
 
 ---
 
@@ -525,3 +527,4 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-09 completed: `ROLE_ROUTES` includes schedule/permissions, wrappers are role-exclusive and route-map enforced, shared pages use `withProtectedRoute`, admin pages and payment are wrapped, sidebar items are filtered, and `/mentor/schedule` is an honest placeholder. Route-map guard, lint, and production build green. | P0-10 — health cannot 500 |
 | 2026-10-23 | P0-10 completed: health probes are concurrent and bounded, Redis has a real optional client, `doc_count` is initialized before the vector probe, and both health endpoints return structured degraded status instead of 500. 7 tests passed; 63-test combined regression green. | P0-11 — CSRF + config fail-closed |
 | 2026-10-23 | P0-11 completed: production config fails closed on default secret, invalid token expiry, payment shortcuts, dev-token, wildcard/empty/local CORS; access token expiry defaults to 60m; CSRFMiddleware fails closed without Origin/Referer in production and prevents Referer hijacking. 21 tests passed; fast gates and payment suites green. | P0-12 — audit coverage for staff mutations |
+| 2026-10-23 | P0-12 completed: audit coverage wired across admin exports/approvals/discrepancies/assignments/deletions, coordinator screening & interviews, mentor removals, payment lifecycle (order/capture/failure), knowledge CRUD, and document clear/delete. User deletion unlinks mentor assignments and cleans notifications safely. Missing payments.status column migrated. 8 audit tests passed, 18 payment integrity tests passed, 5 fast gate tests passed, ruff clean. | P0-13 — perf_probe.py + SQL query counter |

@@ -17,6 +17,7 @@ from app.schemas.knowledge import (
 from app.services.knowledge.knowledge_service import knowledge_service
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
+from app.services.core.audit_service import audit_service
 
 router = APIRouter(prefix="/knowledge", tags=["Knowledge Base"])
 
@@ -33,6 +34,16 @@ async def ingest_default_faqs(
     """
     count = await knowledge_service.ingest_default_faqs(session)
     stats = await knowledge_service.get_vector_store_stats()
+
+    await audit_service.log(
+        session,
+        action="knowledge.defaults_ingested",
+        resource="knowledge",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        details={"new_entries": count},
+    )
+    await session.commit()
 
     return {
         "message": f"Successfully ingested {count} new FAQ entries",
@@ -56,6 +67,19 @@ async def create_entry(
         source=entry.source,
         created_by=admin.id,
     )
+    await audit_service.log(
+        session,
+        action="knowledge.created",
+        resource="knowledge",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(new_entry.id),
+        details={
+            "question": new_entry.question,
+            "category": new_entry.category.value if hasattr(new_entry.category, "value") else str(new_entry.category),
+        },
+    )
+    await session.commit()
     return KnowledgeEntryRead.model_validate(new_entry)
 
 
@@ -103,6 +127,19 @@ async def update_entry(
     )
     if not entry:
         raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    await audit_service.log(
+        session,
+        action="knowledge.updated",
+        resource="knowledge",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        resource_id=str(entry_id),
+        details={
+            "question": entry.question,
+            "category": entry.category.value if hasattr(entry.category, "value") else str(entry.category),
+        },
+    )
+    await session.commit()
     return KnowledgeEntryRead.model_validate(entry)
 
 
@@ -116,6 +153,16 @@ async def delete_entry(
     deleted = await knowledge_service.delete_entry(session, entry_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    await audit_service.log(
+        session,
+        action="knowledge.deleted",
+        resource="knowledge",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        resource_id=str(entry_id),
+        details={"entry_id": str(entry_id)},
+    )
+    await session.commit()
     return None
 
 
@@ -129,6 +176,16 @@ async def toggle_entry_active(
     entry = await knowledge_service.toggle_active(session, entry_id)
     if not entry:
         raise HTTPException(status_code=404, detail="Knowledge entry not found")
+    await audit_service.log(
+        session,
+        action="knowledge.toggled",
+        resource="knowledge",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        resource_id=str(entry_id),
+        details={"is_active": entry.is_active},
+    )
+    await session.commit()
     return KnowledgeEntryRead.model_validate(entry)
 
 
@@ -138,9 +195,6 @@ async def get_knowledge_stats(
     _admin: User = Depends(require_admin),
 ):
     """Get knowledge base statistics (admin only)."""
-    from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
-    from sqlmodel import select, func
-
     # Count by category
     entries = await knowledge_service.get_all_entries(session, active_only=False)
     category_counts = {}

@@ -339,6 +339,22 @@ class PaymentService:
         session.add(payment_record)
         await session.flush()
 
+        from app.services.core.audit_service import audit_service
+        await audit_service.log(
+            session,
+            action="payment.order_created",
+            resource="payment_order",
+            user_id=user.id,
+            user_email=user.email,
+            resource_id=order_id,
+            details={
+                "amount": amount_in_rupees,
+                "amount_in_paise": amount_in_paise,
+                "fee_type": fee_type,
+                "receipt_number": receipt_no,
+            },
+        )
+
         return {
             "order_id": order_id,
             "amount": amount_in_rupees,
@@ -500,8 +516,26 @@ class PaymentService:
         payment_method: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Verify, capture, and (when authorized) enroll. Safe to replay."""
+        async def _record_failure(msg: str, status_code: int) -> Dict[str, Any]:
+            try:
+                from app.services.core.audit_service import audit_service
+                await audit_service.log(
+                    session,
+                    action="payment.failed",
+                    resource="payment",
+                    user_id=user.id,
+                    user_email=user.email,
+                    resource_id=payment_id or order_id,
+                    details={"order_id": order_id, "reason": msg},
+                    success=False,
+                )
+                await session.commit()
+            except Exception as log_exc:
+                logger.warning("Failed to record payment failure audit: %s", log_exc)
+            return _failure(msg, status_code)
+
         if not self.verify_signature(order_id, payment_id, signature):
-            return _failure(
+            return await _record_failure(
                 "Invalid payment signature. Transaction could not be verified.",
                 400,
             )
@@ -509,18 +543,18 @@ class PaymentService:
         payment = await self._find_order(session, order_id)
         if not payment:
             # Never create a captured payment for an order we did not issue.
-            return _failure(
+            return await _record_failure(
                 "Payment order not found. Create the order through Saarthi first.",
                 404,
             )
 
         if payment.user_id != user.id:
-            return _failure("This payment order does not belong to you.", 403)
+            return await _record_failure("This payment order does not belong to you.", 403)
 
         if payment.currency != "INR":
-            return _failure("Unsupported payment currency.", 400)
+            return await _record_failure("Unsupported payment currency.", 400)
         if payment.amount <= 0 or payment.amount_in_paise != payment.amount * 100:
-            return _failure("Payment order amount is invalid.", 400)
+            return await _record_failure("Payment order amount is invalid.", 400)
 
         payment_status = _enum_value(payment.status)
         if payment_status in CAPTURED_STATUSES:
@@ -528,15 +562,15 @@ class PaymentService:
                 # Idempotent replay: return the original result without
                 # re-enrolling, re-notifying, or touching the fee task.
                 return self._success_result(payment, user)
-            return _failure(
+            return await _record_failure(
                 "This order has already been captured by another payment.",
                 409,
             )
 
         if payment_status in (PaymentStatus.FAILED.value, PaymentStatus.REFUNDED.value):
-            return _failure("This payment order can no longer be used.", 409)
+            return await _record_failure("This payment order can no longer be used.", 409)
         if payment.payment_id and payment.payment_id != payment_id:
-            return _failure(
+            return await _record_failure(
                 "This order is already linked to another payment.",
                 409,
             )
@@ -546,10 +580,10 @@ class PaymentService:
                 session, user, payment.fee_type
             )
         except PaymentError as exc:
-            return _failure(exc.message, exc.status_code)
+            return await _record_failure(exc.message, exc.status_code)
 
         if payment.amount != expected_amount:
-            return _failure(
+            return await _record_failure(
                 "Order amount does not match the current fee due "
                 f"(expected ₹{expected_amount:,}).",
                 400,
@@ -608,6 +642,22 @@ class PaymentService:
                 "order_id": payment.order_id,
                 "fee_type": payment.fee_type,
                 "admission_status": _enum_value(user.admission_status),
+            },
+        )
+
+        from app.services.core.audit_service import audit_service
+        await audit_service.log(
+            session,
+            action="payment.captured",
+            resource="payment",
+            user_id=user.id,
+            user_email=user.email,
+            resource_id=payment_id,
+            details={
+                "order_id": order_id,
+                "amount": payment.amount,
+                "fee_type": payment.fee_type,
+                "enrolled": can_enroll,
             },
         )
 

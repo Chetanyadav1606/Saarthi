@@ -36,6 +36,7 @@ from app.services.extraction.document_classifier import document_classifier, doc
 from app.services.ocr.image_quality import check_image_quality
 from app.services.extraction.extraction_pipeline import extraction_pipeline
 from app.services.extraction.extraction_schemas import is_compatible_type
+from app.services.core.audit_service import audit_service
 
 logger = logging.getLogger(__name__)
 
@@ -1000,6 +1001,16 @@ async def clear_my_documents(
         await session.delete(doc)
         deleted += 1
 
+    if deleted > 0:
+        await audit_service.log(
+            session,
+            action="document.cleared",
+            resource="documents",
+            user_id=current_user.id,
+            user_email=current_user.email,
+            details={"deleted_count": deleted},
+        )
+
     await session.commit()
     return {"detail": f"Deleted {deleted} document(s)", "deleted": deleted}
 
@@ -1025,6 +1036,15 @@ async def delete_document(
         except Exception as e:
             logger.error(f"Failed to delete file {document.file_path}: {e}")
 
+    await audit_service.log(
+        session,
+        action="document.deleted",
+        resource="document",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        resource_id=str(doc_id),
+        details={"document_type": document.document_type},
+    )
     await session.delete(document)
     await session.commit()
     return {"detail": "Document deleted successfully"}

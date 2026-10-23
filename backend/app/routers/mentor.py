@@ -19,6 +19,7 @@ from app.schemas.user import UserRead
 from app.schemas.document import DocumentRead, MentorDocumentVerify
 from app.schemas.admission import AdmissionApplicationRead
 from app.services.auth.authorization_service import authorization_service
+from app.services.core.audit_service import audit_service
 
 router = APIRouter(prefix="/mentor", tags=["Mentor"])
 
@@ -93,6 +94,15 @@ async def remove_assigned_student(
     student = await _get_assigned_student(session, current_user, student_id)
     student.mentor_id = None
     session.add(student)
+    await audit_service.log(
+        session,
+        action="mentor.student_removed",
+        resource="student",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        resource_id=str(student_id),
+        details={"student_id": str(student_id)},
+    )
     await session.commit()
     return {"message": "Student removed from your assigned list"}
 
