@@ -1,6 +1,8 @@
 import uuid
 from datetime import datetime
+from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlmodel import select, func
 
 from app.models.user import User, UserRole
@@ -83,80 +85,113 @@ class MessageService:
         return message
 
     async def get_conversations(
-        self, session: AsyncSession, user: User
+        self,
+        session: AsyncSession,
+        user: User,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
     ) -> list[dict]:
-        participant_stmt = (
-            select(ConversationParticipant)
-            .where(ConversationParticipant.user_id == user.id)
-        )
-        result = await session.execute(participant_stmt)
-        my_participations = result.scalars().all()
-
-        conv_ids = [p.conversation_id for p in my_participations]
-        if not conv_ids:
-            return []
+        OtherParticipant = aliased(ConversationParticipant)
+        OtherUser = aliased(User)
 
         convs_stmt = (
-            select(MessageConversation)
-            .where(MessageConversation.id.in_(conv_ids))
-            .order_by(MessageConversation.last_message_at.desc().nullslast(), MessageConversation.updated_at.desc())
+            select(MessageConversation, ConversationParticipant, OtherUser)
+            .join(
+                ConversationParticipant,
+                (ConversationParticipant.conversation_id == MessageConversation.id)
+                & (ConversationParticipant.user_id == user.id),
+            )
+            .outerjoin(
+                OtherParticipant,
+                (OtherParticipant.conversation_id == MessageConversation.id)
+                & (OtherParticipant.user_id != user.id),
+            )
+            .outerjoin(
+                OtherUser,
+                OtherUser.id == OtherParticipant.user_id,
+            )
+            .order_by(
+                MessageConversation.last_message_at.desc().nullslast(),
+                MessageConversation.updated_at.desc(),
+            )
         )
-        result = await session.execute(convs_stmt)
-        conversations = result.scalars().all()
+        if offset is not None:
+            convs_stmt = convs_stmt.offset(offset)
+        if limit is not None:
+            convs_stmt = convs_stmt.limit(limit)
 
-        participant_map = {p.conversation_id: p for p in my_participations}
+        result = await session.execute(convs_stmt)
+        rows = result.all()
+        if not rows:
+            return []
+
+        conv_map = {}
+        for conv, my_p, other_u in rows:
+            if conv.id not in conv_map:
+                conv_map[conv.id] = (conv, my_p, other_u)
+
+        valid_entries = [(c, p, u) for c, p, u in conv_map.values() if u is not None]
+        if not valid_entries:
+            return []
+
+        conv_ids = [c.id for c, _, _ in valid_entries]
+
+        # 1. Fetch last message for each conversation in ONE query via window function
+        subq = (
+            select(
+                Message.id.label("msg_id"),
+                func.row_number().over(
+                    partition_by=Message.conversation_id,
+                    order_by=Message.created_at.desc(),
+                ).label("rn"),
+            )
+            .where(
+                Message.conversation_id.in_(conv_ids),
+                Message.deleted_at.is_(None),
+            )
+            .subquery()
+        )
+        last_msgs_stmt = (
+            select(Message)
+            .join(subq, Message.id == subq.c.msg_id)
+            .where(subq.c.rn == 1)
+        )
+        last_msgs_result = await session.execute(last_msgs_stmt)
+        last_message_by_conv = {m.conversation_id: m for m in last_msgs_result.scalars().all()}
+
+        # 2. Fetch unread counts for all conversations in ONE query
+        ReadMsg = aliased(Message)
+        unread_stmt = (
+            select(
+                Message.conversation_id,
+                func.count(Message.id).label("unread_count"),
+            )
+            .join(
+                ConversationParticipant,
+                (ConversationParticipant.conversation_id == Message.conversation_id)
+                & (ConversationParticipant.user_id == user.id),
+            )
+            .outerjoin(
+                ReadMsg,
+                ReadMsg.id == ConversationParticipant.last_read_message_id,
+            )
+            .where(
+                Message.conversation_id.in_(conv_ids),
+                Message.sender_id != user.id,
+                Message.deleted_at.is_(None),
+                (ReadMsg.created_at.is_(None)) | (Message.created_at > ReadMsg.created_at),
+            )
+            .group_by(Message.conversation_id)
+        )
+        unread_result = await session.execute(unread_stmt)
+        unread_by_conv = {cid: cnt for cid, cnt in unread_result.all()}
+
+        from app.schemas.message import MessageResponse, ParticipantInfo
 
         results = []
-        for conv in conversations:
-            other_participants_stmt = (
-                select(User)
-                .join(
-                    ConversationParticipant,
-                    ConversationParticipant.user_id == User.id,
-                )
-                .where(
-                    ConversationParticipant.conversation_id == conv.id,
-                    ConversationParticipant.user_id != user.id,
-                )
-            )
-            result = await session.execute(other_participants_stmt)
-            other_users = result.scalars().all()
-
-            if not other_users:
-                continue
-
-            other = other_users[0]
-
-            last_msg_stmt = (
-                select(Message)
-                .where(Message.conversation_id == conv.id, Message.deleted_at.is_(None))
-                .order_by(Message.created_at.desc())
-                .limit(1)
-            )
-            result = await session.execute(last_msg_stmt)
-            last_message = result.scalar_one_or_none()
-
-            my_participant = participant_map[conv.id]
-            unread_stmt = (
-                select(func.count(Message.id))
-                .where(
-                    Message.conversation_id == conv.id,
-                    Message.sender_id != user.id,
-                    Message.deleted_at.is_(None),
-                )
-            )
-            if my_participant.last_read_message_id:
-                unread_stmt = unread_stmt.where(
-                    Message.created_at > (
-                        select(Message.created_at)
-                        .where(Message.id == my_participant.last_read_message_id)
-                        .scalar_subquery()
-                    )
-                )
-            result = await session.execute(unread_stmt)
-            unread_count = result.scalar() or 0
-
-            from app.schemas.message import MessageResponse, ParticipantInfo
+        for conv, my_participant, other in valid_entries:
+            last_message = last_message_by_conv.get(conv.id)
+            unread_count = unread_by_conv.get(conv.id, 0)
 
             results.append({
                 "id": conv.id,

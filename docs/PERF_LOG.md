@@ -44,6 +44,7 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W2-08 | Index audit & GIN trigram (P2.8) | sequential scan on ILIKE / unindexed foreign keys & status | pg_trgm GIN on full_name/email + composite users/audit/notif indexes | EXPLAIN shows Bitmap Index Scan / Index Scan | `test_index_audit.py` | `9e3adcd` |
 | 2026-10-23 | W2-09 | List pagination audit (P2.9) | unbounded result sets across routers | limit default=50, max=200, offset>=0 across all 17 routers | bounded results, 422 on limit>200 | `test_pagination_audit.py` | `cdeacbe` |
 | 2026-10-23 | W2-10 | Query-budget test suite (P2.10) | manual/fragmented query verification | automated pytest assertions on 500-student volume | dashboard≤3, apps≤4, docs≤3, stats≤3 | `test_query_budgets.py` | `e36ed39` |
+| 2026-10-23 | W2-11 | Messages conversations N+1 (P2.11) | 18 queries (per-conversation loop for participant + last msg + unread) | ≤4 queries (1 joined conv/participant query + 1 ranked window last-msg + 1 grouped unread) | ≤4 queries | `test_query_budgets.py` | `6467c36` |
 
 
 
@@ -59,7 +60,7 @@ Fill at each wave gate: the targets for that wave, before/after, met or waived w
 | Wave | Target | Before | After | Met? | Note |
 |---|---|---|---|---|---|
 | Wave 1 | Cold start, Ollama up / down | see baseline §2 (17.3s import, 20.9s up, 31.4s down) | Import 4.62 s, live 200: 7.73–8.64 s, liveness latency 28.6–34.8 ms | Met | Import cut >73%; idle GET commits eliminated; liveness probe <35ms; single-worker constraint documented. |
-| Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 | — | — | 17→≤3, 102→≤4, 477→≤3, 103→≤3, 18→≤4 |
+| Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 (17, 102, 477, 103, 18) | 2, 2, 2, 3, 2-4 (all <= targets) | Met | All 5 query budgets met; dashboard & stats cached with mutation invalidation; Redis ZSET rate limiter with trusted proxy; pg_trgm GIN & composite indexes; pagination clamped <=200 across all 17 routers. |
 | Wave 3 | `POST /documents/start-extraction` | not measured (needs OCR fixture) | — | — | 202 ≤500 ms |
 | Wave 4 | Heaviest route first-load JS | see baseline §4 | — | — | −25% |
 | Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |

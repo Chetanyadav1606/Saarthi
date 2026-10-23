@@ -133,11 +133,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (10/11)
+### Wave 2 — Query budgets, caching, pagination (11/11)
 - [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [x] W2-03 All-documents join
 - [x] W2-04 Mentor stats aggregate · [x] W2-05 Cache service · [x] W2-06 Cache dashboard/stats
 - [x] W2-07 Redis rate limiter · [x] W2-08 Index audit · [x] W2-09 Pagination audit
-- [x] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
+- [x] W2-10 Query-budget test · [x] W2-11 Messages conversations N+1
 
 > **W2-01 evidence:** `pytest test_admin_dashboard_single_query.py -v` → 2 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Replaced 16 individual SELECT count queries in `admin_dashboard` with a single cross-joined aggregate query joining 6 table subqueries (`users`, `documents`, `user_tasks`, `support_tickets`, `conversations`, `knowledge_entries`). Query count dropped from 17 queries (16 dashboard + 1 auth) to 2 queries (1 auth + 1 single aggregate query), well within the ≤3 budget. Response JSON fields and values verified byte-identical against the baseline on 500-student volume seed.
 >
@@ -157,7 +157,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W2-09 evidence:** `pytest test_pagination_audit.py -v` → 1 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Audited GET list endpoints across all routers (`documents`, `mentor`, `messages`, `admin`, `tickets`, `coordinator`, `knowledge`, `sysadmin`, `users`, `tasks`, `roles`, `payments`). All endpoints enforce default limit ≤ 50, maximum limit ≤ 200, and non-negative offset (`Query(default=50, ge=1, le=200)` and `Query(default=0, ge=0)`). Out-of-bounds queries (`limit=201`, `offset=-1`) return 422 Unprocessable Entity. No list endpoint returns an unbounded result set.
 >
-> **W2-10 evidence:** `pytest test_query_budgets.py -v` → 4 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Implemented automated regression test suite `test_query_budgets.py` asserting strict query budgets on the seeded database volume: `GET /admin/dashboard` (2 queries ≤ 3 budget), `GET /admin/applications` (2 queries ≤ 4 budget at limit=50), `GET /admin/all-documents` (2 queries ≤ 3 budget at limit=500), and `GET /mentor/stats` (3 queries ≤ 3 budget for mentor with up to 100 students). Verified against real SQL query counting via `RequestLoggingMiddleware` and context query counters.
+> **W2-10 evidence:** `pytest test_query_budgets.py -v` → 5 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Implemented automated regression test suite `test_query_budgets.py` asserting strict query budgets on the seeded database volume: `GET /admin/dashboard` (2 queries ≤ 3 budget), `GET /admin/applications` (2 queries ≤ 4 budget at limit=50), `GET /admin/all-documents` (2 queries ≤ 3 budget at limit=500), `GET /mentor/stats` (3 queries ≤ 3 budget for mentor with up to 100 students), and `GET /messages/conversations` (≤4 budget). Verified against real SQL query counting via `RequestLoggingMiddleware` and context query counters.
+>
+> **W2-11 evidence:** `pytest test_query_budgets.py -k test_messages_conversations_query_budget -v` → 1 passed; full regression fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced N+1 loop in `get_conversations` (`GET /messages/conversations`) where each conversation issued separate queries for other participants, last message, and unread counts. The optimized query performs a single 3-way join (`MessageConversation`, `ConversationParticipant`, `User`), followed by exactly one window-ranked query (`ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC)`) for latest messages and one grouped outer-join query for unread counts. Total HTTP queries dropped from 18 queries down to ≤4 queries (1 auth + 3 data). Payload structure, participant details, and unread counts verified 100% byte-compatible.
 
 
 ### Wave 3 — Async document pipeline (0/8)

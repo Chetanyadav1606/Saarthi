@@ -27,11 +27,15 @@ router = APIRouter(prefix="/messages", tags=["Messages"])
 
 @router.get("/conversations")
 async def get_conversations(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
     """Get all conversations for the current user with last message and unread count."""
-    conversations = await message_service.get_conversations(session, current_user)
+    conversations = await message_service.get_conversations(
+        session, current_user, limit=limit, offset=offset
+    )
     return conversations
 
 

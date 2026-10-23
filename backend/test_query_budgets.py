@@ -32,16 +32,24 @@ async def auth_headers():
                 select(User).where(User.role == UserRole.MENTOR)
             )
         ).scalars().first()
+        student_user = (
+            await session.execute(
+                select(User).where(User.role == UserRole.STUDENT)
+            )
+        ).scalars().first()
 
     assert admin_user is not None, "Seeded admin user required"
     assert mentor_user is not None, "Seeded mentor user required"
+    assert student_user is not None, "Seeded student user required"
 
     admin_token = create_access_token(user_id=admin_user.id, role=admin_user.role.value)
     mentor_token = create_access_token(user_id=mentor_user.id, role=mentor_user.role.value)
+    student_token = create_access_token(user_id=student_user.id, role=student_user.role.value)
 
     yield {
         "admin": {"Authorization": f"Bearer {admin_token}"},
         "mentor": {"Authorization": f"Bearer {mentor_token}"},
+        "student": {"Authorization": f"Bearer {student_token}"},
     }
     await engine.dispose()
 
@@ -116,3 +124,22 @@ async def test_mentor_stats_query_budget(client, auth_headers):
         assert queries <= 3, f"GET /mentor/stats exceeded budget of 3 (got {queries})"
     finally:
         settings.SQL_QUERY_COUNT = orig
+
+
+@pytest.mark.asyncio
+async def test_messages_conversations_query_budget(client, auth_headers):
+    """GET /messages/conversations must execute <= 4 queries (budget target: <= 4, baseline was 18)."""
+    settings = get_settings()
+    orig = getattr(settings, "SQL_QUERY_COUNT", False)
+    settings.SQL_QUERY_COUNT = True
+    try:
+        reset_query_counter()
+        resp = await client.get("/api/v1/messages/conversations", headers=auth_headers["student"])
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert isinstance(data, list)
+        queries = int(resp.headers.get("X-SQL-Queries", 0))
+        assert queries <= 4, f"GET /messages/conversations exceeded budget of 4 (got {queries})"
+    finally:
+        settings.SQL_QUERY_COUNT = orig
+
