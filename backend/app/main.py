@@ -10,6 +10,7 @@ import os
 # Fix protobuf incompatibility with paddleocr — must be set before any imports
 os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
@@ -51,7 +52,7 @@ async def lifespan(app: FastAPI):
             doc_count = None
             try:
                 from app.services.knowledge.vector_store import vector_store
-                stats = vector_store.get_collection_stats()
+                stats = await asyncio.to_thread(vector_store.get_collection_stats)
                 doc_count = int(stats.get("document_count", 0) or 0)
                 if doc_count == 0:
                     print("Vector store is empty — resetting collection and re-seeding")

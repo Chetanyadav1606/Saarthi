@@ -104,10 +104,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >   - Waterfall: first API call starts at 271–415 ms; last API response lands at 415–673 ms.
 >   - Query counts were identical across 5 runs; latency is not reproducible within 10% on this laptop (re-scoped, §4).
 
-### Wave 1 — Boot and per-request quick wins (8/10)
+### Wave 1 — Boot and per-request quick wins (9/10)
 - [x] W1-01 Lazy PaddleOCR · [x] W1-02 Async Ollama probe · [x] W1-03 `SQL_ECHO` off by default
 - [x] W1-04 Commit only on mutations · [x] W1-05 O(1) trailing-slash lookup · [x] W1-06 Health live/ready
-- [x] W1-07 Batch startup seeding · [x] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
+- [x] W1-07 Batch startup seeding · [x] W1-08 Cache Chroma handle · [x] W1-09 Move blocking startup work
 - [ ] W1-10 Cold-start measurement
 
 > **W1-01 evidence:** `pytest test_lazy_ocr.py -v` → 6 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. `OCRService.__init__` no longer imports or initializes PaddleOCR at module import. In a clean process, `import app.main` now leaves both `paddleocr` and `paddle` completely unimported in `sys.modules`, dropping Python cold import time from 13.48 s to 8.18 s (>5.3 s savings) and eliminating 98 protobuf deprecation warnings during test collection. Born-digital Tier-0 extraction remains uninitialized; real OCR on scanned fixtures (e.g. `HSC_Result.pdf`) triggers thread-safe `_ensure_engine()` on demand and extracts all fields with full fidelity.
@@ -124,7 +124,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W1-07 evidence:** `pytest test_batch_seeding.py -v` → 3 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Batched `KnowledgeService.ingest_default_faqs` and `re_embed_existing` into a single `SELECT` query for existing question texts, chunked ChromaDB additions (50 items/batch), and bulk SQLModel insert (`session.add_all()`). Seeding 75 FAQs on an empty DB dropped from 75 individual SELECTs and 75 Chroma add operations down to 1 SQL SELECT and 2 embed calls (well within the ≤5 SQL and ≤3 embed calls gate). On already-seeded DBs, re-check takes exactly 1 query and 0 embed calls. Commit `86b7325`.
 >
-> **W1-08 evidence:** `pytest test_cached_collection.py -v` → 3 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Cached the Chroma collection handle with thread-safe double-checked locking in `VectorStoreService.collection`. Consecutive operations (queries, document additions, stats) reuse the cached handle instead of invoking `client.get_or_create_collection()` on every call. `reset_collection` invalidates the cached handle under lock before recreating it.
+> **W1-08 evidence:** `pytest test_cached_collection.py -v` → 3 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Cached the Chroma collection handle with thread-safe double-checked locking in `VectorStoreService.collection`. Consecutive operations (queries, document additions, stats) reuse the cached handle instead of invoking `client.get_or_create_collection()` on every call. `reset_collection` invalidates the cached handle under lock before recreating it. Commit `883f4f0`.
+>
+> **W1-09 evidence:** `pytest test_startup_threads.py -v` → 2 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Moved blocking synchronous startup work off the main asyncio event loop: `init_db()` dispatches Alembic migrations via `asyncio.to_thread(_run_alembic)` and `main.py` lifespan dispatches Chroma collection stats via `asyncio.to_thread(vector_store.get_collection_stats)`. Prevents event loop starvation during server boot, allowing fast liveness probes (`/health/live`) to respond immediately.
 
 ### Wave 2 — Query budgets, caching, pagination (0/11)
 - [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join

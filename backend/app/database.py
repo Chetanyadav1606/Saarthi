@@ -101,14 +101,18 @@ async def init_db():
     """Create all database tables on startup (fallback when alembic hasn't run)."""
     import app.models  # noqa: F401 — register models with SQLModel metadata
 
-    # Try to run alembic migrations first
+    # Try to run alembic migrations first in a worker thread off the event loop (W1-09)
     try:
+        import asyncio
+        import os
         from alembic.config import Config
         from alembic.command import upgrade as alembic_upgrade
-        import os
 
-        alembic_cfg = Config(os.path.join(os.path.dirname(__file__), "..", "alembic.ini"))
-        alembic_upgrade(alembic_cfg, "head")
+        def _run_alembic():
+            alembic_cfg = Config(os.path.join(os.path.dirname(__file__), "..", "alembic.ini"))
+            alembic_upgrade(alembic_cfg, "head")
+
+        await asyncio.to_thread(_run_alembic)
         print("Alembic migrations applied to head")
     except Exception as e:
         print(f"Alembic migration skipped ({e})")
