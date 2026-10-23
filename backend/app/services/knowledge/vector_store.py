@@ -32,6 +32,8 @@ class VectorStoreService:
 
     def __init__(self):
         self._client: Optional[chromadb.ClientAPI] = None
+        self._collection = None
+        self._collection_lock = threading.Lock()
         self._embedding_fn = None
         self._embedding_fn_initialized = False
         self._probe_lock = threading.Lock()
@@ -143,15 +145,25 @@ class VectorStoreService:
 
     @property
     def collection(self) -> chromadb.Collection:
-        """Get or create the main knowledge base collection with Ollama embeddings."""
-        kwargs = {
-            "name": self.COLLECTION_NAME,
-            "metadata": {"description": "Saarthi student onboarding knowledge base"},
-        }
-        fn = self.embedding_fn
-        if fn is not None:
-            kwargs["embedding_function"] = fn
-        return self.client.get_or_create_collection(**kwargs)
+        """Get or create the main knowledge base collection with Ollama embeddings.
+        Caches the collection handle to avoid get_or_create_collection overhead on every call.
+        """
+        if self._collection is not None:
+            return self._collection
+
+        with self._collection_lock:
+            if self._collection is not None:
+                return self._collection
+
+            kwargs = {
+                "name": self.COLLECTION_NAME,
+                "metadata": {"description": "Saarthi student onboarding knowledge base"},
+            }
+            fn = self.embedding_fn
+            if fn is not None:
+                kwargs["embedding_function"] = fn
+            self._collection = self.client.get_or_create_collection(**kwargs)
+            return self._collection
 
     async def add_documents(
         self,
@@ -261,6 +273,8 @@ class VectorStoreService:
             )
         except Exception:
             pass
+        with self._collection_lock:
+            self._collection = None
         _ = self.collection
 
 
