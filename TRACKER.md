@@ -133,9 +133,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (4/11)
+### Wave 2 — Query budgets, caching, pagination (5/11)
 - [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [x] W2-03 All-documents join
-- [x] W2-04 Mentor stats aggregate · [ ] W2-05 Cache service · [ ] W2-06 Cache dashboard/stats
+- [x] W2-04 Mentor stats aggregate · [x] W2-05 Cache service · [ ] W2-06 Cache dashboard/stats
 - [ ] W2-07 Redis rate limiter · [ ] W2-08 Index audit · [ ] W2-09 Pagination audit
 - [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
 
@@ -146,6 +146,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-03 evidence:** `pytest test_all_documents_query_budget.py -v` → 2 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced per-document `session.get(User)` N+1 lookups in `admin_list_all_documents` (`GET /admin/all-documents`) with a single `select(Document, User).outerjoin(User, Document.user_id == User.id)` query. Query count dropped from 477 queries down to 2 queries (1 auth + 1 joined list) at limit=500, easily meeting the ≤3 target. Added case-insensitive status filtering. Response payload format and student info verified against baseline on 500-student volume seed.
 >
 > **W2-04 evidence:** `pytest test_mentor_stats_query_budget.py -v` → 1 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced the per-student `select(UserTask)` N+1 loop in `mentor_stats` (`GET /mentor/stats`) with a single outerjoin grouped query aggregating task completion counts per student using SQL `case()`. Query count dropped from 103 queries down to 3 queries (1 auth + 1 grouped tasks + 1 notes) for a mentor managing 100 students, meeting the ≤3 budget. Output stats (total_students, enrolled, pending, at_risk, avg_progress, notes_count) verified against baseline on 500-student volume seed.
+>
+> **W2-05 evidence:** `pytest test_cache_service.py -v` → 7 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Created `app/services/core/cache_service.py` (`CacheService`) providing async `get`, `set`, `delete`, `invalidate_prefix`, `clear`, and `get_or_set` (handling both synchronous and async factory callables). Added custom `CacheJSONEncoder` supporting UUIDs, datetimes, dates, and Enums. Service cleanly degrades to transparent no-op when Redis is absent (`client is None`) or when Redis operations throw network/connection errors, never raising or disrupting callers.
 
 
 ### Wave 3 — Async document pipeline (0/8)
@@ -582,6 +584,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | W2-02 | `9fb16ef` | Fix list_applications N+1 with outerjoin and document-count subquery | No | 2026-10-23 |
 | W2-03 | `85a7c29` | Fix admin_list_all_documents N+1 with outerjoin | No | 2026-10-23 |
 | W2-04 | `038635d` | Fix mentor_stats N+1 with grouped task aggregate | No | 2026-10-23 |
+| W2-05 | `9dec1e2` | Add async Redis CacheService with graceful fallback | No | 2026-10-23 |
 
 
 ---
@@ -608,5 +611,6 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | W2-02 completed: eliminated per-student N+1 loop in list_applications (GET /admin/applications) by outer-joining AdmissionApplication and adding a correlated scalar subquery for Document count. Query count dropped from 102 queries down to 2 queries (1 auth + 1 list query), beating the ≤4 target. 2 tests passed, fast gates green, ruff clean. | W2-03 — All-documents join |
 | 2026-10-23 | W2-03 completed: eliminated per-document session.get(User) N+1 loop in admin_list_all_documents (GET /admin/all-documents) with an outerjoin query. Query count dropped from 477 queries down to 2 queries (1 auth + 1 joined list) at limit=500, beating the ≤3 target. 2 tests passed, fast gates green, ruff clean. | W2-04 — Mentor stats aggregate |
 | 2026-10-23 | W2-04 completed: eliminated per-student UserTask N+1 loop in mentor_stats (GET /mentor/stats) with an outerjoin grouped query aggregating task completion counts per student using SQL case(). Query count dropped from 103 queries down to 3 queries (1 auth + 1 grouped tasks + 1 notes), beating the ≤3 target. 1 test passed, fast gates green, ruff clean. | W2-05 — Cache service |
+| 2026-10-23 | W2-05 completed: added app/services/core/cache_service.py (CacheService) with async Redis get, set, delete, invalidate_prefix, clear, get_or_set, custom JSON serialization, namespace support, and resilient no-op fallback when Redis is absent or fails. 7 tests passed, fast gates green, ruff clean. | W2-06 — Cache dashboard/stats |
 
 
