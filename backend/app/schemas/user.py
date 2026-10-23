@@ -6,7 +6,7 @@ import re
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field, AliasChoices, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 from app.models.user import UserRole, OnboardingStage, AdmissionStatus
 
 
@@ -126,10 +126,25 @@ class UserRead(BaseModel):
         from_attributes = True
 
 
-class UserUpdate(BaseModel):
-    """Fields that can be updated on a user profile."""
+class SelfServiceUserUpdate(BaseModel):
+    """Fields a user may change on their own profile.
+
+    ``extra="forbid"`` makes privileged or unknown fields fail the request
+    instead of being silently ignored or partially applied.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     full_name: Optional[str] = None
     phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+
+
+class UserUpdate(BaseModel):
+    """Fields that an administrator may update on a user profile."""
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
     admission_id: Optional[str] = None
     stage: Optional[OnboardingStage] = None
     role: Optional[UserRole] = None

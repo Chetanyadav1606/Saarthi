@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 — security and correctness foundations**: 2/14 done, P0-03 next |
+| Current phase | **Phase 0 — security and correctness foundations**: 3/14 done, P0-04 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -53,10 +53,10 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 — Security and correctness foundations (2/14)
+#### Phase 0 — Security and correctness foundations (3/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
-- [ ] P0-03 Self-service profile allowlist
+- [x] P0-03 Self-service profile allowlist
 - [ ] P0-04 Single audited role-change service
 - [ ] P0-05 Access-token type + dev-token gate
 - [ ] P0-06 Payment amount/signature/idempotency + enrollment gate + key removal
@@ -70,6 +70,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - [ ] P0-14 Dev role/volume seed + baseline + PERF_LOG
 
 > **P0-02 evidence:** `pytest test_registration_roles.py -v` → 7 passed. Allowed roles are student, mentor and department_coordinator; default is student; admin and system_admin return 403; an unknown role returns 422. None of the rejected requests created a user row.
+>
+> **P0-03 evidence:** `pytest test_self_service_profile.py -v` → 3 passed. `PATCH /users/me` accepts only `full_name`, `phone` and `avatar_url`; `role`, admission/onboarding fields, `mentor_id`, `is_system_admin` and `email` return 422 with no partial update. A mentor cannot promote itself.
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -112,11 +114,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-03** — self-service profile allowlist (`full_name`, `phone`, `avatar_url` only). Add regression tests proving `role`, `admission_id`, `admission_status`, `stage`, `fee_quota`, `hostel_room_type` and `mentor_id` cannot be self-set.
-2. **P0-04** — one audited role-change service; admin PATCH must not bypass it.
-3. **P0-05** — access-token type check + `dev-token` gate.
+1. **P0-04** — one audited role-change service; admin and sysadmin PATCH must not bypass it, and the last system admin must be protected.
+2. **P0-05** — access-token type check + `dev-token` gate.
+3. **P0-06** — payment integrity (largest remaining Phase 0 item).
 
-P0-04 follows P0-03 because both touch `UserUpdate` and the role guards.
+P0-04 is the last role-escalation path; do it before touching payment or socket code.
 
 ---
 
@@ -178,7 +180,7 @@ P0-04 follows P0-03 because both touch `UserUpdate` and the role guards.
 
 - **Branch state:** `perf/optimization` is the active branch, created from `main` at `c00b168`. The tree is clean; `project-docs-template/` is a separate nested git repo and is ignored locally.
 - **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
-- **Two critical escalation paths** remain before Phase 0-04: `PATCH /users/me` staff→sysadmin and admin PATCH role. The `/auth/register` any-role path was closed in P0-02; keep the regression tests.
+- **One critical escalation path** remains before Phase 0-04: admin/sysadmin PATCH role. The `/auth/register` any-role path was closed in P0-02 and the `PATCH /users/me` path in P0-03; keep both regression suites.
 - **Payments:** `/payment` (Razorpay, rupees) is live; `/payments` (mock, paise) is legacy. `RAZORPAY_TEST_MODE` defaults true and accepts `mock_signature`; do not deploy without P0-06.
 - **Two "conversation" models:** `conversations` (AI chat) vs `message_conversations`/`messages` (human messaging). Check the table before writing a query.
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`.

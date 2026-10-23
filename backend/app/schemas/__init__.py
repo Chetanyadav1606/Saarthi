@@ -1,5 +1,6 @@
 from app.schemas.user import (
-    UserCreate, UserRead, UserUpdate, GoogleAuthRequest, TokenResponse, RefreshRequest,
+    SelfServiceUserUpdate, UserCreate, UserRead, UserUpdate,
+    GoogleAuthRequest, TokenResponse, RefreshRequest,
 )
 from app.schemas.task import (
     OnboardingTaskCreate, OnboardingTaskRead, OnboardingTaskUpdate,
@@ -29,7 +30,8 @@ from app.schemas.merge import (
 )
 
 __all__ = [
-    "UserCreate", "UserRead", "UserUpdate", "GoogleAuthRequest", "TokenResponse",
+    "UserCreate", "UserRead", "UserUpdate", "SelfServiceUserUpdate",
+    "GoogleAuthRequest", "TokenResponse",
     "OnboardingTaskCreate", "OnboardingTaskRead", "OnboardingTaskUpdate",
     "UserTaskRead", "UserTaskUpdate", "UserTaskWithDetails",
     "DocumentRead", "DocumentVerify",
