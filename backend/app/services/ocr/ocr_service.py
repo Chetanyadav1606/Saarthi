@@ -14,6 +14,7 @@ import os
 os.environ["PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION"] = "python"
 
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Any, List, Optional, Tuple
@@ -80,23 +81,56 @@ def _lc_fallback(text: str) -> Dict[str, Any]:
 class OCRService:
 
     def __init__(self):
-        self.enable_ocr = settings.ENABLE_OCR if hasattr(settings, 'ENABLE_OCR') else True
-        self._ocr = None
-        self._init_paddleocr()
+        self.enable_ocr = getattr(settings, "ENABLE_OCR", True)
+        self._ocr_engine = None
+        self._ocr_initialized = False
+        self._lock = threading.Lock()
+
+    def _ensure_engine(self):
+        """Lazy-initialize PaddleOCR engine on first real OCR use.
+
+        Thread-safe; no-op if already initialized.
+        Keeps PaddlePaddle and PaddleOCR neural network weights off module import
+        and Tier-0/Tier-1 paths.
+        """
+        if self._ocr_initialized:
+            return self._ocr_engine
+        with self._lock:
+            if self._ocr_initialized:
+                return self._ocr_engine
+            if not self.enable_ocr:
+                logger.info("PaddleOCR is disabled via settings")
+                self._ocr_initialized = True
+                self._ocr_engine = None
+                return None
+            try:
+                from paddleocr import PaddleOCR
+                self._ocr_engine = PaddleOCR(
+                    use_angle_cls=True,
+                    lang='en',
+                    use_gpu=False,
+                    show_log=False,
+                )
+                logger.info("PaddleOCR initialized successfully (CPU)")
+            except Exception as e:
+                logger.warning(f"PaddleOCR initialization failed: {e}. OCR unavailable.")
+                self._ocr_engine = None
+            self._ocr_initialized = True
+            return self._ocr_engine
 
     def _init_paddleocr(self):
-        try:
-            from paddleocr import PaddleOCR
-            self._ocr = PaddleOCR(
-                use_angle_cls=True,
-                lang='en',
-                use_gpu=False,
-                show_log=False,
-            )
-            logger.info("PaddleOCR initialized successfully (CPU)")
-        except Exception as e:
-            logger.warning(f"PaddleOCR initialization failed: {e}. OCR unavailable.")
-            self._ocr = None
+        """Backward-compatible alias for _ensure_engine."""
+        return self._ensure_engine()
+
+    @property
+    def _ocr(self):
+        """Return the PaddleOCR engine, lazily initializing if needed."""
+        return self._ensure_engine()
+
+    @property
+    def is_initialized(self) -> bool:
+        """Check if the OCR engine has been initialized without triggering initialization."""
+        return self._ocr_initialized and self._ocr_engine is not None
 
     # ── Public entry point ──────────────────────────────────────────────
 
@@ -134,14 +168,13 @@ class OCRService:
 
             # 5. Sort lines in reading order
             sorted_l = pre.sort_lines_reading_order(lines)
-            import sys
             print("[DEBUG OCR] PaddleOCR extracted lines ({} total):".format(len(lines)))
             for i, line in enumerate(lines[:30]):
                 print("  {}: [{},{}] {} (conf={:.2f})".format(i, line['x'], line['y'], line['text'], line.get('conf', 0)))
 
             # Validation step
             if expected_type:
-                flat_text = " ".join(l["text"] for l in sorted_l)
+                flat_text = " ".join(line_item["text"] for line_item in sorted_l)
                 from app.services.extraction.document_classifier import validate_uploaded_document_type
                 is_valid, detected_type, error_msg = validate_uploaded_document_type(flat_text, expected_type)
                 if not is_valid:
@@ -152,7 +185,6 @@ class OCRService:
 
             # 7. Classify doc type from lines
             doc_type = pre.classify_from_lines(lines_clean)
-            import sys
             print("[DEBUG OCR] Classified: {} from {} cleaned lines".format(doc_type, len(lines_clean)))
             print("[DEBUG OCR] First 5 cleaned lines:")
             for line in lines_clean[:5]:
@@ -163,7 +195,7 @@ class OCRService:
             extractor = pre.EXTRACTORS.get(doc_type)
             extracted_fields = extractor(lines_typed) if extractor else {}
             if doc_type == "lc":
-                fallback = _lc_fallback(" ".join(l["text"] for l in sorted_l))
+                fallback = _lc_fallback(" ".join(line_item["text"] for line_item in sorted_l))
                 for k, v in fallback.items():
                     if not isinstance(v, str) or not v.strip():
                         continue
@@ -172,8 +204,8 @@ class OCRService:
                     extracted_fields.setdefault(k, v)
 
             # 9. Build flat text for backward compat
-            flat_text = " ".join(l["text"] for l in sorted_l)
-            confs = [l.get("conf", 0.0) for l in sorted_l]
+            flat_text = " ".join(line_item["text"] for line_item in sorted_l)
+            confs = [line_item.get("conf", 0.0) for line_item in sorted_l]
             avg_confidence = float(np.mean(confs)) if confs else 0.0
 
             # 10. Build pages for backward compat
@@ -213,12 +245,13 @@ class OCRService:
         Returns lines in paddle_regex format: [{"x", "y", "w", "h", "text", "conf"}]
         """
         t0 = time.perf_counter()
-        if self._ocr is None:
+        ocr = self._ensure_engine()
+        if ocr is None:
             logger.warning("PaddleOCR not initialized, returning empty.")
             return [], 0.0, "cpu"
 
         img_array = cv2.cvtColor(np.array(image), cv2.COLOR_RGB2BGR)
-        result = self._ocr.ocr(img_array, cls=True)
+        result = ocr.ocr(img_array, cls=True)
         elapsed = time.perf_counter() - t0
 
         lines = []
@@ -236,7 +269,7 @@ class OCRService:
                     "h": int(max(ys) - min(ys)),
                     "text": text, "conf": conf,
                 })
-        lines.sort(key=lambda l: (l["y"], l["x"]))
+        lines.sort(key=lambda line: (line["y"], line["x"]))
         return lines, elapsed, "cpu"
 
     # ── Fast Path ───────────────────────────────────────────────────────
@@ -386,8 +419,8 @@ class OCRService:
         """Run OCR — PaddleOCR only (no VLM fallback). Returns (text, conf, engine)."""
         lines, elapsed, device = self._run_ocr(image)
         sorted_l = pre.sort_lines_reading_order(lines)
-        flat = " ".join(l["text"] for l in sorted_l)
-        confs = [l.get("conf", 0.0) for l in sorted_l]
+        flat = " ".join(line_item["text"] for line_item in sorted_l)
+        confs = [line_item.get("conf", 0.0) for line_item in sorted_l]
         avg_conf = float(np.mean(confs)) if confs else 0.0
         return flat, avg_conf, "paddleocr"
 
