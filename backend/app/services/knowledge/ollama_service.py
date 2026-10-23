@@ -4,7 +4,7 @@ No conversational/generate methods. RAG pipeline handles all responses.
 """
 
 import httpx
-from typing import List, Optional
+from typing import List
 from app.config import get_settings
 
 settings = get_settings()
@@ -18,10 +18,10 @@ class OllamaService:
         self.model = settings.OLLAMA_MODEL
         self.vision_model = settings.OLLAMA_VISION_MODEL
 
-    async def check_health(self) -> dict:
+    async def check_health(self, timeout: float = 10.0) -> dict:
         """Check if Ollama is running and the required model is available."""
         try:
-            async with httpx.AsyncClient(timeout=10.0) as client:
+            async with httpx.AsyncClient(timeout=max(0.1, timeout)) as client:
                 response = await client.get(f"{self.base_url}/api/tags")
                 if response.status_code != 200:
                     return {"status": "error", "message": "Ollama not reachable"}
@@ -39,6 +39,12 @@ class OllamaService:
                         self.vision_model in name for name in model_names
                     ),
                 }
+        except httpx.TimeoutException:
+            return {
+                "status": "timeout",
+                "message": f"Ollama health check exceeded {timeout:.1f}s",
+                "error": True,
+            }
         except httpx.ConnectError:
             return {
                 "status": "disconnected",

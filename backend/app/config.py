@@ -109,6 +109,9 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379"
     REDIS_CACHE_TTL: int = 3600
 
+    # --- Health probes ---
+    HEALTH_PROBE_TIMEOUT_SECONDS: float = 3.0
+
     # --- Email (password reset, notifications) ---
     SMTP_HOST: str = ""
     SMTP_PORT: int = 587

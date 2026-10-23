@@ -8,7 +8,27 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from app.config import get_settings
 
+try:
+    from redis.asyncio import Redis
+except ImportError:  # pragma: no cover - redis is an optional runtime dependency
+    Redis = None
+
 settings = get_settings()
+
+# Redis is optional: health reports "not_configured" when it is unavailable.
+redis_client = None
+if Redis is not None and settings.REDIS_URL:
+    try:
+        redis_timeout = max(0.1, float(settings.HEALTH_PROBE_TIMEOUT_SECONDS))
+        redis_client = Redis.from_url(
+            settings.REDIS_URL,
+            encoding="utf-8",
+            decode_responses=True,
+            socket_connect_timeout=redis_timeout,
+            socket_timeout=redis_timeout,
+        )
+    except Exception:
+        redis_client = None
 
 # Async engine for PostgreSQL
 engine = create_async_engine(
@@ -78,5 +98,10 @@ async def init_db():
 
 
 async def close_db():
-    """Dispose of the database engine on shutdown."""
+    """Dispose of the database engine and Redis client on shutdown."""
+    if redis_client is not None:
+        try:
+            await redis_client.aclose()
+        except Exception:
+            pass
     await engine.dispose()

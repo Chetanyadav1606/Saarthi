@@ -5,7 +5,6 @@ All public methods are async to avoid blocking the event loop.
 Uses Ollama embeddings via nomic-embed-text for semantic search.
 """
 
-import uuid
 import asyncio
 import logging
 from typing import List, Optional, Dict, Any
@@ -189,6 +188,7 @@ class VectorStoreService:
                 "collection_name": self.COLLECTION_NAME,
                 "status": "error",
                 "message": str(e),
+                "error": True,
             }
 
     async def reset_collection(self) -> None:

@@ -45,11 +45,14 @@ async def lifespan(app: FastAPI):
         try:
             from app.database import async_session
             from app.services.knowledge.knowledge_service import knowledge_service
-            # Reset vector store if empty (handles embedding function changes / data loss)
+            # Reset vector store if empty (handles embedding function changes / data loss).
+            # Keep doc_count defined even when the probe fails so startup never
+            # raises UnboundLocalError (F-F38).
+            doc_count = None
             try:
                 from app.services.knowledge.vector_store import vector_store
                 stats = vector_store.get_collection_stats()
-                doc_count = stats.get("document_count", 0)
+                doc_count = int(stats.get("document_count", 0) or 0)
                 if doc_count == 0:
                     print("Vector store is empty — resetting collection and re-seeding")
                     await vector_store.reset_collection()
@@ -259,41 +262,26 @@ async def root():
 
 @app.get("/api/v1/health", tags=["Health"])
 async def health_check():
-    from app.database import engine
-    from sqlalchemy import text
-    from app.services.knowledge.ollama_service import ollama_service
-    from app.services.knowledge.vector_store import vector_store
+    from app.services import health_service
 
     try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        db_status = "connected"
-    except Exception as e:
-        db_status = f"error: {e}"
-
-    try:
-        from app.database import redis_client
-        if redis_client:
-            redis_ping = await redis_client.ping()
-            redis_status = "connected" if redis_ping else "unresponsive"
-        else:
-            redis_status = "not_configured"
-    except Exception as e:
-        redis_status = f"error: {e}"
-
-    ollama_status = await ollama_service.check_health()
-    vector_status = vector_store.get_collection_stats()
-
-    is_healthy = db_status == "connected" and redis_status in ("connected", "not_configured")
+        snapshot = await health_service.get_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "database": {"status": "error", "message": str(e)},
+            "redis": {"status": "error", "message": str(e)},
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+        }
 
     return {
         "app": settings.APP_NAME,
-        "status": "healthy" if is_healthy else "degraded",
+        "status": "healthy" if health_service.is_healthy(snapshot) else "degraded",
         "version": "2.0.0",
-        "database": db_status,
-        "redis": redis_status,
-        "ollama": ollama_status,
-        "vector_store": vector_status,
+        "database": health_service.status_text(snapshot["database"]),
+        "redis": health_service.status_text(snapshot["redis"]),
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
     }
 
 

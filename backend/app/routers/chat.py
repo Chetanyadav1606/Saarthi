@@ -16,7 +16,7 @@ Now supports:
 
 import json
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +26,6 @@ from app.schemas.chat import (
     KnowledgeSearchRequest, KnowledgeSearchResult,
 )
 from app.services.knowledge.rag_service import rag_service
-from app.services.knowledge.ollama_service import ollama_service
 from app.services.conversation.conversation_service import conversation_service
 from app.middleware.auth import get_current_user
 from app.models.user import User, AdmissionStatus
@@ -301,25 +300,24 @@ async def chat_health():
     - Ollama connectivity and model availability
     - Vector store (ChromaDB) status
     - Agent graph compilation status
+
+    Each dependency is probed with a bounded timeout. A failure produces a
+    degraded snapshot, not an exception.
     """
-    ollama_status = await ollama_service.check_health()
+    from app.services import health_service
 
-    from app.services.knowledge.vector_store import vector_store
-    vector_status = vector_store.get_collection_stats()
-
-    # Check agent graph
     try:
-        from app.agents.graph import get_agent_graph
-        graph = get_agent_graph()
-        agent_status = {
-            "status": "compiled",
-            "nodes": list(graph.nodes.keys()) if hasattr(graph, 'nodes') else "unknown",
+        snapshot = await health_service.get_chat_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+            "agent_graph": {"status": "error", "message": str(e)},
         }
-    except Exception as e:
-        agent_status = {"status": "error", "message": str(e)}
 
     return {
-        "ollama": ollama_status,
-        "vector_store": vector_status,
-        "agent_graph": agent_status,
+        "status": "healthy" if health_service.is_chat_healthy(snapshot) else "degraded",
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
+        "agent_graph": snapshot["agent_graph"],
     }
