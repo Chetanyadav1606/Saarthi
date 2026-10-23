@@ -1,14 +1,21 @@
 import uuid
 import logging
 import socketio
+from sqlmodel import select
+
+from app.config import get_settings
+from app.models.conversation_participant import ConversationParticipant
 from app.services.auth.auth_service import decode_access_token
 from app.database import async_session
 
 logger = logging.getLogger(__name__)
 
+settings = get_settings()
+
 sio = socketio.AsyncServer(
     async_mode="asgi",
-    cors_allowed_origins="*",
+    # Never use "*" here: Engine.IO CORS must match the HTTP allowlist.
+    cors_allowed_origins=settings.CORS_ORIGINS,
     ping_interval=25,
     ping_timeout=60,
 )
@@ -48,9 +55,51 @@ async def disconnect(sid):
 
 @sio.event
 async def join_conversation(sid, data):
+    """Join a conversation room only after proving participant membership."""
+    if not isinstance(data, dict):
+        return {"ok": False, "error": "Invalid payload"}
+
     conversation_id = data.get("conversation_id")
-    if conversation_id:
-        await sio.enter_room(sid, f"conversation:{conversation_id}")
+    if not conversation_id:
+        return {"ok": False, "error": "conversation_id is required"}
+    try:
+        conversation_uuid = uuid.UUID(str(conversation_id))
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "Invalid conversation_id"}
+
+    try:
+        session = await sio.get_session(sid)
+    except KeyError:
+        session = {}
+    user_id = (session or {}).get("user_id")
+    try:
+        user_uuid = uuid.UUID(str(user_id))
+    except (TypeError, ValueError):
+        logger.warning("Socket %s refused conversation join: missing user session", sid)
+        return {"ok": False, "error": "Authentication required"}
+
+    async with async_session() as db:
+        result = await db.execute(
+            select(ConversationParticipant.id)
+            .where(
+                ConversationParticipant.conversation_id == conversation_uuid,
+                ConversationParticipant.user_id == user_uuid,
+            )
+            .limit(1)
+        )
+        participant_id = result.scalar_one_or_none()
+
+    if participant_id is None:
+        logger.warning(
+            "Socket %s refused conversation join: user %s is not a participant of %s",
+            sid,
+            user_uuid,
+            conversation_uuid,
+        )
+        return {"ok": False, "error": "Not a participant in this conversation"}
+
+    await sio.enter_room(sid, f"conversation:{conversation_uuid}")
+    return {"ok": True, "conversation_id": str(conversation_uuid)}
 
 
 @sio.event
