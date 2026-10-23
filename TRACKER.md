@@ -6,11 +6,11 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 — security and correctness foundations**: 0/14 done, P0-01 next |
+| Current phase | **Phase 0 — security and correctness foundations**: 1/14 done, P0-02 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
-| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; currently `working-ocr`) |
-| Baseline | `64cec13 chore: checkpoint working tree - Tier 0 OCR, docs, pending WIP` |
+| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
+| Baseline | `c00b168 merge: integrate working-ocr Tier 0 and docs into main` |
 
 ---
 
@@ -53,8 +53,8 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 — Security and correctness foundations (0/14)
-- [ ] P0-01 Resolve branch/working tree; freeze source pack
+#### Phase 0 — Security and correctness foundations (1/14)
+- [x] P0-01 Resolve branch/working tree; freeze source pack
 - [ ] P0-02 Registration role allowlist
 - [ ] P0-03 Self-service profile allowlist
 - [ ] P0-04 Single audited role-change service
@@ -110,11 +110,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Commit the docs scaffold** (`docs/`, `TRACKER.md`, `CLAUDE.md`) on `working-ocr` — docs only, no code, so it does not mix with the OCR WIP.
-2. **P0-01** — resolve D-001, record the branch decision, get a clean tree.
-3. **P0-02** — registration allowlist + tests (the highest-severity finding, B-F2).
+1. **P0-02** — registration allowlist + tests (the highest-severity finding, B-F2). Start on `perf/optimization`; the tree is clean and the source pack is frozen.
+2. **P0-03** — self-service profile allowlist (`full_name`, `phone`, `avatar_url` only).
+3. **P0-05** — access-token type check + `dev-token` gate.
 
-Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-failure impossible.
+P0-04 (one role-change service) follows P0-03 because both touch `UserUpdate` and the role guards.
 
 ---
 
@@ -128,6 +128,7 @@ Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-fa
 | 2026-10-22 | Tracker is `tracker.md` | Converted to template-style `TRACKER.md`; original PERF tables kept in §7 | Template entry-point requirement; content preserved |
 | 2026-10-22 | `AGENTS` says 17 routers / `john` seeded | Catalogue records 18 router modules and no `john` seed | Code is authoritative (F-F57) |
 | 2026-10-22 | Source files are frozen and never edited | `plan.md` had a mechanical link repair (`tracker.md` → `TRACKER.md`) after the rename | Keeps the frozen plan navigable; no task content changed |
+| 2026-10-23 | P0.1 Option A: commit `working-ocr`, open a PR, merge to `main` | Merged `working-ocr` into local `main` (`c00b168`), then branched `perf/optimization`; push/PR deferred to the phase gate | Tree was already clean; the only main-only code delta was 2 lines in `config.py`; local merge gave a revert-safe base without blocking on remote review |
 
 ---
 
@@ -156,7 +157,7 @@ Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-fa
 
 | ID | Date | Decision | Rationale |
 |---|---|---|---|
-| D-001 | 2026-10-21 | **Pending** — reconcile the dirty `working-ocr` tree (113 pending entries) with `main`; options A/B/C in `plan.md` §3 | Revert-on-failure is impossible on a dirty tree |
+| D-001 | 2026-10-23 | **Resolved (Option A-local)** — the tree was clean after commit `64cec13`; merged `working-ocr` into `main` at `c00b168` and created `perf/optimization`. Push/PR is deferred to the Phase 0 gate. | Revert-on-failure is impossible on a dirty tree; a local merge gives a clean base without inventing history |
 | D-002 | 2026-10-22 | Docs-only work lands on `working-ocr`; code work waits for D-001 | Avoid mixing this scaffold with in-flight OCR changes |
 | D-003 | 2026-10-22 | Phase 0 includes security/correctness before any PERF task | Three escalation paths and payment bypass are live |
 | D-004 | 2026-10-22 | Code, `ROUTES`, `SCHEMA` are authoritative over `docs/source/` | Source pack is stale in 15+ places (F-F57) |
@@ -165,13 +166,15 @@ Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-fa
 
 | ID | Blocked story | Description | Unblock condition |
 |---|---|---|---|
-| B-001 | P0-01 → everything | Uncommitted tree on `working-ocr`; no branch decision | D-001 recorded and applied |
 | B-002 | H-05 E2E | The Playwright spec injects a fake token; there is no valid login/storage-state fixture | Build a real login fixture (H-05) |
+
+**B-001 resolved 2026-10-23:** D-001 applied; `git status` is clean on `perf/optimization`, and `main` contains the merged OCR/docs work at `c00b168`.
 
 ---
 
 ## 6. Known issues / notes for the next session
 
+- **Branch state:** `perf/optimization` is the active branch, created from `main` at `c00b168`. The tree is clean; `project-docs-template/` is a separate nested git repo and is ignored locally.
 - **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
 - **Three critical escalation paths** before Phase 0-04: `/auth/register` any role, `PATCH /users/me` staff→sysadmin, admin PATCH role. Tests must cover all three.
 - **Payments:** `/payment` (Razorpay, rupees) is live; `/payments` (mock, paise) is legacy. `RAZORPAY_TEST_MODE` defaults true and accepts `mock_signature`; do not deploy without P0-06.
@@ -195,7 +198,7 @@ Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-fa
 
 | ID | Task | Status | Commit | Tests / evidence |
 |---|---|---|---|---|
-| P0.1 | Resolve branch + working tree | `[ ]` | — | `git status --porcelain` output saved below |
+| P0.1 | Resolve branch + working tree | `[x]` | `c00b168` | clean `git status`; decision D-001; evidence below |
 | P0.2 | `scripts/perf_probe.py` | `[ ]` | — | sample output pasted |
 | P0.3 | Dev SQL query counter | `[ ]` | — | log line showing `queries=N` |
 | P0.4 | Capture baseline → `docs/PERF_BASELINE.md` | `[ ]` | — | file linked |
@@ -205,10 +208,18 @@ Do not start P0-02 before P0-01's tree decision; a dirty tree makes revert-on-fa
 
 ```
 $ git branch --show-current
-working-ocr
+perf/optimization
 
 $ git status --porcelain | Measure-Object -Line
-113
+0
+
+$ git log -1 --oneline main
+c00b168 merge: integrate working-ocr Tier 0 and docs into main
+
+$ git log -1 --oneline working-ocr
+6b6b055 chore: ignore local project docs template repo
+
+# origin/main is not updated yet; push/PR is deferred to the Phase 0 gate.
 ```
 
 <details>
