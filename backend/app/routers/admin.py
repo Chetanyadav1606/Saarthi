@@ -643,7 +643,11 @@ async def admin_update_user(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Update any user's profile including role changes, mentor assignment (admin only)."""
+    """Update profile and admission fields for any user (admin only).
+
+    Role changes are not accepted here; they go through the system-admin role
+    service.
+    """
     user = await session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")

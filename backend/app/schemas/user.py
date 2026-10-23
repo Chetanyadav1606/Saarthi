@@ -141,13 +141,20 @@ class SelfServiceUserUpdate(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    """Fields that an administrator may update on a user profile."""
+    """Fields that an administrator may update on a user profile.
+
+    Role changes deliberately live in the system-admin role service, not in a
+    generic profile PATCH. Unknown fields are rejected so a stale client cannot
+    silently send a privileged field such as ``role`` or ``is_system_admin``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     full_name: Optional[str] = None
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
     admission_id: Optional[str] = None
     stage: Optional[OnboardingStage] = None
-    role: Optional[UserRole] = None
     admission_status: Optional[AdmissionStatus] = None
     mentor_id: Optional[uuid.UUID] = None
     fee_quota: Optional[str] = None

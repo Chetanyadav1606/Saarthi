@@ -17,7 +17,10 @@ from app.middleware.auth import require_system_admin
 from app.models.user import User, UserRole
 from app.models.role import Role, Permission, UserRoleLink
 from app.services.auth.rbac_service import (
-    assign_role_to_user, seed_default_roles, seed_permissions,
+    RoleChangeError,
+    change_user_role,
+    seed_default_roles,
+    seed_permissions,
     seed_role_permissions,
 )
 from app.config import get_settings
@@ -87,24 +90,10 @@ async def set_user_role(
         raise HTTPException(status_code=404, detail="User not found")
 
     try:
-        role_enum = UserRole(role_name)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid role: {role_name}")
+        await change_user_role(session, user, role_name, _admin)
+    except RoleChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    old_role = user.role.value if user.role else None
-    user.role = role_enum
-    user.is_system_admin = (role_enum == UserRole.SYSTEM_ADMIN)
-    user.updated_at = datetime.utcnow()
-    session.add(user)
-
-    await assign_role_to_user(session, user, role_name)
-    from app.services.core.audit_service import audit_service
-    await audit_service.log(
-        session, action="user.role_changed", resource="users",
-        user_id=_admin.id, user_email=_admin.email,
-        resource_id=str(user_id),
-        details={"old_role": old_role, "new_role": role_name, "email": user.email},
-    )
     await session.commit()
     return {"message": f"User role updated to {role_name}", "user_id": str(user_id)}
 

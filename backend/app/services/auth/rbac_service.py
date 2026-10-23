@@ -1,11 +1,21 @@
 import uuid
-from typing import Optional
+from datetime import datetime
+
 from sqlmodel import select
+from sqlalchemy import delete, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.dialects.postgresql import insert
 
 from app.models.role import Role, Permission, RolePermission, UserRoleLink
 from app.models.user import User, UserRole
+from app.services.core.audit_service import audit_service
+
+
+class RoleChangeError(Exception):
+    """A role change that is invalid or unsafe."""
+
+    def __init__(self, message: str, status_code: int = 400):
+        super().__init__(message)
+        self.status_code = status_code
 
 
 PERMISSION_DEFINITIONS = [
@@ -148,6 +158,82 @@ async def seed_role_permissions(session: AsyncSession):
             if not existing.scalar_one_or_none():
                 session.add(RolePermission(role_id=role.id, permission_id=perm.id))
     await session.flush()
+
+
+async def _count_system_admins(session: AsyncSession) -> int:
+    """Count accounts that the system-admin guard would accept."""
+    result = await session.execute(
+        select(func.count(User.id)).where(
+            or_(
+                User.is_system_admin.is_(True),
+                User.role == UserRole.SYSTEM_ADMIN,
+            )
+        )
+    )
+    return int(result.scalar() or 0)
+
+
+async def change_user_role(
+    session: AsyncSession,
+    user: User,
+    role_name: str,
+    actor: User,
+) -> UserRole:
+    """Change a user's primary role through the single authorized path.
+
+    The caller must be a system administrator. This function keeps the flat
+    ``users.role`` / ``users.is_system_admin`` columns, the ``user_roles`` link
+    and the audit trail consistent, and refuses to remove the last system
+    administrator.
+    """
+    if not actor.is_system_admin and actor.role != UserRole.SYSTEM_ADMIN:
+        raise RoleChangeError("System admin access required", 403)
+
+    try:
+        role_enum = UserRole(role_name)
+    except ValueError as exc:
+        raise RoleChangeError(f"Invalid role: {role_name}", 400) from exc
+
+    was_system_admin = user.is_system_admin or user.role == UserRole.SYSTEM_ADMIN
+    will_be_system_admin = role_enum == UserRole.SYSTEM_ADMIN
+    if was_system_admin and not will_be_system_admin:
+        if await _count_system_admins(session) <= 1:
+            raise RoleChangeError("Cannot remove the last system admin", 409)
+
+    role = (
+        await session.execute(select(Role).where(Role.name == role_enum.value))
+    ).scalar_one_or_none()
+    if not role:
+        raise RoleChangeError(f"Role '{role_enum.value}' is not seeded", 500)
+
+    old_role = user.role.value if user.role else None
+    user.role = role_enum
+    user.is_system_admin = will_be_system_admin
+    user.updated_at = datetime.utcnow()
+    session.add(user)
+
+    # One primary role per user: replace stale links instead of accumulating
+    # them, so role guards and permission checks cannot disagree.
+    await session.execute(
+        delete(UserRoleLink).where(UserRoleLink.user_id == user.id)
+    )
+    session.add(UserRoleLink(user_id=user.id, role_id=role.id))
+
+    await audit_service.log(
+        session,
+        action="user.role_changed",
+        resource="users",
+        user_id=actor.id,
+        user_email=actor.email,
+        resource_id=str(user.id),
+        details={
+            "old_role": old_role,
+            "new_role": role_enum.value,
+            "email": user.email,
+        },
+    )
+    await session.flush()
+    return role_enum
 
 
 async def assign_role_to_user(session: AsyncSession, user: User, role_name: str):
