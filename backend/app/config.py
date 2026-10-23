@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # --- Google OAuth ---
     GOOGLE_CLIENT_ID: str = ""
     GOOGLE_CLIENT_SECRET: str = ""
+    # Local-only shortcut for the fake "dev-token" Google login. It must also
+    # require APP_ENV=development; never enable it in a deployed environment.
+    ALLOW_DEV_TOKEN: bool = False
 
     # --- File Uploads ---
     UPLOAD_DIR: str = "./storage/uploads"

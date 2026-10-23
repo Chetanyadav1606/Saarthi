@@ -19,7 +19,7 @@ from app.services.auth.auth_service import (
     get_or_create_user,
     create_access_token,
     create_refresh_token,
-    decode_access_token,
+    decode_refresh_token,
     hash_password,
     verify_password,
     get_user_by_email,
@@ -236,17 +236,11 @@ async def refresh_access_token(
     """Exchange a valid refresh token for a new access token."""
 
     try:
-        payload = decode_access_token(request.refresh_token)
+        payload = decode_refresh_token(request.refresh_token)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
-        )
-
-    if payload.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token is not a refresh token",
         )
 
     user_id_str = payload.get("sub")
