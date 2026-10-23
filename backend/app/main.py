@@ -292,8 +292,51 @@ async def root():
     }
 
 
+@app.get("/api/v1/health/live", tags=["Health"])
+@app.get("/health/live", tags=["Health"])
+async def liveness_check():
+    """Cheap liveness probe (<20ms).
+    Returns 200 alive without probing DB, Redis, Ollama, or Chroma."""
+    return {
+        "app": settings.APP_NAME,
+        "status": "alive",
+        "version": "2.0.0",
+        "environment": settings.APP_ENV,
+    }
+
+
+@app.get("/api/v1/health/ready", tags=["Health"])
+@app.get("/health/ready", tags=["Health"])
+async def readiness_check():
+    """Readiness probe with bounded dependency checks."""
+    from app.services import health_service
+
+    try:
+        snapshot = await health_service.get_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "database": {"status": "error", "message": str(e)},
+            "redis": {"status": "error", "message": str(e)},
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+        }
+
+    healthy = health_service.is_healthy(snapshot)
+    return {
+        "app": settings.APP_NAME,
+        "status": "ready" if healthy else "degraded",
+        "version": "2.0.0",
+        "database": health_service.status_text(snapshot["database"]),
+        "redis": health_service.status_text(snapshot["redis"]),
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
+    }
+
+
 @app.get("/api/v1/health", tags=["Health"])
+@app.get("/health", tags=["Health"])
 async def health_check():
+    """Backward-compatible health endpoint alias to readiness check."""
     from app.services import health_service
 
     try:

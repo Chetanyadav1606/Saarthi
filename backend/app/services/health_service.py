@@ -82,7 +82,20 @@ async def check_redis() -> Dict[str, Any]:
         pong = await redis_client.ping()
         return {"status": "connected" if pong else "unresponsive"}
 
-    return await _run_async("redis", _probe)
+    timeout = min(1.0, probe_timeout())
+    try:
+        result = await asyncio.wait_for(_probe(), timeout=timeout)
+        if not isinstance(result, dict):
+            return {"status": "error", "message": "probe returned a non-object result", "error": True}
+        return result
+    except asyncio.TimeoutError:
+        return {
+            "status": "timeout",
+            "message": f"redis probe exceeded {timeout:.1f}s",
+            "error": True,
+        }
+    except Exception as exc:  # noqa: BLE001 - health must never raise
+        return {"status": "error", "message": str(exc), "error": True}
 
 
 async def check_ollama() -> Dict[str, Any]:

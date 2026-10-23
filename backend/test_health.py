@@ -185,3 +185,50 @@ async def test_startup_survives_vector_store_failure(monkeypatch):
 
     async with main_module.lifespan(app):
         pass
+
+
+def test_health_live_endpoint():
+    """W1-06: /health/live returns 200 alive fast (<20ms) without probing dependencies."""
+    import time
+
+    start = time.perf_counter()
+    response = client.get("/api/v1/health/live")
+    elapsed_ms = (time.perf_counter() - start) * 1000
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "alive"
+    assert "version" in body
+    assert elapsed_ms < 50.0  # safely within testclient budget, well under probe timeout
+
+    # Also check /health/live alias
+    alias_res = client.get("/health/live")
+    assert alias_res.status_code == 200
+    assert alias_res.json()["status"] == "alive"
+
+
+def test_health_ready_endpoint():
+    """W1-06: /health/ready checks dependencies and returns ready or degraded."""
+    response = client.get("/api/v1/health/ready")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] in ("ready", "degraded")
+    assert "database" in body
+    assert "redis" in body
+    assert "ollama" in body
+    assert "vector_store" in body
+
+    # Also check /health/ready alias
+    alias_res = client.get("/health/ready")
+    assert alias_res.status_code == 200
+    assert alias_res.json()["status"] in ("ready", "degraded")
+
+
+def test_health_legacy_alias():
+    """W1-06: /health without prefix acts as an alias to /api/v1/health."""
+    res1 = client.get("/api/v1/health")
+    res2 = client.get("/health")
+    assert res1.status_code == 200
+    assert res2.status_code == 200
+    assert res1.json()["status"] in ("healthy", "degraded")
+    assert res2.json()["status"] in ("healthy", "degraded")
