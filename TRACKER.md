@@ -133,10 +133,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (7/11)
+### Wave 2 — Query budgets, caching, pagination (8/11)
 - [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [x] W2-03 All-documents join
 - [x] W2-04 Mentor stats aggregate · [x] W2-05 Cache service · [x] W2-06 Cache dashboard/stats
-- [x] W2-07 Redis rate limiter · [ ] W2-08 Index audit · [ ] W2-09 Pagination audit
+- [x] W2-07 Redis rate limiter · [x] W2-08 Index audit · [ ] W2-09 Pagination audit
 - [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
 
 > **W2-01 evidence:** `pytest test_admin_dashboard_single_query.py -v` → 2 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Replaced 16 individual SELECT count queries in `admin_dashboard` with a single cross-joined aggregate query joining 6 table subqueries (`users`, `documents`, `user_tasks`, `support_tickets`, `conversations`, `knowledge_entries`). Query count dropped from 17 queries (16 dashboard + 1 auth) to 2 queries (1 auth + 1 single aggregate query), well within the ≤3 budget. Response JSON fields and values verified byte-identical against the baseline on 500-student volume seed.
@@ -152,6 +152,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-06 evidence:** `pytest test_cached_stats.py -v` → 4 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Cached `GET /admin/dashboard` (30s TTL, key `admin:dashboard`), `GET /mentor/dashboard` (30s TTL, per-mentor key `mentor:dashboard:{id}`), `GET /mentor/stats` (30s TTL, per-mentor key `mentor:stats:{id}`), `GET /coordinator/dashboard` (30s TTL, key `coordinator:dashboard`), and `GET /knowledge/stats` (300s TTL, key `knowledge:stats`). Wired explicit cache invalidation across admin document verify/reject & application approve/reject, mentor student removal & note creation/review, coordinator student status updates, and knowledge FAQ CRUD. Documented max stale windows (30s for dashboards, 300s for KB stats) in route comments. Added 30s failure cooldown circuit breaker to `CacheService` to prevent repeated socket timeouts when Redis is absent.
 >
 > **W2-07 evidence:** `pytest test_rate_limiter.py -v` → 6 passed; combined with fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 11 passed; `ruff check` on modified files → 0 errors. Replaced single-process in-memory rate limiting with Redis-backed atomic Lua sliding window using sorted sets (ZSET). Two-worker test verifies strict enforcement of a shared limit across simulated worker processes. 429 response shape (`detail` and `retry_after_seconds`) is byte-compatible with existing clients. Added circuit-breaker cooldown on Redis connection failure with automatic seamless in-memory `TTLCache` fallback. Enforced trusted proxy policy (S9): direct peer IP is checked against `Settings.TRUSTED_PROXIES` before accepting `X-Forwarded-For`, preventing IP spoofing attacks. Health probes and docs routes exempt from rate limiting.
+>
+> **W2-08 evidence:** `pytest test_index_audit.py -v` → 6 passed; combined with fast gates → 11 passed; `ruff check` on modified files → 0 errors. Created Alembic migration `20261023_0013_audit_trgm_and_composite_indexes.py` with `IF NOT EXISTS` idempotent DDL: enabled `pg_trgm` extension and created GIN trigram indexes on `users(full_name, email)` for fast substring `ILIKE` searches; created indexes on `users(role, admission_status, role+admission_status, role+mentor_id)`, `audit_logs(created_at DESC, user_id+created_at, action+created_at)`, `notifications(recipient_id+created_at, recipient_id+is_read)`, `documents(status, created_at DESC)`, and `support_tickets(status, assigned_to+status)`. Query plan execution verified via `EXPLAIN` to utilize `Bitmap Index Scan` on `ix_users_full_name_trgm` and index scans on composite indexes. Re-execution verified idempotent.
 
 
 ### Wave 3 — Async document pipeline (0/8)
@@ -591,6 +593,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | W2-05 | `9dec1e2` | Add async Redis CacheService with graceful fallback | No | 2026-10-23 |
 | W2-06 | `f9eac66` | Cache admin, mentor, coordinator, and knowledge stats with invalidation | No | 2026-10-23 |
 | W2-07 | `15ced6f` | Implement Redis-backed sliding-window rate limiter with in-memory fallback | No | 2026-10-23 |
+| W2-08 | `9e3adcd` | Add pg_trgm GIN and composite performance indexes via migration | No | 2026-10-23 |
 
 ---
 
@@ -619,5 +622,6 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | W2-05 completed: added app/services/core/cache_service.py (CacheService) with async Redis get, set, delete, invalidate_prefix, clear, get_or_set, custom JSON serialization, namespace support, and resilient no-op fallback when Redis is absent or fails. 7 tests passed, fast gates green, ruff clean. | W2-06 — Cache dashboard/stats |
 | 2026-10-23 | W2-06 completed: cached admin/mentor/coordinator dashboards (30s) and knowledge stats (300s) with explicit mutation invalidations across all four domains. Added circuit-breaker cooldown to CacheService on absent Redis. 4 tests passed, fast gates green, ruff clean. | W2-07 — Redis rate limiter |
 | 2026-10-23 | W2-07 completed: implemented Redis sliding-window rate limiting with atomic Lua ZSET operations, multi-worker safety, 429 shape compatibility, in-memory TTLCache fallback on Redis absence/failure, and trusted proxy IP extraction (S9). 6 tests passed, fast gates green, ruff clean. | W2-08 — Index audit |
+| 2026-10-23 | W2-08 completed: audited queries and created Alembic migration 20261023_0013 adding pg_trgm GIN trigram indexes for substring ILIKE search on users(full_name, email), composite and status indexes on users, audit_logs, notifications, documents, and support_tickets. EXPLAIN verified index scans. 6 tests passed, fast gates green, ruff clean. | W2-09 — Pagination audit |
 
 
