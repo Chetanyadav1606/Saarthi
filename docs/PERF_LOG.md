@@ -37,6 +37,7 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W2-01 | `GET /admin/dashboard` queries | 17 | 2 (1 auth + 1 aggregate) | ≤3 | `test_admin_dashboard_single_query.py` | `0472d79` |
 | 2026-10-23 | W2-02 | `GET /admin/applications` queries | 102 | 2 (1 auth + 1 joined list) | ≤4 | `test_list_applications_query_budget.py` | `9fb16ef` |
 | 2026-10-23 | W2-03 | `GET /admin/all-documents` queries | 477 | 2 (1 auth + 1 joined list) | ≤3 | `test_all_documents_query_budget.py` | `85a7c29` |
+| 2026-10-23 | W2-04 | `GET /mentor/stats` queries | 103 | 3 (1 auth + 1 grouped tasks + 1 notes) | ≤3 | `test_mentor_stats_query_budget.py` | `038635d` |
 
 
 

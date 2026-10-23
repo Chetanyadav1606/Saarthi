@@ -349,30 +349,39 @@ async def mentor_stats(
     current_user: User = Depends(require_mentor),
     session: AsyncSession = Depends(get_session),
 ):
-    """Get mentor summary statistics."""
+    """Get mentor summary statistics with a single grouped task aggregate."""
+    from sqlalchemy import case
     from app.models.mentor_note import MentorNote
     from app.models.task import UserTask, TaskStatus
 
-    total_stmt = select(User).where(
-        User.mentor_id == current_user.id,
-        User.role == UserRole.STUDENT,
+    stmt = (
+        select(
+            User.id,
+            User.admission_status,
+            func.count(UserTask.id).label("total_tasks"),
+            func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+        )
+        .outerjoin(UserTask, UserTask.user_id == User.id)
+        .where(
+            User.mentor_id == current_user.id,
+            User.role == UserRole.STUDENT,
+        )
+        .group_by(User.id, User.admission_status)
     )
-    result = await session.execute(total_stmt)
-    students = result.scalars().all()
+    result = await session.execute(stmt)
+    rows = result.all()
 
-    enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
-    pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
+    enrolled = sum(1 for _, status, _, _ in rows if status == AdmissionStatus.ENROLLED)
+    pending = sum(
+        1 for _, status, _, _ in rows
+        if status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED)
+    )
 
-    # At-risk: students with low task completion
     at_risk = 0
     progress_values = []
-    for s in students:
-        tasks_stmt = select(UserTask).where(UserTask.user_id == s.id)
-        tasks_result = await session.execute(tasks_stmt)
-        tasks = tasks_result.scalars().all()
-        if tasks:
-            completed = sum(1 for t in tasks if t.status == TaskStatus.COMPLETED)
-            pct = round(completed / len(tasks) * 100)
+    for _, _, total_tasks, completed_tasks in rows:
+        if total_tasks > 0:
+            pct = round(completed_tasks / total_tasks * 100)
             progress_values.append(pct)
             if pct < 30:
                 at_risk += 1
@@ -388,7 +397,7 @@ async def mentor_stats(
     notes_count = notes_result.scalar() or 0
 
     return {
-        "total_students": len(students),
+        "total_students": len(rows),
         "enrolled": enrolled,
         "pending": pending,
         "at_risk": at_risk,
