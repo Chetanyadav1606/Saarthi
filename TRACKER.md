@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 6/14 done, P0-07 next |
+| Current phase | **Phase 0 - security and correctness foundations**: 7/14 done, P0-08 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -53,14 +53,14 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 - Security and correctness foundations (6/14)
+#### Phase 0 - Security and correctness foundations (7/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
 - [x] P0-03 Self-service profile allowlist
 - [x] P0-04 Single audited role-change service
 - [x] P0-05 Access-token type + dev-token gate
 - [x] P0-06 Payment amount/signature/idempotency + enrollment gate + key removal
-- [ ] P0-07 Socket room authorization + CORS
+- [x] P0-07 Socket room authorization + CORS
 - [ ] P0-08 Two-step verification regression + file policy
 - [ ] P0-09 Route/role map sync
 - [ ] P0-10 Health cannot 500
@@ -78,6 +78,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **P0-05 evidence:** `pytest test_token_types.py -v` → 6 passed. Refresh tokens return 401 on protected HTTP routes and are refused by socket connect; `/auth/refresh` only accepts `type=refresh`; `dev-token` requires both `APP_ENV=development` and `ALLOW_DEV_TOKEN=true`.
 >
 > **P0-06 evidence:** `pytest test_payment_integrity.py -v` → 18 passed; combined P0-02…P0-06 + admin/sysadmin regression → 45 passed. `create-order` derives rupees from `fee_catalog`, rejects any client amount mismatch, and stores `amount_in_paise` only at the gateway boundary. `verify` checks signature, order ownership, currency/amount consistency, current fee due, and status; unknown orders never create a payment; replay with the same payment ID is idempotent and emits no duplicate notification. Enrollment now requires a fully paid admission fee, a `VERIFIED` document, and `APPROVED` status; the only shortcut is `APP_ENV=development` + `PAYMENT_DEMO_MODE=true`. `RAZORPAY_TEST_MODE` defaults false and the config validator rejects test/demo shortcuts outside development. The legacy `/payments/pay` mock is development-only and its admission path requires demo mode. Test keys were removed from `.env.example` and `payment_service.py`; **rotate the exposed keys in Razorpay** because they remain in local `.env` and git history. Commit `ece0bdc`.
+>
+> **P0-07 evidence:** `pytest test_socket_authorization.py -v` → 5 passed; combined P0-02…P0-07 + admin/sysadmin regression → 50 passed. `join_conversation` now resolves the socket's `user_id`, requires a matching `conversation_participants` row, and only then enters `conversation:{id}`; a non-participant receives `{ok: false}` and no room. Invalid/missing IDs are rejected before the DB query. Socket.IO CORS is `settings.CORS_ORIGINS` instead of `*`; an Engine.IO handshake from an unlisted Origin returns 400. Commit `d38f396`.
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -120,11 +122,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-07** - socket room authorization + CORS.
-2. **P0-08** - two-step verification regression + file policy.
-3. **P0-09** - route/role map sync.
+1. **P0-08** - two-step verification regression + file policy.
+2. **P0-09** - route/role map sync.
+3. **P0-10** - health cannot 500.
 
-P0-06 closed the money-path blocker. Do not deploy while the remaining socket, CSRF/config, health, and audit gaps are open.
+P0-06 closed the money-path blocker and P0-07 closed the cross-user socket room join. Do not deploy while the remaining CSRF/config, health, and audit gaps are open.
 
 ---
 
@@ -191,11 +193,12 @@ P0-06 closed the money-path blocker. Do not deploy while the remaining socket, C
 - **Token confusion is closed:** access and refresh JWTs have separate decoders (P0-05); refresh tokens only work at `/auth/refresh`, including over sockets. `dev-token` is off unless development + `ALLOW_DEV_TOKEN=true`.
 - **Payments:** `/payment` (Razorpay, rupees) is live; `/payments` (mock, paise) is legacy. `RAZORPAY_TEST_MODE` defaults false; the mock signature is accepted only when `APP_ENV=development` and test mode is explicitly enabled. Demo enrollment requires both `APP_ENV=development` and `PAYMENT_DEMO_MODE=true`; the local `.env` does not set the latter, so local payments capture but do not enroll by default. Legacy `/payments/pay` is disabled outside development and its admission path requires demo mode. The exposed test keys were removed from tracked files but remain in git history and local `.env`; rotate them in the Razorpay dashboard.
 - **Two "conversation" models:** `conversations` (AI chat) vs `message_conversations`/`messages` (human messaging). Check the table before writing a query.
+- **Socket rooms are participant-only:** `join_conversation` requires a `conversation_participants` row; socket CORS uses `settings.CORS_ORIGINS`, never `*`.
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`.
 - **Seed has only admin + student.** `john@saarthi.dev` is not seeded; create mentor/coordinator/sysadmin for the role matrix.
 - **Health is fragile:** missing `redis_client` and unbound `doc_count`; fix in P0-10 before relying on `/health`.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
-- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-06 regressions plus admin/sysadmin), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
+- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-07 regressions plus admin/sysadmin), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
 - **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
 - **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s. `rag_service.query()` swallows Chroma failures.
 - **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.
@@ -490,6 +493,8 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-03 | `ed1c6c2` | Restrict self-service profile updates | No | 2026-10-23 |
 | P0-04 | `7478b50` | Centralize audited role changes | No | 2026-10-23 |
 | P0-05 | `56408d5` | Enforce access tokens and gate dev-token | No | 2026-10-23 |
+| P0-06 | `ece0bdc` | Enforce payment integrity and enrollment gates | No | 2026-10-23 |
+| P0-07 | `d38f396` | Authorize socket room joins and scope CORS | No | 2026-10-23 |
 
 ---
 
@@ -500,3 +505,5 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-21 | Plan and tracker created. No code changed. | P0.1 — choose branch strategy (D-001) |
 | 2026-10-23 | P0-02/P0-03/P0-04 completed: registration allowlist, self-service allowlist, and one audited system-admin role service. 21 regression tests passed. | P0-05 — access-token type + `dev-token` gate |
 | 2026-10-23 | P0-05 completed: access/refresh decoders split, socket and HTTP reject refresh tokens, dev-token needs development + explicit flag. 27 regression tests passed. | P0-06 — payment integrity |
+| 2026-10-23 | P0-06 completed: server-derived amounts, ownership/signature/replay checks, and verified-doc + approval enrollment gate. 18 tests passed; 45-test combined regression green. | P0-07 — socket room authorization + CORS |
+| 2026-10-23 | P0-07 completed: `join_conversation` requires participant membership; socket CORS uses config, not `*`. 5 tests passed; 50-test combined regression green. | P0-08 — two-step verification regression + file policy |
