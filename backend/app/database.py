@@ -3,7 +3,9 @@ Database engine, session, and initialization for async SQLModel + PostgreSQL.
 Supports alembic migrations with create_all fallback.
 """
 
+import contextvars
 from sqlmodel import SQLModel
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from app.config import get_settings
@@ -45,6 +47,33 @@ async_session = sessionmaker(
     class_=AsyncSession,
     expire_on_commit=False,
 )
+
+# SQL Query Counter for dev/profiling (P0-13 / P0.3)
+_query_count_var: contextvars.ContextVar[list[int] | None] = contextvars.ContextVar("sql_query_counter", default=None)
+
+
+def reset_query_counter() -> list[int]:
+    """Reset the query counter for the current request context and return the counter container."""
+    container = [0]
+    _query_count_var.set(container)
+    return container
+
+
+def get_query_count() -> int:
+    """Return the number of SQL queries executed in the current context, or 0 if not tracked."""
+    container = _query_count_var.get()
+    return container[0] if container is not None else 0
+
+
+def _before_cursor_execute(conn, cursor, statement, parameters, context, executemany):
+    current_settings = get_settings()
+    if getattr(current_settings, "SQL_QUERY_COUNT", False):
+        container = _query_count_var.get()
+        if container is not None:
+            container[0] += 1
+
+
+event.listen(engine.sync_engine, "before_cursor_execute", _before_cursor_execute)
 
 
 async def get_session() -> AsyncSession:

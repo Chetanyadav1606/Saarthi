@@ -147,6 +147,9 @@ class Settings(BaseSettings):
     AGENT_TIMEOUT: int = 30
     MAX_AGENT_ITERATIONS: int = 5
 
+    # --- Performance & Profiling ---
+    SQL_QUERY_COUNT: bool = False
+
     @model_validator(mode="before")
     @classmethod
     def _parse_cors_origins(cls, data):
