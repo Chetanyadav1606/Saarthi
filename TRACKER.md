@@ -479,7 +479,10 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 
 | Task | Commit | Message | Pushed | Date |
 |---|---|---|---|---|
-| — | — | — | — | — |
+| P0-01 | `2aed8d3` | Resolve branch state and record clean baseline | No | 2026-10-21 |
+| P0-02 | `2062508` | Restrict public registration roles | No | 2026-10-23 |
+| P0-03 | `ed1c6c2` | Restrict self-service profile updates | No | 2026-10-23 |
+| P0-04 | `7478b50` | Centralize audited role changes | No | 2026-10-23 |
 
 ---
 
@@ -488,3 +491,4 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | Date | What happened | Next |
 |---|---|---|
 | 2026-10-21 | Plan and tracker created. No code changed. | P0.1 — choose branch strategy (D-001) |
+| 2026-10-23 | P0-02/P0-03/P0-04 completed: registration allowlist, self-service allowlist, and one audited system-admin role service. 21 regression tests passed. | P0-05 — access-token type + `dev-token` gate |
