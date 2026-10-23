@@ -24,10 +24,16 @@ class Settings(BaseSettings):
     SERVER_HOST: str = "0.0.0.0"
     SERVER_PORT: int = 8000
     API_V1_STR: str = "/api/v1"
-    CORS_ORIGINS: list = [
+    CORS_ORIGINS: list[str] = [
         "http://localhost:3000",
+        "http://localhost:3001",
+        "http://localhost:3002",
         "http://localhost:8000",
         "http://127.0.0.1:3000",
+        "http://127.0.0.1:3001",
+        "http://127.0.0.1:3002",
+        "http://192.168.0.104:3000",
+        "http://192.168.0.104:3001",
     ]
 
     # --- Database ---
@@ -37,7 +43,7 @@ class Settings(BaseSettings):
     # --- JWT ---
     JWT_SECRET_KEY: str = "change-this-in-production-use-a-strong-random-key"
     JWT_ALGORITHM: str = "HS256"
-    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60000
+    JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     JWT_REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # --- Google OAuth ---
@@ -141,18 +147,60 @@ class Settings(BaseSettings):
     AGENT_TIMEOUT: int = 30
     MAX_AGENT_ITERATIONS: int = 5
 
+    @model_validator(mode="before")
+    @classmethod
+    def _parse_cors_origins(cls, data):
+        """Allow CORS_ORIGINS to be provided as a comma-separated string or list."""
+        if isinstance(data, dict):
+            raw = data.get("CORS_ORIGINS")
+            if isinstance(raw, str):
+                origins = [o.strip() for o in raw.split(",") if o.strip()]
+                data["CORS_ORIGINS"] = origins
+        return data
+
     @model_validator(mode="after")
-    def _validate_payment_safety(self):
-        """Fail closed if local payment shortcuts leak into a deployed env."""
+    def _validate_security_and_config(self):
+        """Fail closed if insecure or local-only configurations leak into production."""
         env = (self.APP_ENV or "").strip().lower()
-        if env != "development" and self.RAZORPAY_TEST_MODE:
-            raise ValueError(
-                "RAZORPAY_TEST_MODE is only allowed when APP_ENV=development"
-            )
-        if env != "development" and self.PAYMENT_DEMO_MODE:
-            raise ValueError(
-                "PAYMENT_DEMO_MODE is only allowed when APP_ENV=development"
-            )
+
+        # Normalise CORS_ORIGINS if string
+        if isinstance(self.CORS_ORIGINS, str):
+            self.CORS_ORIGINS = [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
+
+        if env != "development":
+            # 1. JWT secret key must not be default, empty, or too short
+            default_secret = "change-this-in-production-use-a-strong-random-key"
+            if not self.JWT_SECRET_KEY or self.JWT_SECRET_KEY.strip() == default_secret:
+                raise ValueError("JWT_SECRET_KEY must be changed from the default value outside development")
+            if len(self.JWT_SECRET_KEY.strip()) < 16:
+                raise ValueError("JWT_SECRET_KEY must be at least 16 characters outside development")
+
+            # 2. Access token expiry must be bounded (default 60m, must be 1-1440m)
+            if self.JWT_ACCESS_TOKEN_EXPIRE_MINUTES <= 0 or self.JWT_ACCESS_TOKEN_EXPIRE_MINUTES > 1440:
+                raise ValueError("JWT_ACCESS_TOKEN_EXPIRE_MINUTES must be between 1 and 1440 minutes outside development")
+
+            # 3. Razorpay test mode & demo enrollment shortcuts forbidden
+            if self.RAZORPAY_TEST_MODE:
+                raise ValueError("RAZORPAY_TEST_MODE is only allowed when APP_ENV=development")
+            if self.PAYMENT_DEMO_MODE:
+                raise ValueError("PAYMENT_DEMO_MODE is only allowed when APP_ENV=development")
+
+            # 4. Dev token shortcut forbidden
+            if self.ALLOW_DEV_TOKEN:
+                raise ValueError("ALLOW_DEV_TOKEN is only allowed when APP_ENV=development")
+
+            # 5. CORS origins must be explicit, non-empty, non-wildcard, and not local/LAN IPs
+            if not self.CORS_ORIGINS:
+                raise ValueError("CORS_ORIGINS must be configured with explicit origins outside development")
+            if any(o.strip() == "*" for o in self.CORS_ORIGINS):
+                raise ValueError("Wildcard CORS origins ('*') are not allowed outside development")
+            if any("192.168." in o or "localhost" in o or "127.0.0.1" in o for o in self.CORS_ORIGINS):
+                raise ValueError("Local and LAN origins are not allowed in CORS_ORIGINS outside development")
+        else:
+            # In development, ensure FRONTEND_URL is included in CORS_ORIGINS if set
+            if self.FRONTEND_URL and self.FRONTEND_URL not in self.CORS_ORIGINS:
+                self.CORS_ORIGINS.append(self.FRONTEND_URL)
+
         return self
 
     class Config:

@@ -51,7 +51,7 @@ npx playwright test
 - **Socket.IO** (`/ws`, wired in `main.py` as `socketio.ASGIApp`): token-based auth, rooms per user (`user:{id}`). NOTE: `app` is wrapped — no `.routes` attr; use TestClient/openapi for route checks.
 - **Document states**: `UPLOADED` → `PROCESSING` → `EXTRACTION_COMPLETED` / `FAILED` → `VERIFIED` / `REJECTED`.
 - **Two-step verification (do NOT regress)**: mentor "accept" records `verification_details.mentor_review` and leaves status untouched — only the admin verify endpoint sets `VERIFIED`. Mentor reject still sets `REJECTED`.
-- **Middlewares**: `RateLimitMiddleware` (200 req/60s), `CSRFMiddleware` (double-submit cookies).
+- **Middlewares**: `RateLimitMiddleware` (200 req/60s), `CSRFMiddleware` (Origin/Referer check, fail-closed in production; no double-submit cookies per A-05).
 - **Audit logging** (`services/core/audit_service.py` + `audit_logs` table): wired into login success/failure, register, document verify/review, role changes, user deletes. `GET /sysadmin/audit` returns `{logs, total}`.
 - **Auth rules**: public `/auth/register` allowlists `{student, mentor, department_coordinator}` only (403 otherwise) + 8–16 char passwords with uppercase, digit, and special char. Admin/system_admin accounts come from seed or `/sysadmin/users/{id}/role`.
 - **Global exception handler** (`main.py`): logs traceback, returns 500 with detail only when `APP_ENV=development`.

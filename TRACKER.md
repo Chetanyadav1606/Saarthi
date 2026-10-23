@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-10-23 |
-| Current phase | **Phase 0 - security and correctness foundations**: 9/14 done, P0-10 next |
+| Current phase | **Phase 0 - security and correctness foundations**: 11/14 done, P0-12 next |
 | Next milestone | Phase 0 exit: security suite green + five-role matrix + baseline probe |
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
@@ -53,7 +53,7 @@ cd frontend; npm run lint; npm run build
 
 Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked · `[-]` deferred.
 
-#### Phase 0 - Security and correctness foundations (9/14)
+#### Phase 0 - Security and correctness foundations (10/14)
 - [x] P0-01 Resolve branch/working tree; freeze source pack
 - [x] P0-02 Registration role allowlist
 - [x] P0-03 Self-service profile allowlist
@@ -63,8 +63,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - [x] P0-07 Socket room authorization + CORS
 - [x] P0-08 Two-step verification regression + file policy
 - [x] P0-09 Route/role map sync
-- [ ] P0-10 Health cannot 500
-- [ ] P0-11 CSRF + config fail-closed
+- [x] P0-10 Health cannot 500
+- [x] P0-11 CSRF + config fail-closed
 - [ ] P0-12 Audit coverage for staff mutations
 - [ ] P0-13 `perf_probe.py` + SQL query counter
 - [ ] P0-14 Dev role/volume seed + baseline + PERF_LOG
@@ -84,6 +84,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **P0-08 evidence:** `pytest test_document_verification.py -v` → 6 passed; combined P0-02…P0-08 + admin/sysadmin regression → 56 passed. Mentor accept records `verification_details.mentor_review` and leaves `status`/`verified_by` untouched; mentor reject still sets `REJECTED`; only the admin `PATCH /documents/{id}/verify` sets `VERIFIED`. Extraction stops at `EXTRACTION_COMPLETED` even at 100% confidence, so no auto-verification remains. `PATCH /coordinator/students/{id}/status` returns 403 for `DOCUMENTS_VERIFIED`/`ENROLLED` (including lowercase input) while screening transitions still work. Shared policy: `/documents/{id}` and `/documents/{id}/file` allow only the owning student or admin/system admin; mentors use the assigned-student route and are denied on the general route; coordinators and other students get 403. Commit `6647fec`.
 >
 > **P0-09 evidence:** `npm run check:routes` → `Route/role map OK: 5 roles, 45 role-route entries`; `npm run lint` → 0 errors (3 pre-existing warnings); `npm run build` → 43 routes generated. `ROLE_ROUTES` now includes `/mentor/schedule` and `/system-admin/permissions`. `AppShell` redirects with `getDashboardByRole`; wrappers are role-exclusive and also enforce `ROLE_ROUTES`, so student pages are student-only, admin pages admin-only, and staff can no longer preview student routes. `/messages`, `/profile`, and `/settings` use `withProtectedRoute`; all admin pages and `/payment` are wrapped. `Sidebar` filters items through `isRouteAuthorized` and only shows the `/chat` Help link to students. `/mentor/schedule` is a labelled placeholder with no fake meetings or backend call. The route-map guard checks `NAV_CONFIG` hrefs, page files, shared-route role sets, cross-role prefix leakage, and wrapper exports. Commit `5d5d12b`.
+>
+> **P0-10 evidence:** `pytest test_health.py -v` → 7 passed; combined P0-02…P0-10 regression → 63 passed. `/api/v1/health` now runs DB/Redis/Ollama/Chroma probes concurrently with `HEALTH_PROBE_TIMEOUT_SECONDS` (3s default); each failure or timeout returns a structured entry and HTTP 200 `degraded`, never `NameError`/500. `/api/v1/chat/health` bounds Ollama, Chroma and graph probes the same way and adds an overall `status`. `redis_client` now exists (optional, closed on shutdown), and the lifespan initializes `doc_count = None` before the vector probe so a Chroma failure cannot raise `UnboundLocalError`. Tests cover DB, Redis, Chroma, graph and slow-Ollama failures plus the startup path. Commit `fb0abb5`.
+>
+> **P0-11 evidence:** `pytest test_csrf_and_config.py -v` → 21 passed; `pytest test_payment_integrity.py -v` → 18 passed; fast gates → 5 passed. `Settings` fails closed outside development when `JWT_SECRET_KEY` is default or <16 chars, `JWT_ACCESS_TOKEN_EXPIRE_MINUTES` is <=0 or >1440, `RAZORPAY_TEST_MODE` or `PAYMENT_DEMO_MODE` or `ALLOW_DEV_TOKEN` is true, or `CORS_ORIGINS` is empty, wildcard, or contains local/LAN origins. Access token expiry defaults to 60 minutes. `CSRFMiddleware` enforces Origin/Referer allowlist on state-changing methods (POST/PUT/PATCH/DELETE), prevents Referer subdomain/prefix hijacking, bypasses safe methods (GET/HEAD/OPTIONS/TRACE) and public auth/docs endpoints, and fails closed in production when both Origin and Referer are absent while allowing absent headers in development. Commit `13ccc05`.
 
 ### Wave 1 — Boot and per-request quick wins (0/10)
 - [ ] W1-01 Lazy PaddleOCR · [ ] W1-02 Async Ollama probe · [ ] W1-03 `SQL_ECHO` off by default
@@ -126,11 +130,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **P0-10** - health cannot 500.
-2. **P0-11** - CSRF + config fail-closed.
-3. **P0-12** - audit coverage.
+1. **P0-12** - audit coverage.
+2. **P0-13** - performance probe.
+3. **P0-14** - dev role/volume seed + baseline + PERF_LOG.
 
-P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, and P0-09 closed cross-role route previews. Do not deploy while the remaining CSRF/config, health, and audit gaps are open.
+P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room join, P0-08 closed the document-verification/file-access bypasses, P0-09 closed cross-role route previews, P0-10 made health probes bounded, and P0-11 closed CSRF and config fail-closed gaps. Do not deploy while the remaining audit and volume seed gaps are open.
 
 ---
 
@@ -202,9 +206,9 @@ P0-06 closed the money-path blocker, P0-07 closed the cross-user socket room joi
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`. Extraction never auto-verifies.
 - **Document access is policy-checked:** general `/documents/{id}` and `/file` allow the owner or admin/system admin; mentors use `/mentor/students/{student_id}/documents/{doc_id}/file` and must be assigned; coordinators have no direct document route.
 - **Seed has only admin + student.** `john@saarthi.dev` is not seeded; create mentor/coordinator/sysadmin for the role matrix.
-- **Health is fragile:** missing `redis_client` and unbound `doc_count`; fix in P0-10 before relying on `/health`.
+- **Health is bounded, not split:** `/health` probes every dependency with a timeout and returns `degraded` instead of 500; a cheap liveness/readiness split is still planned for W1-06.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
-- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-08 regressions plus admin/sysadmin), a frontend route-map guard (`npm run check:routes`), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
+- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-10 regressions plus admin/sysadmin), a frontend route-map guard (`npm run check:routes`), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
 - **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
 - **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s. `rag_service.query()` swallows Chroma failures.
 - **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.
@@ -503,6 +507,8 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | P0-07 | `d38f396` | Authorize socket room joins and scope CORS | No | 2026-10-23 |
 | P0-08 | `6647fec` | Enforce two-step verification and document access policy | No | 2026-10-23 |
 | P0-09 | `5d5d12b` | Sync route and role maps | No | 2026-10-23 |
+| P0-10 | `fb0abb5` | Bound health probes and never 500 | No | 2026-10-23 |
+| P0-11 | `13ccc05` | Enforce fail-closed CSRF and production configuration | No | 2026-10-23 |
 
 ---
 
@@ -517,3 +523,5 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | P0-07 completed: `join_conversation` requires participant membership; socket CORS uses config, not `*`. 5 tests passed; 50-test combined regression green. | P0-08 — two-step verification regression + file policy |
 | 2026-10-23 | P0-08 completed: extraction never auto-verifies, mentor accept only records a recommendation, admin verify is the only `VERIFIED` path, coordinator `DOCUMENTS_VERIFIED`/`ENROLLED` transitions are blocked, and document/file access is shared-policy checked per role. 6 tests passed; 56-test combined regression green. | P0-09 — route/role map sync |
 | 2026-10-23 | P0-09 completed: `ROLE_ROUTES` includes schedule/permissions, wrappers are role-exclusive and route-map enforced, shared pages use `withProtectedRoute`, admin pages and payment are wrapped, sidebar items are filtered, and `/mentor/schedule` is an honest placeholder. Route-map guard, lint, and production build green. | P0-10 — health cannot 500 |
+| 2026-10-23 | P0-10 completed: health probes are concurrent and bounded, Redis has a real optional client, `doc_count` is initialized before the vector probe, and both health endpoints return structured degraded status instead of 500. 7 tests passed; 63-test combined regression green. | P0-11 — CSRF + config fail-closed |
+| 2026-10-23 | P0-11 completed: production config fails closed on default secret, invalid token expiry, payment shortcuts, dev-token, wildcard/empty/local CORS; access token expiry defaults to 60m; CSRFMiddleware fails closed without Origin/Referer in production and prevents Referer hijacking. 21 tests passed; fast gates and payment suites green. | P0-12 — audit coverage for staff mutations |

@@ -158,7 +158,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | POST | `/chat` | SCR-06, SCR-09 | auth | LangGraph supervisor; deterministic; one response |
 | POST | `/chat/direct` | — | auth | **Debug only**; bypasses the graph (A-26) |
 | POST | `/chat/search` | SCR-09 | auth | Knowledge search with sources |
-| GET | `/chat/health` | SCR-41 | public | Ollama/vector/graph health; deepest check |
+| GET | `/chat/health` | SCR-41 | public | Bounded Ollama/vector/graph probes; returns `healthy` or `degraded`, never 500 |
 
 ## 13. Knowledge — `/knowledge` (8)
 
@@ -263,7 +263,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | Method | Path | Screen | Guard | Notes |
 |---|---|---|---|---|
 | GET | `/` | SCR-01 | public | Service welcome |
-| GET | `/api/v1/health` | SCR-36, SCR-41 | public | Full probe today; kept as alias after split |
+| GET | `/api/v1/health` | SCR-36, SCR-41 | public | Concurrent bounded DB/Redis/Ollama/Chroma probes; `degraded` instead of 500; kept as alias after split |
 
 ---
 

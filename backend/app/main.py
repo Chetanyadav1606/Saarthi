@@ -176,17 +176,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        settings.FRONTEND_URL,
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:3002",
-        "http://192.168.0.104:3000",
-        "http://192.168.0.104:3001",
-    ],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
@@ -200,17 +190,11 @@ from app.middleware.csrf import CSRFMiddleware
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(AdminAuditMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
-app.add_middleware(CSRFMiddleware, allowed_origins=[
-        settings.FRONTEND_URL,
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:3002",
-        "http://192.168.0.104:3000",
-        "http://192.168.0.104:3001",
-])
+app.add_middleware(
+    CSRFMiddleware,
+    allowed_origins=settings.CORS_ORIGINS,
+    app_env=settings.APP_ENV,
+)
 
 
 @app.middleware("http")

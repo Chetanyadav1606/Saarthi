@@ -503,6 +503,8 @@ def test_production_config_rejects_test_mode_and_demo_mode():
         Settings(
             _env_file=None,
             APP_ENV="production",
+            JWT_SECRET_KEY="production-secret-with-sufficient-entropy-12345",
+            CORS_ORIGINS=["https://saarthi.dev"],
             RAZORPAY_TEST_MODE=True,
             PAYMENT_DEMO_MODE=False,
         )
@@ -511,6 +513,8 @@ def test_production_config_rejects_test_mode_and_demo_mode():
         Settings(
             _env_file=None,
             APP_ENV="production",
+            JWT_SECRET_KEY="production-secret-with-sufficient-entropy-12345",
+            CORS_ORIGINS=["https://saarthi.dev"],
             RAZORPAY_TEST_MODE=False,
             PAYMENT_DEMO_MODE=True,
         )
@@ -518,6 +522,8 @@ def test_production_config_rejects_test_mode_and_demo_mode():
     Settings(
         _env_file=None,
         APP_ENV="production",
+        JWT_SECRET_KEY="production-secret-with-sufficient-entropy-12345",
+        CORS_ORIGINS=["https://saarthi.dev"],
         RAZORPAY_TEST_MODE=False,
         PAYMENT_DEMO_MODE=False,
     )
