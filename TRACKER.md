@@ -104,10 +104,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >   - Waterfall: first API call starts at 271–415 ms; last API response lands at 415–673 ms.
 >   - Query counts were identical across 5 runs; latency is not reproducible within 10% on this laptop (re-scoped, §4).
 
-### Wave 1 — Boot and per-request quick wins (6/10)
+### Wave 1 — Boot and per-request quick wins (7/10)
 - [x] W1-01 Lazy PaddleOCR · [x] W1-02 Async Ollama probe · [x] W1-03 `SQL_ECHO` off by default
 - [x] W1-04 Commit only on mutations · [x] W1-05 O(1) trailing-slash lookup · [x] W1-06 Health live/ready
-- [ ] W1-07 Batch startup seeding · [ ] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
+- [x] W1-07 Batch startup seeding · [ ] W1-08 Cache Chroma handle · [ ] W1-09 Move blocking startup work
 - [ ] W1-10 Cold-start measurement
 
 > **W1-01 evidence:** `pytest test_lazy_ocr.py -v` → 6 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. `OCRService.__init__` no longer imports or initializes PaddleOCR at module import. In a clean process, `import app.main` now leaves both `paddleocr` and `paddle` completely unimported in `sys.modules`, dropping Python cold import time from 13.48 s to 8.18 s (>5.3 s savings) and eliminating 98 protobuf deprecation warnings during test collection. Born-digital Tier-0 extraction remains uninitialized; real OCR on scanned fixtures (e.g. `HSC_Result.pdf`) triggers thread-safe `_ensure_engine()` on demand and extracts all fields with full fidelity.
@@ -120,7 +120,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W1-05 evidence:** `pytest test_trailing_slash.py -v` → 5 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced the per-request 154-route regex scan in `normalize_trailing_slash` middleware with a startup-built `frozenset` of normalised static paths and precompiled parameterized tuples (`init_route_cache`). Requests to static routes perform O(1) set membership lookups with 0 regex evaluations. Both `/api/v1/health` and `/api/v1/health/` return 200 without Starlette 307 redirects, preventing authorization header stripping across proxy hops. Commit `95e82c1`.
 >
-> **W1-06 evidence:** `pytest test_health.py -v` → 10 passed; combined with fast gates → 20 passed; `ruff check` on modified files → 0 errors. Separated health into cheap liveness probe `GET /api/v1/health/live` (<20ms, zero dependency I/O) and dependency-checking readiness probe `GET /api/v1/health/ready` (bounded DB/Redis/Ollama/Chroma checks). Kept `/api/v1/health` as backward-compatible alias and registered `/health`, `/health/live`, `/health/ready` aliases. Clamped Redis health check timeout to fail fast (`min(1.0, probe_timeout())`) when Redis is absent rather than stalling for 3 seconds.
+> **W1-06 evidence:** `pytest test_health.py -v` → 10 passed; combined with fast gates → 20 passed; `ruff check` on modified files → 0 errors. Separated health into cheap liveness probe `GET /api/v1/health/live` (<20ms, zero dependency I/O) and dependency-checking readiness probe `GET /api/v1/health/ready` (bounded DB/Redis/Ollama/Chroma checks). Kept `/api/v1/health` as backward-compatible alias and registered `/health`, `/health/live`, `/health/ready` aliases. Clamped Redis health check timeout to fail fast (`min(1.0, probe_timeout())`) when Redis is absent rather than stalling for 3 seconds. Commit `b852d80`.
+>
+> **W1-07 evidence:** `pytest test_batch_seeding.py -v` → 3 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Batched `KnowledgeService.ingest_default_faqs` and `re_embed_existing` into a single `SELECT` query for existing question texts, chunked ChromaDB additions (50 items/batch), and bulk SQLModel insert (`session.add_all()`). Seeding 75 FAQs on an empty DB dropped from 75 individual SELECTs and 75 Chroma add operations down to 1 SQL SELECT and 2 embed calls (well within the ≤5 SQL and ≤3 embed calls gate). On already-seeded DBs, re-check takes exactly 1 query and 0 embed calls.
 
 ### Wave 2 — Query budgets, caching, pagination (0/11)
 - [ ] W2-01 Admin dashboard aggregate · [ ] W2-02 Applications join · [ ] W2-03 All-documents join
@@ -303,7 +305,7 @@ $ git log -1 --oneline working-ocr
 | P1.6 | Fix `redis_client` import | `[ ]` | — | `/health` payload |
 | P1.7 | Fix unbound `doc_count` | `[ ]` | — | simulated failure log |
 | P1.8 | `health/live` + `health/ready` | `[x]` | pending | `test_health.py` 10 passed; liveness <20ms, readiness bounded |
-| P1.9 | Batch startup seeding | `[ ]` | — | query/embed counts |
+| P1.9 | Batch startup seeding | `[x]` | pending | `test_batch_seeding.py` 3 passed; 1 SQL query, 2 embed calls |
 | P1.10 | Cache Chroma collection handle | `[ ]` | — | query path trace |
 | P1.11 | OpenAPI/route-build caching | `[-]` | — | Dropped — revisit only if P0.4 shows it matters |
 
