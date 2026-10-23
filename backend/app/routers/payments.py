@@ -19,6 +19,7 @@ from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.config import get_settings
 from app.database import get_session
 from app.middleware.auth import get_current_user
 from app.models.user import User, UserRole, AdmissionStatus
@@ -31,6 +32,7 @@ from app.services.fees import fee_catalog
 from app.services.fees.receipt_pdf import build_receipt_pdf
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
@@ -93,9 +95,24 @@ async def pay_fee(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Pseudo-pay a fee. Always succeeds. Admission payment confirms admission."""
+    """Pseudo-pay a fee. This legacy mock surface is local-development only."""
+    if (settings.APP_ENV or "").strip().lower() != "development":
+        raise HTTPException(
+            status_code=410,
+            detail="Legacy mock payment flow is disabled outside development",
+        )
+
     if not fee_catalog.is_valid_fee_type(body.fee_type):
         raise HTTPException(status_code=400, detail="Unknown fee type")
+
+    if body.fee_type == "admission" and not settings.PAYMENT_DEMO_MODE:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Admission enrollment requires verified documents and admin "
+                "approval; the payment demo shortcut is disabled"
+            ),
+        )
 
     semester_based = fee_catalog.is_semester_based(body.fee_type)
 

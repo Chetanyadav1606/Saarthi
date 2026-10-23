@@ -21,7 +21,7 @@ from app.schemas.payment import (
     VerifyPaymentResponse,
     FeeSummaryResponse,
 )
-from app.services.payment_service import payment_service
+from app.services.payment_service import PaymentError, payment_service
 
 router = APIRouter(prefix="/payment", tags=["Fee Payment & Razorpay"])
 
@@ -42,14 +42,20 @@ async def create_payment_order(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Create a new Razorpay order for online fee payment."""
-    order = await payment_service.create_order(
-        session=session,
-        user=current_user,
-        amount_in_rupees=request.amount,
-        fee_type=request.fee_type,
-        notes=request.notes,
-    )
+    """Create a new Razorpay order after validating the server-derived amount."""
+    try:
+        order = await payment_service.create_order(
+            session=session,
+            user=current_user,
+            amount_in_rupees=request.amount,
+            fee_type=request.fee_type,
+            notes=request.notes,
+        )
+    except PaymentError as exc:
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail=exc.message,
+        ) from exc
     return CreateOrderResponse(**order)
 
 
@@ -60,8 +66,8 @@ async def verify_payment(
     current_user: User = Depends(get_current_user),
 ):
     """
-    Verify Razorpay payment signature, mark fee payment captured,
-    complete fee task, and enroll student.
+    Verify Razorpay signature, validate order ownership/amount/status, mark the
+    fee payment captured, and enroll only when the enrollment gate allows it.
     """
     res = await payment_service.verify_and_capture_payment(
         session=session,
@@ -72,7 +78,10 @@ async def verify_payment(
         payment_method=request.payment_method,
     )
     if not res.get("success"):
-        raise HTTPException(status_code=400, detail=res.get("message", "Payment verification failed"))
+        raise HTTPException(
+            status_code=res.get("status_code", 400),
+            detail=res.get("message", "Payment verification failed"),
+        )
     return VerifyPaymentResponse(**res)
 
 

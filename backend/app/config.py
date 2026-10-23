@@ -4,6 +4,7 @@ Loads environment variables from .env file.
 """
 
 from typing import Optional
+from pydantic import model_validator
 from pydantic_settings import BaseSettings
 from functools import lru_cache
 
@@ -86,7 +87,12 @@ class Settings(BaseSettings):
     # --- Razorpay Payment Gateway ---
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
-    RAZORPAY_TEST_MODE: bool = True
+    # The mock-signature bypass is local-only; production must use live HMAC
+    # verification. Keep this false unless the local mock checkout is needed.
+    RAZORPAY_TEST_MODE: bool = False
+    # The demo enrollment shortcut (payment alone -> ENROLLED) is deliberately
+    # separate from test-mode signatures and is only valid in development.
+    PAYMENT_DEMO_MODE: bool = False
 
     # --- VLM ---
     VLM_ENABLED: bool = True
@@ -131,6 +137,20 @@ class Settings(BaseSettings):
     LANGGRAPH_DEBUG: bool = False
     AGENT_TIMEOUT: int = 30
     MAX_AGENT_ITERATIONS: int = 5
+
+    @model_validator(mode="after")
+    def _validate_payment_safety(self):
+        """Fail closed if local payment shortcuts leak into a deployed env."""
+        env = (self.APP_ENV or "").strip().lower()
+        if env != "development" and self.RAZORPAY_TEST_MODE:
+            raise ValueError(
+                "RAZORPAY_TEST_MODE is only allowed when APP_ENV=development"
+            )
+        if env != "development" and self.PAYMENT_DEMO_MODE:
+            raise ValueError(
+                "PAYMENT_DEMO_MODE is only allowed when APP_ENV=development"
+            )
+        return self
 
     class Config:
         env_file = ".env"

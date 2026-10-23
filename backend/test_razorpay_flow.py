@@ -10,10 +10,12 @@ import sys
 os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 
 from sqlmodel import select
+from app.config import get_settings
 from app.database import async_session
 from app.models.user import User, UserRole
-from app.models.payment import FeePayment, PaymentStatus
 from app.services.payment_service import payment_service, TOTAL_ADMISSION_FEE
+
+settings = get_settings()
 
 
 async def run_tests():
@@ -44,20 +46,24 @@ async def run_tests():
         assert summary['total_due'] == TOTAL_ADMISSION_FEE, "Total due mismatch"
         assert len(summary['fee_breakdown']) == 7, "Breakdown items mismatch"
 
-        # 3. Create Order
+        # 3. Create Order (the server derives this amount from the catalogue)
         print("\n--- Create Order ---")
+        amount = summary["amount_pending"]
+        if amount <= 0:
+            print("Student has no outstanding admission fee; skipping order test.")
+            return True
         order = await payment_service.create_order(
             session=session,
             user=student,
-            amount_in_rupees=25000,
-            fee_type="admission_installment_1",
+            amount_in_rupees=amount,
+            fee_type="admission_full",
             notes={"test": "true"},
         )
         await session.commit()
         print(f"Order ID: {order['order_id']}")
         print(f"Amount: {order['amount']} INR ({order['amount_in_paise']} paise)")
         print(f"Receipt: {order['receipt']}")
-        assert order['amount'] == 25000
+        assert order['amount'] == amount
         assert order['order_id'] is not None
 
         # 4. Cryptographic HMAC Signature Test
@@ -65,24 +71,35 @@ async def run_tests():
         test_order_id = order['order_id']
         test_payment_id = "pay_test_999888777"
         
-        # Test valid signature (mock/test signature)
-        valid_mock = payment_service.verify_signature(test_order_id, test_payment_id, "test_signature")
+        # Test the local mock signature only when test mode is explicitly on.
+        valid_mock = payment_service.verify_signature(
+            test_order_id, test_payment_id, "test_signature"
+        )
         print(f"Mock signature verification: {valid_mock}")
-        assert valid_mock is True
+        if settings.APP_ENV == "development" and settings.RAZORPAY_TEST_MODE:
+            assert valid_mock is True
 
-        # Test real HMAC generation & verification
-        import hmac, hashlib
-        real_sig = hmac.new(
-            payment_service.key_secret.encode("utf-8"),
-            f"{test_order_id}|{test_payment_id}".encode("utf-8"),
-            hashlib.sha256,
-        ).hexdigest()
-        hmac_valid = payment_service.verify_signature(test_order_id, test_payment_id, real_sig)
-        print(f"Real HMAC signature verification: {hmac_valid}")
-        assert hmac_valid is True
+        # Test real HMAC generation & verification when a secret is configured.
+        signature = "test_signature"
+        if payment_service.key_secret:
+            import hashlib
+            import hmac
+
+            signature = hmac.new(
+                payment_service.key_secret.encode("utf-8"),
+                f"{test_order_id}|{test_payment_id}".encode("utf-8"),
+                hashlib.sha256,
+            ).hexdigest()
+            hmac_valid = payment_service.verify_signature(
+                test_order_id, test_payment_id, signature
+            )
+            print(f"Real HMAC signature verification: {hmac_valid}")
+            assert hmac_valid is True
 
         # Test invalid signature
-        invalid = payment_service.verify_signature(test_order_id, test_payment_id, "wrong_signature")
+        invalid = payment_service.verify_signature(
+            test_order_id, test_payment_id, "wrong_signature"
+        )
         print(f"Invalid signature verification: {invalid}")
         assert invalid is False
 
@@ -93,7 +110,7 @@ async def run_tests():
             user=student,
             order_id=test_order_id,
             payment_id=test_payment_id,
-            signature=real_sig,
+            signature=signature,
             payment_method="upi",
         )
         await session.commit()
@@ -107,7 +124,7 @@ async def run_tests():
         print("\n--- Updated Fee Summary ---")
         print(f"Amount Paid: INR {updated_summary['amount_paid']}")
         print(f"Amount Pending: INR {updated_summary['amount_pending']}")
-        assert updated_summary['amount_paid'] >= 25000
+        assert updated_summary['amount_paid'] >= amount
 
         print("\n==================================================")
         print("ALL RAZORPAY TESTS PASSED SUCCESSFULLY!")

@@ -27,7 +27,14 @@ import httpx
 from app.main import app
 from app.services.ocr.image_quality import check_document_bytes_quality
 from app.services.duplicate_detector import compute_perceptual_hash
+from app.services import payment_service as payment_service_module
 from app.services.payment_service import payment_service, TOTAL_ADMISSION_FEE
+
+# This walkthrough intentionally exercises the local demo shortcut. Production
+# enrollment gating (verified documents + admin approval) is covered by
+# test_payment_integrity.py.
+payment_service_module.settings.PAYMENT_DEMO_MODE = True
+payment_service_module.settings.RAZORPAY_TEST_MODE = True
 
 
 async def run_lifecycle():
@@ -175,30 +182,37 @@ async def run_lifecycle():
         print(f"  [OK] Fee summary: Total Due = INR {fee_sum['total_due']}, Pending = INR {fee_sum['amount_pending']}")
         assert fee_sum["total_due"] == TOTAL_ADMISSION_FEE
 
-        # Create Razorpay order for Installment 1 (25,000 INR)
+        # Pay the full server-derived pending balance.
+        amount = fee_sum["amount_pending"]
+        assert amount > 0, "Expected a pending admission fee balance"
         order_res = await client.post(
             "/api/v1/payment/create-order",
             json={
-                "amount": 25000,
-                "fee_type": "admission_installment_1",
+                "amount": amount,
+                "fee_type": "admission_full",
                 "notes": {"source": "e2e_test"},
             },
             headers=student_headers,
         )
         assert order_res.status_code == 200, f"Create order failed: {order_res.text}"
         order_data = order_res.json()
+        assert order_data["amount"] == amount
         order_id = order_data["order_id"]
         receipt_num = order_data["receipt"]
         print(f"  [OK] Order created: {order_id} (Receipt: {receipt_num})")
 
-        # Generate HMAC-SHA256 signature simulating Razorpay checkout success
+        # Generate HMAC-SHA256 signature simulating Razorpay checkout success.
+        # With no local key configured, use the explicit development mock.
         test_payment_id = f"pay_test_{uuid.uuid4().hex[:12]}"
-        signature_payload = f"{order_id}|{test_payment_id}"
-        expected_signature = hmac.new(
-            key=payment_service.key_secret.encode("utf-8"),
-            msg=signature_payload.encode("utf-8"),
-            digestmod=hashlib.sha256,
-        ).hexdigest()
+        if payment_service.key_secret:
+            signature_payload = f"{order_id}|{test_payment_id}"
+            expected_signature = hmac.new(
+                key=payment_service.key_secret.encode("utf-8"),
+                msg=signature_payload.encode("utf-8"),
+                digestmod=hashlib.sha256,
+            ).hexdigest()
+        else:
+            expected_signature = "test_signature"
 
         # Verify payment
         verify_pay_res = await client.post(
@@ -216,7 +230,7 @@ async def run_lifecycle():
         assert verify_pay_data["success"] is True, "Expected verification success to be True"
         assert verify_pay_data["admission_status"] == "ENROLLED", "Expected student admission status to be ENROLLED"
         assert str(verify_pay_data["stage"]).lower() == "orientation", "Expected onboarding stage to be orientation"
-        assert verify_pay_data["amount_paid"] == 25000, "Expected amount paid to be 25000"
+        assert verify_pay_data["amount_paid"] == amount, "Expected amount paid to match the server-derived fee"
         receipt_num = verify_pay_data["receipt_number"]
         print(f"  [OK] Cryptographic signature verified: Admission Status = {verify_pay_data['admission_status']}")
         print(f"  [OK] Official Receipt generated: {receipt_num}")

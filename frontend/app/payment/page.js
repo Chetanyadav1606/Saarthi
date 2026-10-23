@@ -59,7 +59,7 @@ export default function PaymentPage() {
     try {
       const order = await paymentApi.createOrder(amount, feeType)
 
-      if (typeof window !== 'undefined' && window.Razorpay) {
+      if (typeof window !== 'undefined' && window.Razorpay && order.key_id) {
         const options = {
           key: order.key_id,
           amount: order.amount_in_paise,
@@ -77,7 +77,7 @@ export default function PaymentPage() {
               })
               setMessage({
                 type: 'success',
-                text: res.message || 'Payment confirmed! You are now enrolled.',
+                text: res.message || 'Payment recorded successfully.',
                 receiptNumber: res.receipt_number,
               })
               await loadSummary()
@@ -113,7 +113,7 @@ export default function PaymentPage() {
         })
         setMessage({
           type: 'success',
-          text: res.message || 'Test payment successful! Enrollment confirmed.',
+          text: res.message || 'Test payment recorded successfully.',
           receiptNumber: res.receipt_number,
         })
         await loadSummary()
@@ -144,7 +144,8 @@ export default function PaymentPage() {
     )
   }
 
-  const isEnrolled = summary?.admission_status === 'ENROLLED' || summary?.is_fully_paid
+  // A paid fee is not the same as enrollment; only the server-set status counts.
+  const isEnrolled = summary?.admission_status === 'ENROLLED'
   const latestPayment = summary?.payment_history?.find(p => p.status === 'captured')
 
   return (

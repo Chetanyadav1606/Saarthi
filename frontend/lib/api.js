@@ -403,7 +403,7 @@ export const payments = {
 
 export const payment = {
   summary: () => api.get('/payment/summary'),
-  createOrder: (amount, feeType = 'admission_fee', notes = {}) =>
+  createOrder: (amount, feeType = 'admission_full', notes = {}) =>
     api.post('/payment/create-order', { amount, fee_type: feeType, notes }),
   verifyPayment: (data) => api.post('/payment/verify', data),
   getReceiptUrl: (paymentId) => `${API_BASE}/payment/receipt/${paymentId}`,
