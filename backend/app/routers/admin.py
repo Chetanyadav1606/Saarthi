@@ -1350,16 +1350,19 @@ async def admin_list_all_documents(
     _admin: User = Depends(require_admin),
 ):
     """List ALL documents across all students with student info (admin only)."""
-    stmt = select(Document).order_by(Document.created_at.desc())
+    stmt = (
+        select(Document, User)
+        .outerjoin(User, Document.user_id == User.id)
+        .order_by(Document.created_at.desc())
+    )
     if status:
-        stmt = stmt.where(Document.status == status)
+        stmt = stmt.where(Document.status == status.lower())
     stmt = stmt.offset(skip).limit(limit)
     result = await session.execute(stmt)
-    docs = result.scalars().all()
+    rows = result.all()
 
     out = []
-    for doc in docs:
-        student = await session.get(User, doc.user_id)
+    for doc, student in rows:
         out.append({
             "id": str(doc.id),
             "original_filename": doc.original_filename,

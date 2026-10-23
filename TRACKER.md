@@ -133,8 +133,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W1-10 evidence:** `python scripts/measure_cold_start.py` measures module import time (4.62 s vs 17.3 s baseline, >73% reduction), lifespan startup (3.99 s), liveness probe latency (34.8 ms HTTP 200), and total time to live 200 (7.73–8.64 s vs 31.4 s median baseline, meeting the ≤8s target with Ollama down). Documented single-worker constraint (`--workers 1`) in `docs/SETUP.md` and `docs/PERF_LOG.md` (covering in-process rate limiter, local Chroma handle, Starlette background tasks, and in-process Socket.IO manager). Wave 1 exit targets met.
 
 
-### Wave 2 — Query budgets, caching, pagination (2/11)
-- [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [ ] W2-03 All-documents join
+### Wave 2 — Query budgets, caching, pagination (3/11)
+- [x] W2-01 Admin dashboard aggregate · [x] W2-02 Applications join · [x] W2-03 All-documents join
 - [ ] W2-04 Mentor stats aggregate · [ ] W2-05 Cache service · [ ] W2-06 Cache dashboard/stats
 - [ ] W2-07 Redis rate limiter · [ ] W2-08 Index audit · [ ] W2-09 Pagination audit
 - [ ] W2-10 Query-budget test · [ ] W2-11 Messages conversations N+1
@@ -142,6 +142,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-01 evidence:** `pytest test_admin_dashboard_single_query.py -v` → 2 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Replaced 16 individual SELECT count queries in `admin_dashboard` with a single cross-joined aggregate query joining 6 table subqueries (`users`, `documents`, `user_tasks`, `support_tickets`, `conversations`, `knowledge_entries`). Query count dropped from 17 queries (16 dashboard + 1 auth) to 2 queries (1 auth + 1 single aggregate query), well within the ≤3 budget. Response JSON fields and values verified byte-identical against the baseline on 500-student volume seed.
 >
 > **W2-02 evidence:** `pytest test_list_applications_query_budget.py -v` → 2 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced per-student N+1 loops in `list_applications` (`GET /admin/applications`) by outer-joining `AdmissionApplication` and adding a correlated scalar subquery for `Document` count. Query count dropped from 102 queries down to 2 queries (1 auth + 1 list query), comfortably beating the ≤4 target. Response JSON fields and values verified 100% identical against baseline on 500-student volume seed.
+>
+> **W2-03 evidence:** `pytest test_all_documents_query_budget.py -v` → 2 passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced per-document `session.get(User)` N+1 lookups in `admin_list_all_documents` (`GET /admin/all-documents`) with a single `select(Document, User).outerjoin(User, Document.user_id == User.id)` query. Query count dropped from 477 queries down to 2 queries (1 auth + 1 joined list) at limit=500, easily meeting the ≤3 target. Added case-insensitive status filtering. Response payload format and student info verified against baseline on 500-student volume seed.
 
 
 ### Wave 3 — Async document pipeline (0/8)
@@ -576,6 +578,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | W1-10 | `44a3238` | Measure and record cold start performance and document single-worker constraint | No | 2026-10-23 |
 | W2-01 | `0472d79` | Rewrite admin dashboard as single cross-joined aggregate query | No | 2026-10-23 |
 | W2-02 | `9fb16ef` | Fix list_applications N+1 with outerjoin and document-count subquery | No | 2026-10-23 |
+| W2-03 | `85a7c29` | Fix admin_list_all_documents N+1 with outerjoin | No | 2026-10-23 |
 
 
 ---
@@ -600,5 +603,6 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | Wave 1 completed (W1-01 through W1-10):<br>• W1-01: PaddleOCR lazy-initialized on demand, cutting import time from 13.5s to 8.2s.<br>• W1-02: Async, cached, 1.5s-timeout Ollama probe prevents boot stalls.<br>• W1-03: SQL_ECHO flag defaults to False, eliminating stdout log flood.<br>• W1-04: get_session commits only on mutating HTTP methods, eliminating idle GET commit queries.<br>• W1-05: Trailing-slash normalization uses startup frozenset O(1) lookups.<br>• W1-06: Health endpoints split into /health/live (<20ms) and /health/ready (bounded).<br>• W1-07: Batched startup FAQ seeding (1 SELECT, 2 embed calls instead of 75).<br>• W1-08: Cached Chroma collection handle eliminates per-query collection creation.<br>• W1-09: Moved blocking startup work (Alembic + Chroma stats) off event loop via asyncio.to_thread.<br>• W1-10: Cold start benchmarked (import 4.62s vs 17.3s, live 200: 7.73–8.64s vs 31.4s), single-worker constraint documented. | Wave 1 Exit Gate & User Approval for Wave 2 |
 | 2026-10-23 | W2-01 completed: rewrote /admin/dashboard with a single cross-joined aggregate query over 6 table subqueries (users, documents, user_tasks, support_tickets, conversations, knowledge_entries). Query count dropped from 17 queries to 2 queries (1 auth + 1 aggregate query), beating the ≤3 target. 2 tests passed, fast gates green, ruff clean. | W2-02 — Applications join |
 | 2026-10-23 | W2-02 completed: eliminated per-student N+1 loop in list_applications (GET /admin/applications) by outer-joining AdmissionApplication and adding a correlated scalar subquery for Document count. Query count dropped from 102 queries down to 2 queries (1 auth + 1 list query), beating the ≤4 target. 2 tests passed, fast gates green, ruff clean. | W2-03 — All-documents join |
+| 2026-10-23 | W2-03 completed: eliminated per-document session.get(User) N+1 loop in admin_list_all_documents (GET /admin/all-documents) with an outerjoin query. Query count dropped from 477 queries down to 2 queries (1 auth + 1 joined list) at limit=500, beating the ≤3 target. 2 tests passed, fast gates green, ruff clean. | W2-04 — Mentor stats aggregate |
 
 
