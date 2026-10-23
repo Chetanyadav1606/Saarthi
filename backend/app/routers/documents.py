@@ -863,6 +863,8 @@ async def verify_document(
     )
 
     await session.commit()
+    from app.services.core.cache_service import cache_service
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
 
     return DocumentRead.model_validate(document)

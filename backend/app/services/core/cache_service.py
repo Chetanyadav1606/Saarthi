@@ -3,6 +3,7 @@ Cache service — async Redis caching with JSON serialization, namespace isolati
 configurable TTL, and transparent no-op fallback when Redis is unavailable.
 """
 
+import time
 import inspect
 import json
 import logging
@@ -41,6 +42,9 @@ class CacheService:
         self._client = client
         self._default_ttl = default_ttl
         self.default_namespace = default_namespace
+        self._redis_available: Optional[bool] = None
+        self._last_failure_time: float = 0.0
+        self._cooldown_seconds: float = 30.0
 
     @property
     def default_ttl(self) -> int:
@@ -51,11 +55,23 @@ class CacheService:
     def _get_client(self) -> Optional[Any]:
         if self._client is not None:
             return self._client
+        if self._redis_available is False:
+            if time.monotonic() - self._last_failure_time < self._cooldown_seconds:
+                return None
         try:
             from app.database import redis_client
             return redis_client
         except Exception:
             return None
+
+    def _mark_failure(self) -> None:
+        if self._client is None:
+            self._redis_available = False
+            self._last_failure_time = time.monotonic()
+
+    def _mark_success(self) -> None:
+        if self._client is None:
+            self._redis_available = True
 
     def make_key(self, key: str, namespace: Optional[str] = None) -> str:
         ns = namespace if namespace is not None else self.default_namespace
@@ -70,10 +86,12 @@ class CacheService:
         full_key = self.make_key(key, namespace)
         try:
             raw = await client.get(full_key)
+            self._mark_success()
             if raw is None:
                 return None
             return json.loads(raw)
         except Exception as e:
+            self._mark_failure()
             logger.debug("Cache get error for %s: %s", full_key, e)
             return None
 
@@ -94,8 +112,10 @@ class CacheService:
         try:
             payload = json.dumps(value, cls=CacheJSONEncoder)
             await client.set(full_key, payload, ex=effective_ttl)
+            self._mark_success()
             return True
         except Exception as e:
+            self._mark_failure()
             logger.debug("Cache set error for %s: %s", full_key, e)
             return False
 
@@ -108,8 +128,10 @@ class CacheService:
         full_key = self.make_key(key, namespace)
         try:
             await client.delete(full_key)
+            self._mark_success()
             return True
         except Exception as e:
+            self._mark_failure()
             logger.debug("Cache delete error for %s: %s", full_key, e)
             return False
 
@@ -127,8 +149,10 @@ class CacheService:
                 keys.append(k)
             if keys:
                 count = await client.delete(*keys)
+            self._mark_success()
             return count
         except Exception as e:
+            self._mark_failure()
             logger.debug("Cache invalidate_prefix error for %s: %s", pattern, e)
             return 0
 

@@ -20,6 +20,7 @@ from app.schemas.document import DocumentRead, MentorDocumentVerify
 from app.schemas.admission import AdmissionApplicationRead
 from app.services.auth.authorization_service import authorization_service
 from app.services.core.audit_service import audit_service
+from app.services.core.cache_service import cache_service
 
 router = APIRouter(prefix="/mentor", tags=["Mentor"])
 
@@ -40,23 +41,27 @@ async def mentor_dashboard(
     session: AsyncSession = Depends(get_session),
 ):
     """Get mentor dashboard overview with stats and recent activity."""
-    students_stmt = select(User).where(
-        User.mentor_id == current_user.id,
-        User.role == UserRole.STUDENT,
-    ).order_by(User.full_name)
-    result = await session.execute(students_stmt)
-    students = result.scalars().all()
+    # Caching: TTL 30s per-mentor with invalidation on student assignment & notes (P2.6). Max stale window: 30s.
+    async def _compute_dashboard():
+        students_stmt = select(User).where(
+            User.mentor_id == current_user.id,
+            User.role == UserRole.STUDENT,
+        ).order_by(User.full_name)
+        result = await session.execute(students_stmt)
+        students = result.scalars().all()
 
-    enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
-    pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
-    alerted = sum(1 for s in students if getattr(s, 'stage', '') == 'pre_admission' and s.admission_status == AdmissionStatus.NOT_APPLIED)
+        enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
+        pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
+        alerted = sum(1 for s in students if getattr(s, 'stage', '') == 'pre_admission' and s.admission_status == AdmissionStatus.NOT_APPLIED)
 
-    return {
-        "total_students": len(students),
-        "enrolled": enrolled,
-        "pending": pending,
-        "needs_attention": alerted,
-    }
+        return {
+            "total_students": len(students),
+            "enrolled": enrolled,
+            "pending": pending,
+            "needs_attention": alerted,
+        }
+
+    return await cache_service.get_or_set(f"mentor:dashboard:{current_user.id}", _compute_dashboard, ttl=30)
 
 
 @router.get("/students", response_model=list[UserRead])
@@ -104,6 +109,8 @@ async def remove_assigned_student(
         details={"student_id": str(student_id)},
     )
     await session.commit()
+    await cache_service.delete(f"mentor:dashboard:{current_user.id}")
+    await cache_service.delete(f"mentor:stats:{current_user.id}")
     return {"message": "Student removed from your assigned list"}
 
 
@@ -288,6 +295,7 @@ async def add_mentor_note(
     )
     session.add(note_entry)
     await session.commit()
+    await cache_service.delete(f"mentor:stats:{current_user.id}")
     return {"message": "Note added successfully"}
 
 
@@ -350,58 +358,62 @@ async def mentor_stats(
     session: AsyncSession = Depends(get_session),
 ):
     """Get mentor summary statistics with a single grouped task aggregate."""
-    from sqlalchemy import case
-    from app.models.mentor_note import MentorNote
-    from app.models.task import UserTask, TaskStatus
+    # Caching: TTL 30s per-mentor with invalidation on notes and reviews (P2.6). Max stale window: 30s.
+    async def _compute_stats():
+        from sqlalchemy import case
+        from app.models.mentor_note import MentorNote
+        from app.models.task import UserTask, TaskStatus
 
-    stmt = (
-        select(
-            User.id,
-            User.admission_status,
-            func.count(UserTask.id).label("total_tasks"),
-            func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+        stmt = (
+            select(
+                User.id,
+                User.admission_status,
+                func.count(UserTask.id).label("total_tasks"),
+                func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+            )
+            .outerjoin(UserTask, UserTask.user_id == User.id)
+            .where(
+                User.mentor_id == current_user.id,
+                User.role == UserRole.STUDENT,
+            )
+            .group_by(User.id, User.admission_status)
         )
-        .outerjoin(UserTask, UserTask.user_id == User.id)
-        .where(
-            User.mentor_id == current_user.id,
-            User.role == UserRole.STUDENT,
+        result = await session.execute(stmt)
+        rows = result.all()
+
+        enrolled = sum(1 for _, status, _, _ in rows if status == AdmissionStatus.ENROLLED)
+        pending = sum(
+            1 for _, status, _, _ in rows
+            if status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED)
         )
-        .group_by(User.id, User.admission_status)
-    )
-    result = await session.execute(stmt)
-    rows = result.all()
 
-    enrolled = sum(1 for _, status, _, _ in rows if status == AdmissionStatus.ENROLLED)
-    pending = sum(
-        1 for _, status, _, _ in rows
-        if status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED)
-    )
-
-    at_risk = 0
-    progress_values = []
-    for _, _, total_tasks, completed_tasks in rows:
-        if total_tasks > 0:
-            pct = round(completed_tasks / total_tasks * 100)
-            progress_values.append(pct)
-            if pct < 30:
+        at_risk = 0
+        progress_values = []
+        for _, _, total_tasks, completed_tasks in rows:
+            if total_tasks > 0:
+                pct = round(completed_tasks / total_tasks * 100)
+                progress_values.append(pct)
+                if pct < 30:
+                    at_risk += 1
+            else:
+                progress_values.append(0)
                 at_risk += 1
-        else:
-            progress_values.append(0)
-            at_risk += 1
 
-    avg_progress = round(sum(progress_values) / len(progress_values)) if progress_values else 0
+        avg_progress = round(sum(progress_values) / len(progress_values)) if progress_values else 0
 
-    # Notes count
-    notes_stmt = select(func.count(MentorNote.id)).where(MentorNote.mentor_id == current_user.id)
-    notes_result = await session.execute(notes_stmt)
-    notes_count = notes_result.scalar() or 0
+        # Notes count
+        notes_stmt = select(func.count(MentorNote.id)).where(MentorNote.mentor_id == current_user.id)
+        notes_result = await session.execute(notes_stmt)
+        notes_count = notes_result.scalar() or 0
 
-    return {
-        "total_students": len(rows),
-        "enrolled": enrolled,
-        "pending": pending,
-        "at_risk": at_risk,
-        "meetings_scheduled": 0,
-        "notes_count": notes_count,
-        "avg_progress": avg_progress,
-    }
+        return {
+            "total_students": len(rows),
+            "enrolled": enrolled,
+            "pending": pending,
+            "at_risk": at_risk,
+            "meetings_scheduled": 0,
+            "notes_count": notes_count,
+            "avg_progress": avg_progress,
+        }
+
+    return await cache_service.get_or_set(f"mentor:stats:{current_user.id}", _compute_stats, ttl=30)

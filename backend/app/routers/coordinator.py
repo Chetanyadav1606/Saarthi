@@ -18,6 +18,7 @@ from app.middleware.auth import require_coordinator
 from app.models.user import User, UserRole, AdmissionStatus
 from app.models.interview import Interview
 from app.services.core.audit_service import audit_service
+from app.services.core.cache_service import cache_service
 
 router = APIRouter(prefix="/coordinator", tags=["Coordinator"])
 
@@ -70,25 +71,29 @@ async def coordinator_dashboard(
     _coordinator: User = Depends(require_coordinator),
 ):
     """Get department-level admission statistics."""
-    # Execute queries concurrently to prevent N+1-like waterfall latency
-    results = await asyncio.gather(
-        session.execute(select(func.count(User.id)).where(User.role == UserRole.STUDENT)),
-        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value, User.role == UserRole.STUDENT)),
-        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value, User.role == UserRole.STUDENT)),
-        session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value, User.role == UserRole.STUDENT))
-    )
+    # Caching: TTL 30s with invalidation on status updates (P2.6). Max stale window: 30s.
+    async def _compute_dashboard():
+        # Execute queries concurrently to prevent N+1-like waterfall latency
+        results = await asyncio.gather(
+            session.execute(select(func.count(User.id)).where(User.role == UserRole.STUDENT)),
+            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value, User.role == UserRole.STUDENT)),
+            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value, User.role == UserRole.STUDENT)),
+            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value, User.role == UserRole.STUDENT))
+        )
 
-    total_applicants = results[0].scalar() or 0
-    pending_review = results[1].scalar() or 0
-    approved = results[2].scalar() or 0
-    enrolled = results[3].scalar() or 0
+        total_applicants = results[0].scalar() or 0
+        pending_review = results[1].scalar() or 0
+        approved = results[2].scalar() or 0
+        enrolled = results[3].scalar() or 0
 
-    return {
-        "total_applicants": total_applicants,
-        "pending_review": pending_review,
-        "approved": approved,
-        "enrolled": enrolled,
-    }
+        return {
+            "total_applicants": total_applicants,
+            "pending_review": pending_review,
+            "approved": approved,
+            "enrolled": enrolled,
+        }
+
+    return await cache_service.get_or_set("coordinator:dashboard", _compute_dashboard, ttl=30)
 
 
 @router.get("/students", response_model=list[UserRead])
@@ -171,6 +176,8 @@ async def update_student_status(
         },
     )
     await session.commit()
+    await cache_service.delete("coordinator:dashboard")
+    await cache_service.delete("admin:dashboard")
     return {"message": f"Student status updated to {payload.status.value}", "student_id": str(student_id)}
 
 

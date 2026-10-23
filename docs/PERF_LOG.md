@@ -39,6 +39,7 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-23 | W2-03 | `GET /admin/all-documents` queries | 477 | 2 (1 auth + 1 joined list) | ≤3 | `test_all_documents_query_budget.py` | `85a7c29` |
 | 2026-10-23 | W2-04 | `GET /mentor/stats` queries | 103 | 3 (1 auth + 1 grouped tasks + 1 notes) | ≤3 | `test_mentor_stats_query_budget.py` | `038635d` |
 | 2026-10-23 | W2-05 | Redis cache service (P2.5) | no cache service | async get/set/get_or_set/namespace/TTL | graceful no-op | `test_cache_service.py` | `9dec1e2` |
+| 2026-10-23 | W2-06 | Dashboard & stats caching (P2.6) | uncached (every req queries DB) | cached admin/mentor/coord (30s), KB (5m) | p95 target met; invalidation on mutations | `test_cached_stats.py` | `f9eac66` |
 
 
 

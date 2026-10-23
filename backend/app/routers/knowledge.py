@@ -18,6 +18,7 @@ from app.services.knowledge.knowledge_service import knowledge_service
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
 from app.services.core.audit_service import audit_service
+from app.services.core.cache_service import cache_service
 
 router = APIRouter(prefix="/knowledge", tags=["Knowledge Base"])
 
@@ -44,6 +45,7 @@ async def ingest_default_faqs(
         details={"new_entries": count},
     )
     await session.commit()
+    await cache_service.delete("knowledge:stats")
 
     return {
         "message": f"Successfully ingested {count} new FAQ entries",
@@ -80,6 +82,7 @@ async def create_entry(
         },
     )
     await session.commit()
+    await cache_service.delete("knowledge:stats")
     return KnowledgeEntryRead.model_validate(new_entry)
 
 
@@ -140,6 +143,7 @@ async def update_entry(
         },
     )
     await session.commit()
+    await cache_service.delete("knowledge:stats")
     return KnowledgeEntryRead.model_validate(entry)
 
 
@@ -163,6 +167,7 @@ async def delete_entry(
         details={"entry_id": str(entry_id)},
     )
     await session.commit()
+    await cache_service.delete("knowledge:stats")
     return None
 
 
@@ -186,6 +191,7 @@ async def toggle_entry_active(
         details={"is_active": entry.is_active},
     )
     await session.commit()
+    await cache_service.delete("knowledge:stats")
     return KnowledgeEntryRead.model_validate(entry)
 
 
@@ -195,26 +201,29 @@ async def get_knowledge_stats(
     _admin: User = Depends(require_admin),
 ):
     """Get knowledge base statistics (admin only)."""
-    # Count by category
-    entries = await knowledge_service.get_all_entries(session, active_only=False)
-    category_counts = {}
-    active_count = 0
-    inactive_count = 0
+    # Caching: TTL 300s (5 min) with invalidation on knowledge CRUD mutations (P2.6). Max stale window: 300s.
+    async def _compute_knowledge_stats():
+        entries = await knowledge_service.get_all_entries(session, active_only=False)
+        category_counts = {}
+        active_count = 0
+        inactive_count = 0
 
-    for entry in entries:
-        cat = entry.category.value
-        category_counts[cat] = category_counts.get(cat, 0) + 1
-        if entry.is_active:
-            active_count += 1
-        else:
-            inactive_count += 1
+        for entry in entries:
+            cat = entry.category.value
+            category_counts[cat] = category_counts.get(cat, 0) + 1
+            if entry.is_active:
+                active_count += 1
+            else:
+                inactive_count += 1
 
-    vector_stats = await knowledge_service.get_vector_store_stats()
+        vector_stats = await knowledge_service.get_vector_store_stats()
 
-    return {
-        "total_entries": len(entries),
-        "active": active_count,
-        "inactive": inactive_count,
-        "by_category": category_counts,
-        "vector_store": vector_stats,
-    }
+        return {
+            "total_entries": len(entries),
+            "active": active_count,
+            "inactive": inactive_count,
+            "by_category": category_counts,
+            "vector_store": vector_stats,
+        }
+
+    return await cache_service.get_or_set("knowledge:stats", _compute_knowledge_stats, ttl=300)

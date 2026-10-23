@@ -32,6 +32,8 @@ from app.config import get_settings
 from app.schemas.document import DocumentRead, StudentDocumentSummary
 from app.services.core.audit_service import audit_service
 
+from app.services.core.cache_service import cache_service
+
 router = APIRouter(prefix="/admin", tags=["Admin"])
 settings = get_settings()
 
@@ -42,105 +44,109 @@ async def admin_dashboard(
     _admin: User = Depends(require_admin),
 ):
     """Get aggregated dashboard statistics for the admin panel in a single query."""
-    u = select(
-        func.count(User.id).label("total_users"),
-        func.count(case((User.role == UserRole.STUDENT, 1))).label("student_count"),
-        func.count(case((User.role == UserRole.ADMIN, 1))).label("admin_count"),
-        func.count(case((User.role == UserRole.MENTOR, 1))).label("mentor_count"),
-        func.count(case((User.admission_status.in_([
-            AdmissionStatus.APPLIED.value,
-            AdmissionStatus.DOCUMENTS_UPLOADED.value,
-            AdmissionStatus.DOCUMENTS_VERIFIED.value,
-        ]), 1))).label("applied_count"),
-        func.count(case((User.admission_status.in_([
-            AdmissionStatus.DOCUMENTS_UPLOADED.value,
-            AdmissionStatus.DOCUMENTS_VERIFIED.value,
-        ]), 1))).label("docs_uploaded_count"),
-        func.count(case((User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value, 1))).label("verified_count"),
-        func.count(case((User.admission_status == AdmissionStatus.APPROVED.value, 1))).label("approved_count"),
-        func.count(case((User.admission_status == AdmissionStatus.ENROLLED.value, 1))).label("enrolled_count"),
-    ).subquery("u")
+    # Caching: TTL 30s with explicit invalidation on mutations (P2.6). Max stale window: 30s.
+    async def _compute_dashboard():
+        u = select(
+            func.count(User.id).label("total_users"),
+            func.count(case((User.role == UserRole.STUDENT, 1))).label("student_count"),
+            func.count(case((User.role == UserRole.ADMIN, 1))).label("admin_count"),
+            func.count(case((User.role == UserRole.MENTOR, 1))).label("mentor_count"),
+            func.count(case((User.admission_status.in_([
+                AdmissionStatus.APPLIED.value,
+                AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                AdmissionStatus.DOCUMENTS_VERIFIED.value,
+            ]), 1))).label("applied_count"),
+            func.count(case((User.admission_status.in_([
+                AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                AdmissionStatus.DOCUMENTS_VERIFIED.value,
+            ]), 1))).label("docs_uploaded_count"),
+            func.count(case((User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value, 1))).label("verified_count"),
+            func.count(case((User.admission_status == AdmissionStatus.APPROVED.value, 1))).label("approved_count"),
+            func.count(case((User.admission_status == AdmissionStatus.ENROLLED.value, 1))).label("enrolled_count"),
+        ).subquery("u")
 
-    d = select(
-        func.count(Document.id).label("total_docs"),
-        func.count(case((Document.status == "uploaded", 1))).label("pending_docs"),
-    ).subquery("d")
+        d = select(
+            func.count(Document.id).label("total_docs"),
+            func.count(case((Document.status == "uploaded", 1))).label("pending_docs"),
+        ).subquery("d")
 
-    t = select(
-        func.count(UserTask.id).label("total_tasks"),
-        func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
-    ).subquery("t")
+        t = select(
+            func.count(UserTask.id).label("total_tasks"),
+            func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+        ).subquery("t")
 
-    k = select(
-        func.count(case((SupportTicket.status == TicketStatus.OPEN, 1))).label("open_tickets"),
-    ).subquery("k")
+        k = select(
+            func.count(case((SupportTicket.status == TicketStatus.OPEN, 1))).label("open_tickets"),
+        ).subquery("k")
 
-    c = select(
-        func.count(Conversation.id).label("total_convs"),
-    ).subquery("c")
+        c = select(
+            func.count(Conversation.id).label("total_convs"),
+        ).subquery("c")
 
-    b = select(
-        func.count(KnowledgeEntry.id).label("total_kb"),
-    ).subquery("b")
+        b = select(
+            func.count(KnowledgeEntry.id).label("total_kb"),
+        ).subquery("b")
 
-    stmt = select(
-        u.c.total_users,
-        u.c.student_count,
-        u.c.admin_count,
-        u.c.mentor_count,
-        u.c.applied_count,
-        u.c.docs_uploaded_count,
-        u.c.verified_count,
-        u.c.approved_count,
-        u.c.enrolled_count,
-        d.c.total_docs,
-        d.c.pending_docs,
-        t.c.total_tasks,
-        t.c.completed_tasks,
-        k.c.open_tickets,
-        c.c.total_convs,
-        b.c.total_kb,
-    ).select_from(u).join(d, true()).join(t, true()).join(k, true()).join(c, true()).join(b, true())
+        stmt = select(
+            u.c.total_users,
+            u.c.student_count,
+            u.c.admin_count,
+            u.c.mentor_count,
+            u.c.applied_count,
+            u.c.docs_uploaded_count,
+            u.c.verified_count,
+            u.c.approved_count,
+            u.c.enrolled_count,
+            d.c.total_docs,
+            d.c.pending_docs,
+            t.c.total_tasks,
+            t.c.completed_tasks,
+            k.c.open_tickets,
+            c.c.total_convs,
+            b.c.total_kb,
+        ).select_from(u).join(d, true()).join(t, true()).join(k, true()).join(c, true()).join(b, true())
 
-    row = (await session.execute(stmt)).one()
-    total_tasks = row.total_tasks or 0
-    completed_tasks = row.completed_tasks or 0
+        row = (await session.execute(stmt)).one()
+        total_tasks = row.total_tasks or 0
+        completed_tasks = row.completed_tasks or 0
 
-    return {
-        "users": {
-            "total": row.total_users or 0,
-            "students": row.student_count or 0,
-            "admins": row.admin_count or 0,
-            "mentors": row.mentor_count or 0,
-        },
-        "admissions": {
-            "applied": row.applied_count or 0,
-            "documents_uploaded": row.docs_uploaded_count or 0,
-            "verified": row.verified_count or 0,
-            "approved": row.approved_count or 0,
-            "enrolled": row.enrolled_count or 0,
-        },
-        "documents": {
-            "total": row.total_docs or 0,
-            "pending_verification": row.pending_docs or 0,
-        },
-        "tasks": {
-            "total": total_tasks,
-            "completed": completed_tasks,
-            "completion_rate": round(completed_tasks / total_tasks * 100, 1)
-            if total_tasks > 0
-            else 0,
-        },
-        "tickets": {
-            "open": row.open_tickets or 0,
-        },
-        "conversations": {
-            "total": row.total_convs or 0,
-        },
-        "knowledge_base": {
-            "total_entries": row.total_kb or 0,
-        },
-    }
+        return {
+            "users": {
+                "total": row.total_users or 0,
+                "students": row.student_count or 0,
+                "admins": row.admin_count or 0,
+                "mentors": row.mentor_count or 0,
+            },
+            "admissions": {
+                "applied": row.applied_count or 0,
+                "documents_uploaded": row.docs_uploaded_count or 0,
+                "verified": row.verified_count or 0,
+                "approved": row.approved_count or 0,
+                "enrolled": row.enrolled_count or 0,
+            },
+            "documents": {
+                "total": row.total_docs or 0,
+                "pending_verification": row.pending_docs or 0,
+            },
+            "tasks": {
+                "total": total_tasks,
+                "completed": completed_tasks,
+                "completion_rate": round(completed_tasks / total_tasks * 100, 1)
+                if total_tasks > 0
+                else 0,
+            },
+            "tickets": {
+                "open": row.open_tickets or 0,
+            },
+            "conversations": {
+                "total": row.total_convs or 0,
+            },
+            "knowledge_base": {
+                "total_entries": row.total_kb or 0,
+            },
+        }
+
+    return await cache_service.get_or_set("admin:dashboard", _compute_dashboard, ttl=30)
 
 
 @router.get("/dashboard/refresh")
@@ -148,7 +154,8 @@ async def admin_dashboard_refresh(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Refresh admin dashboard statistics on demand."""
+    """Refresh admin dashboard statistics on demand by invalidating cached dashboard."""
+    await cache_service.delete("admin:dashboard")
     return await admin_dashboard(session=session, _admin=_admin)
 
 
@@ -397,6 +404,7 @@ async def approve_application(
         details={"student_id": str(user_id)},
     )
     await session.commit()
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
     return {"message": "Application approved", "student_id": str(user_id)}
@@ -438,6 +446,7 @@ async def reject_application(
         details={"student_id": str(user_id)},
     )
     await session.commit()
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
     return {"message": "Application rejected", "student_id": str(user_id)}
