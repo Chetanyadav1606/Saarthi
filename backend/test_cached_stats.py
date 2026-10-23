@@ -8,8 +8,11 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlmodel import select
 
+from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from app.config import get_settings
 from app.main import app
-from app.database import async_session, engine
+from app.database import engine
 from app.models.user import User, UserRole
 from app.services.auth.auth_service import create_access_token
 from app.services.core.cache_service import cache_service
@@ -17,7 +20,9 @@ from app.services.core.cache_service import cache_service
 
 @pytest_asyncio.fixture
 async def admin_headers():
-    async with async_session() as session:
+    test_engine = create_async_engine(get_settings().DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
         admin_user = (
             await session.execute(
                 select(User).where(User.role.in_([UserRole.ADMIN, UserRole.SYSTEM_ADMIN]))
@@ -25,14 +30,15 @@ async def admin_headers():
         ).scalars().first()
         assert admin_user is not None
         token = create_access_token(user_id=admin_user.id, role=admin_user.role.value)
-    
-    yield {"Authorization": f"Bearer {token}"}
-    await engine.dispose()
+    await test_engine.dispose()
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest_asyncio.fixture
 async def mentor_user_and_headers():
-    async with async_session() as session:
+    test_engine = create_async_engine(get_settings().DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
         mentor_user = (
             await session.execute(
                 select(User).where(User.role == UserRole.MENTOR)
@@ -40,14 +46,15 @@ async def mentor_user_and_headers():
         ).scalars().first()
         assert mentor_user is not None
         token = create_access_token(user_id=mentor_user.id, role=mentor_user.role.value)
-    
-    yield mentor_user, {"Authorization": f"Bearer {token}"}
-    await engine.dispose()
+    await test_engine.dispose()
+    return mentor_user, {"Authorization": f"Bearer {token}"}
 
 
 @pytest_asyncio.fixture
 async def coordinator_headers():
-    async with async_session() as session:
+    test_engine = create_async_engine(get_settings().DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
         coord_user = (
             await session.execute(
                 select(User).where(User.role == UserRole.DEPARTMENT_COORDINATOR)
@@ -55,9 +62,8 @@ async def coordinator_headers():
         ).scalars().first()
         assert coord_user is not None
         token = create_access_token(user_id=coord_user.id, role=coord_user.role.value)
-    
-    yield {"Authorization": f"Bearer {token}"}
-    await engine.dispose()
+    await test_engine.dispose()
+    return {"Authorization": f"Bearer {token}"}
 
 
 @pytest_asyncio.fixture

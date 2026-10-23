@@ -3,7 +3,10 @@ from httpx import AsyncClient, ASGITransport
 from sqlmodel import select
 
 from app.main import app
-from app.database import async_session
+from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+from app.config import get_settings
+from app.database import engine
 from app.models.user import User, UserRole
 from app.services.auth.auth_service import create_access_token
 
@@ -11,7 +14,9 @@ from app.services.auth.auth_service import create_access_token
 @pytest.mark.asyncio
 async def test_pagination_limits_enforced():
     """Verify that all list endpoints enforce limit <= 200 and offset >= 0."""
-    async with async_session() as session:
+    test_engine = create_async_engine(get_settings().DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
         admin = (await session.execute(
             select(User).where(User.role == UserRole.ADMIN)
         )).scalars().first()
@@ -27,6 +32,7 @@ async def test_pagination_limits_enforced():
         coord = (await session.execute(
             select(User).where(User.role == UserRole.DEPARTMENT_COORDINATOR)
         )).scalars().first()
+    await test_engine.dispose()
 
     admin_token = create_access_token(user_id=admin.id, role=admin.role.value) if admin else ""
     sysadmin_token = create_access_token(user_id=sysadmin.id, role=sysadmin.role.value) if sysadmin else ""
@@ -70,3 +76,4 @@ async def test_pagination_limits_enforced():
             # valid limit & offset should return 200
             resp_valid = await client.get(f"{path}?limit=5&offset=0", headers=headers)
             assert resp_valid.status_code == 200, f"Endpoint {path} failed valid pagination: {resp_valid.status_code}"
+    await engine.dispose()

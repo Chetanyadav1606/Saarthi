@@ -13,15 +13,21 @@ from httpx import ASGITransport, AsyncClient
 from sqlmodel import select
 
 from app.main import app
-from app.database import reset_query_counter, async_session, engine
+from app.database import reset_query_counter, engine
 from app.config import get_settings
 from app.models.user import User, UserRole
 from app.services.auth.auth_service import create_access_token
 
 
+from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+
+
 @pytest_asyncio.fixture
 async def auth_headers():
-    async with async_session() as session:
+    test_engine = create_async_engine(get_settings().DATABASE_URL, poolclass=NullPool)
+    session_factory = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+    async with session_factory() as session:
         admin_user = (
             await session.execute(
                 select(User).where(User.role.in_([UserRole.ADMIN, UserRole.SYSTEM_ADMIN]))
@@ -51,7 +57,7 @@ async def auth_headers():
         "mentor": {"Authorization": f"Bearer {mentor_token}"},
         "student": {"Authorization": f"Bearer {student_token}"},
     }
-    await engine.dispose()
+    await test_engine.dispose()
 
 
 @pytest_asyncio.fixture
