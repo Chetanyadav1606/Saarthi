@@ -73,6 +73,7 @@ function CoordinatorStudentsContent() {
                 <tr className="border-b bg-slate-50 dark:bg-slate-800/50">
                   <th className="text-left py-3 px-4 font-medium text-slate-500">Name</th>
                   <th className="text-left py-3 px-4 font-medium text-slate-500">Email</th>
+                  <th className="text-left py-3 px-4 font-medium text-slate-500">Department</th>
                   <th className="text-left py-3 px-4 font-medium text-slate-500">Status</th>
                   <th className="text-left py-3 px-4 font-medium text-slate-500">Stage</th>
                 </tr>
@@ -80,7 +81,7 @@ function CoordinatorStudentsContent() {
               <tbody>
                 {loading && (
                   <tr>
-                    <td colSpan={4} className="py-6 px-4">
+                    <td colSpan={5} className="py-6 px-4">
                       <div className="space-y-3">
                         <Skeleton className="h-6 w-full" />
                         <Skeleton className="h-6 w-full" />
@@ -91,7 +92,7 @@ function CoordinatorStudentsContent() {
                 )}
                 {error && (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-red-500">{error}</td>
+                    <td colSpan={5} className="py-8 text-center text-red-500">{error}</td>
                   </tr>
                 )}
                 {!loading && !error && students.map((s) => {
@@ -100,6 +101,7 @@ function CoordinatorStudentsContent() {
                   <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
                     <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{s.full_name || s.email}</td>
                     <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{s.email}</td>
+                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-medium">{s.department || 'Unassigned'}</td>
                     <td className="py-3 px-4">
                       <Badge variant={statusMap[st] || 'secondary'}>{st ? st.replace(/_/g, ' ') : '-'}</Badge>
                     </td>
@@ -107,7 +109,7 @@ function CoordinatorStudentsContent() {
                   </tr>
                   )
                 })}
-                {!loading && !error && students.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-slate-500">No students found</td></tr>}
+                {!loading && !error && students.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-slate-500">No students found</td></tr>}
               </tbody>
             </table>
           </div>

@@ -8,7 +8,6 @@ from typing import Literal, Optional
 from pydantic import BaseModel, field_validator
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
-import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
 
@@ -71,29 +70,46 @@ async def coordinator_dashboard(
     _coordinator: User = Depends(require_coordinator),
 ):
     """Get department-level admission statistics."""
-    # Caching: TTL 30s with invalidation on status updates (P2.6). Max stale window: 30s.
-    async def _compute_dashboard():
-        # Execute queries concurrently to prevent N+1-like waterfall latency
-        results = await asyncio.gather(
-            session.execute(select(func.count(User.id)).where(User.role == UserRole.STUDENT)),
-            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value, User.role == UserRole.STUDENT)),
-            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value, User.role == UserRole.STUDENT)),
-            session.execute(select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value, User.role == UserRole.STUDENT))
-        )
-
-        total_applicants = results[0].scalar() or 0
-        pending_review = results[1].scalar() or 0
-        approved = results[2].scalar() or 0
-        enrolled = results[3].scalar() or 0
-
+    dept = _coordinator.department
+    if not dept:
         return {
-            "total_applicants": total_applicants,
-            "pending_review": pending_review,
-            "approved": approved,
-            "enrolled": enrolled,
+            "total_applicants": 0,
+            "pending_review": 0,
+            "approved": 0,
+            "enrolled": 0,
+            "department_name": "Unassigned",
         }
 
-    return await cache_service.get_or_set("coordinator:dashboard", _compute_dashboard, ttl=30)
+    async def _compute_dashboard():
+        # Single grouped / conditional aggregate query (A-29 / W6-01) - session safe
+        stmt = select(
+            func.count(User.id).label("total_applicants"),
+            func.count(User.id).filter(
+                User.admission_status == AdmissionStatus.DOCUMENTS_UPLOADED.value
+            ).label("pending_review"),
+            func.count(User.id).filter(
+                User.admission_status == AdmissionStatus.APPROVED.value
+            ).label("approved"),
+            func.count(User.id).filter(
+                User.admission_status == AdmissionStatus.ENROLLED.value
+            ).label("enrolled"),
+        ).where(
+            User.role == UserRole.STUDENT,
+            User.department == dept,
+        )
+        res = await session.execute(stmt)
+        row = res.one()
+
+        return {
+            "total_applicants": row.total_applicants or 0,
+            "pending_review": row.pending_review or 0,
+            "approved": row.approved or 0,
+            "enrolled": row.enrolled or 0,
+            "department_name": dept,
+        }
+
+    cache_key = f"coordinator:dashboard:{_coordinator.id}"
+    return await cache_service.get_or_set(cache_key, _compute_dashboard, ttl=30)
 
 
 @router.get("/students", response_model=list[UserRead])
@@ -104,8 +120,12 @@ async def list_department_students(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """List students filtered by admission status (case-insensitive)."""
-    stmt = select(User).where(User.role == UserRole.STUDENT)
+    """List students filtered by admission status and scoped to coordinator's department."""
+    dept = _coordinator.department
+    if not dept:
+        return []
+
+    stmt = select(User).where(User.role == UserRole.STUDENT, User.department == dept)
     if status:
         # Guardrail: normalize frontend lowercase ("approved") to enum values
         # ("APPROVED") and reject unknown values with a clear 422.
@@ -133,10 +153,15 @@ async def get_student_detail(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """Get detailed student profile."""
+    """Get detailed student profile within coordinator's department."""
     student = await session.get(User, student_id)
-    if not student or student.role != UserRole.STUDENT:
-        raise HTTPException(status_code=404, detail="Student not found")
+    if (
+        not student
+        or student.role != UserRole.STUDENT
+        or not _coordinator.department
+        or student.department != _coordinator.department
+    ):
+        raise HTTPException(status_code=404, detail="Student not found in your department")
     return UserRead.model_validate(student)
 
 
@@ -147,10 +172,15 @@ async def update_student_status(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """Update a student's admission status."""
+    """Update a student's admission status within coordinator's department."""
     student = await session.get(User, student_id)
-    if not student or student.role != UserRole.STUDENT:
-        raise HTTPException(status_code=404, detail="Student not found")
+    if (
+        not student
+        or student.role != UserRole.STUDENT
+        or not _coordinator.department
+        or student.department != _coordinator.department
+    ):
+        raise HTTPException(status_code=404, detail="Student not found in your department")
     if payload.status in COORDINATOR_FORBIDDEN_STATUSES:
         raise HTTPException(
             status_code=403,
@@ -173,10 +203,11 @@ async def update_student_status(
         details={
             "old_status": old_status.value if hasattr(old_status, "value") else str(old_status),
             "new_status": payload.status.value if hasattr(payload.status, "value") else str(payload.status),
+            "department": _coordinator.department,
         },
     )
     await session.commit()
-    await cache_service.delete("coordinator:dashboard")
+    await cache_service.delete(f"coordinator:dashboard:{_coordinator.id}")
     await cache_service.delete("admin:dashboard")
     return {"message": f"Student status updated to {payload.status.value}", "student_id": str(student_id)}
 
@@ -188,10 +219,15 @@ async def list_interviews(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """List scheduled interviews with pagination."""
+    """List scheduled interviews with pagination for coordinator's department."""
+    dept = _coordinator.department
+    if not dept:
+        return []
+
     stmt = (
         select(Interview, User)
         .join(User, Interview.student_id == User.id)
+        .where(User.department == dept)
         .order_by(Interview.created_at.desc())
         .offset(offset)
         .limit(limit)
@@ -206,16 +242,22 @@ async def list_interviews(
         response.append(data)
     return response
 
+
 @router.post("/interviews")
 async def create_interview(
     payload: InterviewCreate,
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """Schedule a new interview."""
+    """Schedule a new interview within coordinator's department."""
     student = await session.get(User, payload.student_id)
-    if not student or student.role != UserRole.STUDENT:
-        raise HTTPException(status_code=404, detail="Student not found")
+    if (
+        not student
+        or student.role != UserRole.STUDENT
+        or not _coordinator.department
+        or student.department != _coordinator.department
+    ):
+        raise HTTPException(status_code=404, detail="Student not found in your department")
 
     interview = Interview(
         student_id=payload.student_id,
@@ -239,11 +281,13 @@ async def create_interview(
             "time": payload.time,
             "panel": payload.panel,
             "program": payload.program,
+            "department": _coordinator.department,
         },
     )
     await session.commit()
     await session.refresh(interview)
     return interview
+
 
 @router.patch("/interviews/{interview_id}/status")
 async def update_interview_status(
@@ -252,11 +296,19 @@ async def update_interview_status(
     session: AsyncSession = Depends(get_session),
     _coordinator: User = Depends(require_coordinator),
 ):
-    """Update interview status (completed, cancelled, etc.)."""
+    """Update interview status (completed, cancelled, etc.) within coordinator's department."""
     interview = await session.get(Interview, interview_id)
     if not interview:
         raise HTTPException(status_code=404, detail="Interview not found")
-        
+
+    student = await session.get(User, interview.student_id)
+    if (
+        not student
+        or not _coordinator.department
+        or student.department != _coordinator.department
+    ):
+        raise HTTPException(status_code=404, detail="Interview not found in your department")
+
     old_status = interview.status
     interview.status = payload.status
     interview.updated_at = datetime.utcnow()
@@ -268,7 +320,11 @@ async def update_interview_status(
         user_id=_coordinator.id,
         user_email=_coordinator.email,
         resource_id=str(interview_id),
-        details={"old_status": old_status, "new_status": payload.status},
+        details={
+            "old_status": old_status,
+            "new_status": payload.status,
+            "department": _coordinator.department,
+        },
     )
     await session.commit()
     return {"message": f"Interview status updated to {payload.status}", "interview_id": str(interview_id)}

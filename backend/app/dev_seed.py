@@ -209,6 +209,8 @@ async def _ensure_staff(
             )
         # Same convention as app.seed: keep the documented password valid.
         existing.hashed_password = password_hash
+        if existing.role == UserRole.DEPARTMENT_COORDINATOR and not existing.department:
+            existing.department = "Computer Engineering"
         session.add(existing)
         return existing, False
     # Bootstrapping accounts, not a role change: there is no system admin to
@@ -220,6 +222,7 @@ async def _ensure_staff(
         google_id=f"dev-seed:{email}",
         hashed_password=password_hash,
         role=role,
+        department="Computer Engineering" if role == UserRole.DEPARTMENT_COORDINATOR else None,
         is_system_admin=role == UserRole.SYSTEM_ADMIN,
         stage=OnboardingStage.COMPLETED,
     )
@@ -251,6 +254,7 @@ def _build_student_rows(
         role=UserRole.STUDENT,
         admission_status=status,
         stage=STAGE_FOR_STATUS[status],
+        department=program,
         mentor_id=mentor_id,
         fee_quota=rng.choice(["merit", "management"]),
         created_at=created,

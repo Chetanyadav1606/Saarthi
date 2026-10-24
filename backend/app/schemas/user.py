@@ -102,6 +102,7 @@ class UserCreate(BaseModel):
     role: UserRole = UserRole.STUDENT
     phone: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
 
 
 class UserRead(BaseModel):
@@ -113,6 +114,7 @@ class UserRead(BaseModel):
     role: UserRole
     phone: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
     stage: OnboardingStage
     admission_status: AdmissionStatus = AdmissionStatus.NOT_APPLIED
     mentor_id: Optional[uuid.UUID] = None
@@ -154,6 +156,7 @@ class UserUpdate(BaseModel):
     phone: Optional[str] = None
     avatar_url: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
     stage: Optional[OnboardingStage] = None
     admission_status: Optional[AdmissionStatus] = None
     mentor_id: Optional[uuid.UUID] = None

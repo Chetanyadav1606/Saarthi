@@ -57,6 +57,7 @@ class User(SQLModel, table=True):
     role: UserRole = Field(default=UserRole.STUDENT)
     phone: Optional[str] = Field(default=None, max_length=20)
     admission_id: Optional[str] = Field(default=None, max_length=50, index=True)
+    department: Optional[str] = Field(default=None, max_length=100, index=True)
 
     # Admission flow
     admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED, sa_type=AutoString)
