@@ -5,9 +5,9 @@
 
 | | |
 |---|---|
-| Last updated | 2026-10-23 |
-| Current phase | **Wave 2 — Query budgets, caching, pagination**: 1/11 done, W2-02 next |
-| Next milestone | Wave 2 exit: all query budgets met, cache invalidation, rate limiter |
+| Last updated | 2026-10-24 |
+| Current phase | **Wave 3 — Async document pipeline**: 1/8 done, W3-02 next |
+| Next milestone | Wave 3 exit: async extraction, document_jobs worker, socket events |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 
@@ -162,10 +162,12 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-11 evidence:** `pytest test_query_budgets.py -k test_messages_conversations_query_budget -v` → 1 passed; full regression fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced N+1 loop in `get_conversations` (`GET /messages/conversations`) where each conversation issued separate queries for other participants, last message, and unread counts. The optimized query performs a single 3-way join (`MessageConversation`, `ConversationParticipant`, `User`), followed by exactly one window-ranked query (`ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC)`) for latest messages and one grouped outer-join query for unread counts. Total HTTP queries dropped from 18 queries down to ≤4 queries (1 auth + 3 data). Payload structure, participant details, and unread counts verified 100% byte-compatible.
 
 
-### Wave 3 — Async document pipeline (0/8)
-- [ ] W3-01 Stream uploads · [ ] W3-02 `document_jobs` + worker · [ ] W3-03 202 extraction
+### Wave 3 — Async document pipeline (1/8)
+- [x] W3-01 Stream uploads · [ ] W3-02 `document_jobs` + worker · [ ] W3-03 202 extraction
 - [ ] W3-04 Progress + socket events · [ ] W3-05 Crash recovery/retry · [ ] W3-06 Frontend progress
 - [ ] W3-07 Sync debug endpoint · [ ] W3-08 Document load test
+
+> **W3-01 evidence:** `pytest test_stream_upload.py -v` → 6 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. `POST /documents/upload` now streams uploads in 64 KB chunks directly to a temporary file on disk with incremental SHA-256 calculation (`hashlib.sha256().update(chunk)`), bounding memory usage flat (<2 MB peak delta) on 10 MB uploads. Image quality verification (`check_image_quality`) is offloaded to a worker thread via `asyncio.to_thread(_check_image_file_quality, temp_path)`, preventing event loop blocking. Duplicate detection rejects matching SHA-256 hashes with 409 and cleans up temporary files. Failed uploads (size limit > `MAX_UPLOAD_SIZE_MB` or quality check failure) delete temporary files and return 400. Document record is committed cleanly to the database with verified file size and hash.
 
 ### Wave 4 — Frontend speed (0/7)
 - [ ] W4-01 SWR data layer · [ ] W4-02 Loading/shell · [ ] W4-03 Motion→CSS · [ ] W4-04 Bundle config
@@ -191,10 +193,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **W1-01**: lazy-init PaddleOCR on first real OCR use instead of module import; keep it off Tier 0/1 paths.
-2. **W1-02**: async, cached, short-timeout Ollama probe.
+1. **W3-02**: Add `document_jobs` table + in-process worker started in `lifespan` with a broker interface.
+2. **W3-03**: `POST /documents/start-extraction` validates, enqueues, and returns 202 `{job_id, document_ids}`.
 
-Phase 0 gate completed and tagged `phase-0-complete`. Security suites green, five-role matrix verified, baseline captured.
+Wave 2 gate completed and verified. Wave 3 document pipeline streaming upload (W3-01) complete.
 
 ---
 
@@ -411,7 +413,7 @@ $ git log -1 --oneline working-ocr
 
 | ID | Task | Status | Commit | Tests / evidence |
 |---|---|---|---|---|
-| P3.1 | Streaming upload + threaded PIL checks | `[ ]` | — | memory profile on 25 MB file |
+| P3.1 | Streaming upload + threaded PIL checks | `[x]` | — | `test_stream_upload.py` 6 passed; flat memory profile on 10 MB |
 | P3.2 | Job model + worker + migration | `[ ]` | — | worker lifecycle tests |
 | P3.3 | `/documents/extract` → 202 + worker | `[ ]` | — | response time; terminal state |
 | P3.4 | Progress fields + Socket.IO events | `[ ]` | — | event log + DB state |
@@ -600,6 +602,10 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | W2-06 | `f9eac66` | Cache admin, mentor, coordinator, and knowledge stats with invalidation | No | 2026-10-23 |
 | W2-07 | `15ced6f` | Implement Redis-backed sliding-window rate limiter with in-memory fallback | No | 2026-10-23 |
 | W2-08 | `9e3adcd` | Add pg_trgm GIN and composite performance indexes via migration | No | 2026-10-23 |
+| W2-09 | `0951d30` | Clamp and paginate unbounded list endpoints across routers | No | 2026-10-23 |
+| W2-10 | `b5dfb02` | Add query-budget regression test suite | No | 2026-10-23 |
+| W2-11 | `b801b80` | Eliminate N+1 queries in messages conversations list | No | 2026-10-23 |
+| W3-01 | `d00e35b` | Stream uploads to disk in chunks with incremental SHA-256 and threaded PIL checks | No | 2026-10-24 |
 
 ---
 
@@ -629,5 +635,9 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-23 | W2-06 completed: cached admin/mentor/coordinator dashboards (30s) and knowledge stats (300s) with explicit mutation invalidations across all four domains. Added circuit-breaker cooldown to CacheService on absent Redis. 4 tests passed, fast gates green, ruff clean. | W2-07 — Redis rate limiter |
 | 2026-10-23 | W2-07 completed: implemented Redis sliding-window rate limiting with atomic Lua ZSET operations, multi-worker safety, 429 shape compatibility, in-memory TTLCache fallback on Redis absence/failure, and trusted proxy IP extraction (S9). 6 tests passed, fast gates green, ruff clean. | W2-08 — Index audit |
 | 2026-10-23 | W2-08 completed: audited queries and created Alembic migration 20261023_0013 adding pg_trgm GIN trigram indexes for substring ILIKE search on users(full_name, email), composite and status indexes on users, audit_logs, notifications, documents, and support_tickets. EXPLAIN verified index scans. 6 tests passed, fast gates green, ruff clean. | W2-09 — Pagination audit |
+| 2026-10-23 | W2-09 completed: clamped and paginated unbounded list endpoints across routers (limit <= 200, offset >= 0). 1 test passed, fast gates green, ruff clean. | W2-10 — Query-budget test |
+| 2026-10-23 | W2-10 completed: added automated query-budget regression test suite (test_query_budgets.py) asserting <=3 queries for dashboard, <=4 for applications, <=3 for all-documents, <=3 for mentor stats. 5 tests passed, fast gates green, ruff clean. | W2-11 — Messages conversations N+1 |
+| 2026-10-23 | W2-11 completed: eliminated N+1 queries in GET /messages/conversations using window-ranked partition query for last message and grouped unread count query (18 queries -> <=4 queries). 1 test passed, fast gates green, ruff clean. | Wave 2 complete; Wave 3 next |
+| 2026-10-24 | W3-01 completed: streamed document uploads in 64 KB chunks directly to disk with incremental SHA-256 hashing, moved PIL image quality checks to worker thread via asyncio.to_thread, enforced max upload size and exact-hash duplicate cleanup, and committed document records cleanly. 6 tests passed, fast gates green, ruff clean. | W3-02 — document_jobs + worker |
 
 

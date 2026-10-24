@@ -12,6 +12,7 @@ import os
 import uuid
 import asyncio
 import logging
+import hashlib
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
@@ -93,6 +94,13 @@ ALLOWED_TYPES = {
 }
 
 
+def _check_image_file_quality(file_path: str) -> Dict[str, Any]:
+    """Inspect image quality in a worker thread without blocking the event loop."""
+    from PIL import Image as PILImage
+    with PILImage.open(file_path) as img:
+        return check_image_quality(img)
+
+
 @router.post("/upload", response_model=DocumentRead, status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
@@ -104,6 +112,7 @@ async def upload_document(
     """
     Upload a document. ONLY saves the file — does NOT run OCR.
     Classifies by filename/user-provided type only.
+    Streams upload in chunks to prevent memory spikes.
     """
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(
@@ -111,53 +120,80 @@ async def upload_document(
             detail=f"File type '{file.content_type}' not allowed. Allowed: {', '.join(ALLOWED_TYPES)}",
         )
 
-    content = await file.read()
-    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB",
-        )
+    user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
+    os.makedirs(user_dir, exist_ok=True)
 
-    # Image quality gate — reject unreadable images before saving
+    ext = os.path.splitext(file.filename)[1] if file.filename else ""
+    unique_filename = f"{uuid.uuid4().hex}{ext}"
+    temp_filename = f".upload_{uuid.uuid4().hex}.tmp"
+    temp_path = os.path.join(user_dir, temp_filename)
+    final_path = os.path.join(user_dir, unique_filename)
+
+    chunk_size = 64 * 1024  # 64 KB streaming chunks
+    hasher = hashlib.sha256()
+    total_size = 0
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    try:
+        with open(temp_path, "wb") as f:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total_size += len(chunk)
+                if total_size > max_bytes:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB",
+                    )
+                hasher.update(chunk)
+                f.write(chunk)
+    except Exception:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        raise
+
+    # Image quality gate — run off main thread to prevent event loop blocking
     if file.content_type and file.content_type.startswith("image/"):
         try:
-            from PIL import Image as PILImage
-            import io
-            img = PILImage.open(io.BytesIO(content))
-            quality = check_image_quality(img)
-            if not quality["pass"]:
+            quality = await asyncio.to_thread(_check_image_file_quality, temp_path)
+            if not quality.get("pass", True):
+                if os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception:
+                        pass
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Image quality check failed: {quality['reason']}",
+                    detail=f"Image quality check failed: {quality.get('reason', 'Image quality check failed')}",
                 )
         except HTTPException:
             raise
         except Exception as e:
             logger.warning(f"Image quality check error (continuing): {e}")
 
-    import hashlib
-    file_hash = hashlib.sha256(content).hexdigest()
+    file_hash = hasher.hexdigest()
 
     # Cross-User Duplicate Check
     dup_result = await session.execute(
         select(Document).where(Document.file_hash == file_hash)
     )
     if dup_result.scalars().first():
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
         raise HTTPException(
             status_code=409,
             detail="Duplicate document detected. This exact file has already been uploaded."
         )
 
-    user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
-    os.makedirs(user_dir, exist_ok=True)
-
-    ext = os.path.splitext(file.filename)[1] if file.filename else ""
-    unique_filename = f"{uuid.uuid4().hex}{ext}"
-    file_path = os.path.join(user_dir, unique_filename)
-
-    with open(file_path, "wb") as f:
-        f.write(content)
+    # Move temp file to final location
+    os.replace(temp_path, final_path)
 
     # Classify by filename only — NO OCR
     classified_type = document_type  # User-provided type takes priority
@@ -205,9 +241,9 @@ async def upload_document(
         task_id=parsed_task_id,
         filename=unique_filename,
         original_filename=file.filename or "unknown",
-        file_path=file_path,
+        file_path=final_path,
         file_type=file.content_type or "application/octet-stream",
-        file_size_bytes=len(content),
+        file_size_bytes=total_size,
         file_hash=file_hash,
         status=DocumentStatus.UPLOADED,
         document_type=classified_type,
@@ -216,7 +252,8 @@ async def upload_document(
         # NO OCR fields set — they remain None
     )
     session.add(document)
-    await session.flush()
+    await session.commit()
+    await session.refresh(document)
 
     logger.info(
         f"Document uploaded (no OCR): user={current_user.id}, type={classified_type}, "
