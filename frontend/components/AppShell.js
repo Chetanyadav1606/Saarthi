@@ -40,7 +40,7 @@ function ShellContent({ children }) {
   }, [])
 
   if (unauthorized) return <ForbiddenPage />;
-  if (loading) {
+  if (loading && !user && !PUBLIC_PATHS.includes(pathname)) {
     return (
       <div className="flex items-center justify-center min-h-screen bg-background">
         <div className="text-center space-y-4">
@@ -53,6 +53,7 @@ function ShellContent({ children }) {
       </div>
     )
   }
+
 
   if (!user || PUBLIC_PATHS.includes(pathname)) return children
 
