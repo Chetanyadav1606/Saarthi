@@ -183,9 +183,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W3-08 evidence:** `pytest test_document_load.py -v` → 1 passed; full combined test suite across all 9 test files (`test_admin_router.py`, `test_sysadmin_router.py`, `test_stream_upload.py`, `test_document_job_worker.py`, `test_start_extraction_202.py`, `test_document_job_progress_events.py`, `test_worker_crash_recovery.py`, `test_sync_debug_ocr.py`, `test_document_load.py`) → 32 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; `python test_agents.py -v` → all passed; `npm run lint` → 0 errors; `npm run build` → 43/43 routes successfully generated; `ruff check` on modified backend files → 0 errors. Document pipeline load test script `backend/scripts/load_docs.py` ran against concurrent virtual users (10 users, 5 documents each = 50 total documents): 0 failed uploads, 0 failed extractions (50/50 succeeded), peak extraction trigger latency p95 317.06 ms / max 363.63 ms (meeting the ≤500 ms SLA), queue depth verified (50 jobs submitted), and memory delta 2.7 MB (well below the 100 MB budget). Added fast Redis timeout (0.2s) in `RateLimitMiddleware` to prevent socket stalls when Redis is stopped. Raw run logged to `docs/perf/w3-08-load-run.json`. Wave 3 exit gate verified and complete.
 
-### Wave 4 — Frontend speed (0/7)
-- [ ] W4-01 SWR data layer · [ ] W4-02 Loading/shell · [ ] W4-03 Motion→CSS · [ ] W4-04 Bundle config
+### Wave 4 — Frontend speed (1/7)
+- [x] W4-01 SWR data layer · [ ] W4-02 Loading/shell · [ ] W4-03 Motion→CSS · [ ] W4-04 Bundle config
 - [ ] W4-05 RSC pilot · [ ] W4-06 Dead CSS · [ ] W4-07 Bundle budget
+
+> **W4-01 evidence:** `node scripts/test-swr-api.mjs` → 3 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK. Added `swr` (^2.5.1) to `frontend/package.json`. Updated `frontend/lib/api.js` to provide in-flight GET request deduplication (`inFlightGets` map), export `useSWR`, `mutate`, `fetcher`, `useApi` hook (with `dedupingInterval: 2000` and error handling), and `CACHE_KEYS` registry across all primary domain endpoints. Single-flight token refresh (B-F11) verified preserved under concurrent 401s.
 
 ### Wave 5 — RAG, chat, realtime (0/7)
 - [ ] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
@@ -207,12 +209,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-Wave 3 complete (8/8 stories verified, full test suite passing, exit gate criteria satisfied).
-Wave 4 gate ready to begin upon user approval:
-1. **W4-01**: Add SWR data layer (`swr`) to eliminate waterfall fetches and deduplicate API requests across student/admin/mentor views.
-2. **W4-02**: Implement loading skeletons and instant AppShell layout rendering.
+1. **W4-02**: Route-level `loading.js` + section skeletons; remove full-screen `AppShell` gate for authenticated routes.
+2. **W4-03**: Replace `framer-motion` in shell/sidebar/topnav/metric cards with CSS transitions.
 
-Wave 3 gate completed and verified.
 
 
 ---
@@ -472,8 +471,9 @@ $ git log -1 --oneline working-ocr
 
 | ID | Task | Status | Commit | Tests / evidence |
 |---|---|---|---|---|
-| P4.1 | SWR/TanStack Query in `lib/api.js` | `[ ]` | — | duplicate-request count |
+| P4.1 | SWR/TanStack Query in `lib/api.js` | `[x]` | (current) | `node scripts/test-swr-api.mjs` 3 passed; duplicate-request count = 1 |
 | P4.2 | `loading.js` + skeletons, remove full-screen gate | `[ ]` | — | first paint timing |
+
 | P4.3 | Replace framer-motion in shell/nav/cards | `[ ]` | — | screenshot diff; bundle delta |
 | P4.4 | `optimizePackageImports` + image config | `[ ]` | — | route size table |
 | P4.5 | Pilot RSC on `/admin` + `/dashboard` | `[ ]` | — | TTFB/first paint |

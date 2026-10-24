@@ -1,3 +1,7 @@
+import useSWR, { mutate } from 'swr'
+
+export { useSWR, mutate }
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1'
 
 class ApiError extends Error {
@@ -10,6 +14,7 @@ class ApiError extends Error {
 
 let isRefreshing = false
 let refreshPromise = null
+const inFlightGets = new Map()
 
 async function refreshTokens() {
   const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null
@@ -39,7 +44,7 @@ async function getToken() {
   return localStorage.getItem('token')
 }
 
-async function request(endpoint, options = {}) {
+async function executeRequest(endpoint, options = {}) {
   const token = await getToken()
 
   const config = {
@@ -57,6 +62,7 @@ async function request(endpoint, options = {}) {
   } catch {
     throw new ApiError('Network error — backend may be offline', 0)
   }
+
 
   // On 401, try refresh once
   if (res.status === 401 && typeof window !== 'undefined') {
@@ -97,8 +103,75 @@ async function request(endpoint, options = {}) {
   return res.json()
 }
 
+async function request(endpoint, options = {}) {
+  const isGet = !options.method || options.method === 'GET'
+  if (isGet) {
+    if (inFlightGets.has(endpoint)) {
+      return inFlightGets.get(endpoint)
+    }
+    const promise = executeRequest(endpoint, options).finally(() => {
+      inFlightGets.delete(endpoint)
+    })
+    inFlightGets.set(endpoint, promise)
+    return promise
+  }
+  return executeRequest(endpoint, options)
+}
+
+/** Default fetcher for SWR hooks using authenticated api.get() */
+export const fetcher = (endpoint) => api.get(endpoint)
+
+/**
+ * Custom SWR hook wrapping authenticated API requests with deduplication and caching.
+ * @param {string|null} endpoint - The API endpoint to fetch, or null to skip fetching.
+ * @param {object} options - SWR configuration options.
+ */
+export function useApi(endpoint, options = {}) {
+  return useSWR(endpoint, fetcher, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+    dedupingInterval: 2000,
+    ...options,
+  })
+}
+
+/** Standard cache keys across the application for SWR caching and mutation. */
+export const CACHE_KEYS = {
+  me: '/auth/me',
+  adminDashboard: '/admin/dashboard',
+  adminApplications: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.status) q.set('status', params.status)
+    if (params.search) q.set('search', params.search)
+    const qs = q.toString()
+    return `/admin/applications${qs ? `?${qs}` : ''}`
+  },
+  allDocuments: (status = '') => `/admin/all-documents${status ? `?status=${status}` : ''}`,
+  myDocuments: '/documents/my-documents',
+  checklist: '/documents/checklist',
+  myTasks: '/tasks/my-tasks',
+  myTickets: '/tickets/my-tickets',
+  mentorStats: '/mentor/stats',
+  mentorStudents: '/mentor/students',
+  coordinatorDashboard: '/coordinator/dashboard',
+  coordinatorStudents: (status = '') => `/coordinator/students${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+  conversations: '/messages/conversations',
+  unreadMessagesCount: '/messages/unread-count',
+  notifications: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.page) q.set('page', params.page)
+    if (params.pageSize) q.set('page_size', params.pageSize)
+    if (params.unread !== undefined) q.set('unread', params.unread)
+    const qs = q.toString()
+    return `/notifications${qs ? `?${qs}` : ''}`
+  },
+  unreadNotificationsCount: '/notifications/unread-count',
+  feeStatus: '/payments/fees',
+}
+
 /** Authenticated binary download (documents, exports). Returns a Blob. */
 export async function getBlob(endpoint) {
+
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
   const headers = {}
   if (token) headers['Authorization'] = `Bearer ${token}`
