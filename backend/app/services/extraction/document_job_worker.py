@@ -108,8 +108,9 @@ class InMemoryJobBroker(DocumentJobBroker):
 class DocumentJobWorker:
     """Worker service that orchestrates document job lifecycle and async processing."""
 
-    def __init__(self, broker: Optional[DocumentJobBroker] = None):
+    def __init__(self, broker: Optional[DocumentJobBroker] = None, progress_callback: Optional[Any] = None):
         self.broker: DocumentJobBroker = broker or InMemoryJobBroker()
+        self.progress_callback = progress_callback
         self._worker_task: Optional[asyncio.Task] = None
         self._stop_event: asyncio.Event = asyncio.Event()
 
@@ -422,16 +423,27 @@ class DocumentJobWorker:
 
     async def _emit_progress(self, job: DocumentJob) -> None:
         """Emit Socket.IO progress event to user room if socket server is initialized."""
+        payload = {
+            "job_id": str(job.id),
+            "document_id": str(job.document_id),
+            "user_id": str(job.user_id),
+            "status": job.status.value if hasattr(job.status, "value") else str(job.status),
+            "stage": job.stage.value if hasattr(job.stage, "value") else str(job.stage),
+            "progress": job.progress,
+            "attempts": job.attempts,
+            "error": job.error,
+            "result_summary": job.result_summary,
+        }
+        if getattr(self, "progress_callback", None):
+            try:
+                res = self.progress_callback(job, payload)
+                if asyncio.iscoroutine(res):
+                    await res
+            except Exception as cb_err:
+                logger.warning(f"progress_callback error: {cb_err}")
+
         try:
             from app.socket.manager import sio
-            payload = {
-                "job_id": str(job.id),
-                "document_id": str(job.document_id),
-                "status": job.status.value if hasattr(job.status, "value") else str(job.status),
-                "stage": job.stage.value if hasattr(job.stage, "value") else str(job.stage),
-                "progress": job.progress,
-                "error": job.error,
-            }
             await sio.emit("document_job_progress", payload, room=f"user:{job.user_id}")
         except Exception:
             # Socket emit is non-critical during tests or before socket init
