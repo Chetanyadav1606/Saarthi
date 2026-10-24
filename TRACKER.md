@@ -162,10 +162,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W2-11 evidence:** `pytest test_query_budgets.py -k test_messages_conversations_query_budget -v` → 1 passed; full regression fast gates → 5 passed; `ruff check` on modified files → 0 errors. Replaced N+1 loop in `get_conversations` (`GET /messages/conversations`) where each conversation issued separate queries for other participants, last message, and unread counts. The optimized query performs a single 3-way join (`MessageConversation`, `ConversationParticipant`, `User`), followed by exactly one window-ranked query (`ROW_NUMBER() OVER (PARTITION BY conversation_id ORDER BY created_at DESC)`) for latest messages and one grouped outer-join query for unread counts. Total HTTP queries dropped from 18 queries down to ≤4 queries (1 auth + 3 data). Payload structure, participant details, and unread counts verified 100% byte-compatible.
 
 
-### Wave 3 — Async document pipeline (6/8)
+### Wave 3 — Async document pipeline (7/8)
 - [x] W3-01 Stream uploads · [x] W3-02 `document_jobs` + worker · [x] W3-03 202 extraction
 - [x] W3-04 Progress + socket events · [x] W3-05 Crash recovery/retry · [x] W3-06 Frontend progress
-- [ ] W3-07 Sync debug endpoint · [ ] W3-08 Document load test
+- [x] W3-07 Sync debug endpoint · [ ] W3-08 Document load test
 
 > **W3-01 evidence:** `pytest test_stream_upload.py -v` → 6 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. `POST /documents/upload` now streams uploads in 64 KB chunks directly to a temporary file on disk with incremental SHA-256 calculation (`hashlib.sha256().update(chunk)`), bounding memory usage flat (<2 MB peak delta) on 10 MB uploads. Image quality verification (`check_image_quality`) is offloaded to a worker thread via `asyncio.to_thread(_check_image_file_quality, temp_path)`, preventing event loop blocking. Duplicate detection rejects matching SHA-256 hashes with 409 and cleans up temporary files. Failed uploads (size limit > `MAX_UPLOAD_SIZE_MB` or quality check failure) delete temporary files and return 400. Document record is committed cleanly to the database with verified file size and hash.
 >
@@ -178,6 +178,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W3-05 evidence:** `pytest test_worker_crash_recovery.py -v` → 3 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `ruff check` on modified files → 0 errors. Implemented crash recovery via `recover_stale_jobs()` executed automatically on worker boot in `start()`. Recovers stale `RUNNING` jobs whose leases expired (`lease_until < now`): re-queuing to `PENDING` and enqueuing to broker when `attempts < max_attempts`; marking `FAILED` with error explanation and failing associated documents when retry attempts are exhausted. Automatically re-enqueues unhandled `PENDING` jobs from prior server shutdown.
 >
 > **W3-06 evidence:** `npm run lint` → 0 errors; `npm run build` → compiled successfully in 21.4s (all 43 routes static/dynamic). Documents page (`frontend/app/documents/page.js`) now subscribes to Socket.IO `document_job_progress` via `useSocketEvents`. Features per-file real-time stage labels (`Queued`, `Preparing`, `Running OCR`, `Extracting Fields`, `Completed`, `Failed`) and animated progress bar (0–100%), seamless status transition to `EXTRACTION_COMPLETED`, and a Retry button on failure that re-enqueues single documents via `POST /documents/start-extraction`.
+>
+> **W3-07 evidence:** `pytest test_sync_debug_ocr.py -v` → 4 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; fast gates → 5 passed; `ruff check` on modified files → 0 errors. Confirmed `POST /documents/{doc_id}/process-ocr` is preserved and synchronous for debug tools, automated test fixtures, and OCR capability validation, returning HTTP 200 `ProcessOCRResponse` (`recommendation="EXTRACTED"`, `status="extraction_completed"`) while strictly enforcing CSRF, Bearer auth, 404 on missing documents, and 403 on cross-tenant document access.
 
 ### Wave 4 — Frontend speed (0/7)
 - [ ] W4-01 SWR data layer · [ ] W4-02 Loading/shell · [ ] W4-03 Motion→CSS · [ ] W4-04 Bundle config
