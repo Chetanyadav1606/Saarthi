@@ -86,7 +86,7 @@ class VectorStoreService:
                     from chromadb.utils.embedding_functions import OllamaEmbeddingFunction
                     self._embedding_fn = OllamaEmbeddingFunction(
                         model_name=emb_model,
-                        url=f"{settings.OLLAMA_BASE_URL}/api/embeddings",
+                        url=settings.OLLAMA_BASE_URL,
                     )
                     logger.info("Using OllamaEmbeddingFunction with model '%s'", emb_model)
                 except Exception as ef_err:

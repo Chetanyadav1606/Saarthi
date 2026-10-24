@@ -56,19 +56,18 @@ class OllamaService:
     async def generate_embeddings(
         self, texts: List[str], model: str = "nomic-embed-text"
     ) -> List[List[float]]:
-        """Generate embeddings for a list of texts using Ollama."""
-        embeddings = []
+        """Generate embeddings for a list of texts using Ollama in a single batched HTTP request."""
+        if not texts:
+            return []
+
         async with httpx.AsyncClient(timeout=60.0) as client:
-            for text in texts:
-                response = await client.post(
-                    f"{self.base_url}/api/embed",
-                    json={"model": model, "input": text},
-                )
-                response.raise_for_status()
-                data = response.json()
-                embedding = data.get("embeddings", [[]])[0]
-                embeddings.append(embedding)
-        return embeddings
+            response = await client.post(
+                f"{self.base_url}/api/embed",
+                json={"model": model, "input": texts},
+            )
+            response.raise_for_status()
+            data = response.json()
+            return data.get("embeddings", [])
 
     async def generate_single_embedding(
         self, text: str, model: str = "nomic-embed-text"
