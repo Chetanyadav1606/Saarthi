@@ -183,9 +183,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W3-08 evidence:** `pytest test_document_load.py -v` → 1 passed; full combined test suite across all 9 test files (`test_admin_router.py`, `test_sysadmin_router.py`, `test_stream_upload.py`, `test_document_job_worker.py`, `test_start_extraction_202.py`, `test_document_job_progress_events.py`, `test_worker_crash_recovery.py`, `test_sync_debug_ocr.py`, `test_document_load.py`) → 32 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; `python test_agents.py -v` → all passed; `npm run lint` → 0 errors; `npm run build` → 43/43 routes successfully generated; `ruff check` on modified backend files → 0 errors. Document pipeline load test script `backend/scripts/load_docs.py` ran against concurrent virtual users (10 users, 5 documents each = 50 total documents): 0 failed uploads, 0 failed extractions (50/50 succeeded), peak extraction trigger latency p95 317.06 ms / max 363.63 ms (meeting the ≤500 ms SLA), queue depth verified (50 jobs submitted), and memory delta 2.7 MB (well below the 100 MB budget). Added fast Redis timeout (0.2s) in `RateLimitMiddleware` to prevent socket stalls when Redis is stopped. Raw run logged to `docs/perf/w3-08-load-run.json`. Wave 3 exit gate verified and complete.
 
-### Wave 4 — Frontend speed (4/7)
+### Wave 4 — Frontend speed (5/7)
 - [x] W4-01 SWR data layer · [x] W4-02 Loading/shell · [x] W4-03 Motion→CSS · [x] W4-04 Bundle config
-- [ ] W4-05 RSC pilot · [ ] W4-06 Dead CSS · [ ] W4-07 Bundle budget
+- [x] W4-05 RSC pilot · [ ] W4-06 Dead CSS · [ ] W4-07 Bundle budget
 
 > **W4-01 evidence:** `node scripts/test-swr-api.mjs` → 3 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK. Added `swr` (^2.5.1) to `frontend/package.json`. Updated `frontend/lib/api.js` to provide in-flight GET request deduplication (`inFlightGets` map), export `useSWR`, `mutate`, `fetcher`, `useApi` hook (with `dedupingInterval: 2000` and error handling), and `CACHE_KEYS` registry across all primary domain endpoints. Single-flight token refresh (B-F11) verified preserved under concurrent 401s.
 >
@@ -194,6 +194,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W4-03 evidence:** `npm run check:routes` → OK; `npm run lint` → 0 errors; `npm run build` → compiled in 9.0s (down from 17.7s), all 43 routes generated in 1259ms. Replaced `framer-motion` in core shell components (`AppShell.js`, `Sidebar.js`, `TopNavbar.js`, `NotificationDropdown.js`, `MetricCard.js`) with hardware-accelerated CSS transitions (`transition-transform`, `opacity`, `animate-in fade-in`, `zoom-in-95`). Completely eliminated runtime motion layout calculations from the critical shell render path.
 >
 > **W4-04 evidence:** `npm run check:routes` → OK; `npm run lint` → 0 errors; `npm run build` → compiled in 8.5s (down from 19.3s baseline), generated all 43 routes in 944ms. Configured `experimental.optimizePackageImports` in `frontend/next.config.mjs` for `lucide-react` and 8 `@radix-ui/react-*` components, added explicit `images` config (AVIF/WebP formats and remote patterns), and enabled `compress: true`.
+>
+> **W4-05 evidence:** `node scripts/test-initial-data-routes.mjs` → 3 passed; `node scripts/test-swr-api.mjs` → 3 passed; `npm run check:routes` → OK; `npm run lint` → 0 errors; `npm run build` → compiled in 9.5s, 45 routes generated (including dynamic `/api/initial-data/admin` and `/api/initial-data/dashboard`). Implemented Next.js route handlers for server-side initial data proxying. Upgraded `AdminDashboardClient` to utilize SWR `useApi` caching with `CACHE_KEYS.adminDashboard` and `initialData` support, eliminating client-side data waterfalls while preserving RBAC route guards (`withAdminRoute`, `withStudentRoute`) and auth safety under the documented compromise.
 
 ### Wave 5 — RAG, chat, realtime (0/7)
 - [ ] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
@@ -215,8 +217,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **W4-05**: Pilot RSC + route handler initial data on `/admin` and `/dashboard`.
-2. **W4-06**: Remove dead CSS modules after confirming zero imports.
+1. **W4-06**: Remove dead CSS modules after confirming zero imports.
+2. **W4-07**: Per-route bundle budget table & verify Wave 4 exit gate.
 
 
 

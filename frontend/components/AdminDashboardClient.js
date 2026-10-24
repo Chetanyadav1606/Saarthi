@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
-import { api } from '@/lib/api';
+import { api, useApi, CACHE_KEYS } from '@/lib/api';
 import { motion } from 'framer-motion';
 import {
   Users,
@@ -54,37 +54,25 @@ const fadeUp = {
   show: { opacity: 1, y: 0 }
 };
 
-export default function AdminDashboardClient() {
-  return <AdminDashboardContent />;
+export default function AdminDashboardClient({ initialData = null }) {
+  return <AdminDashboardContent initialData={initialData} />;
 }
 
-function AdminDashboardContent() {
+function AdminDashboardContent({ initialData = null }) {
   const { user, loading: authLoading } = useAuth();
   const router = useRouter();
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const { data: stats, isLoading: dataLoading } = useApi(
+    user ? CACHE_KEYS.adminDashboard : null,
+    { fallbackData: initialData }
+  );
 
   useEffect(() => {
     if (!authLoading && !user) {
       router.push('/login');
-      return;
     }
   }, [user, authLoading, router]);
 
-  useEffect(() => {
-    if (!user) return;
-    async function load() {
-      try {
-        const data = await api.get('/admin/dashboard');
-        setStats(data);
-      } catch (e) {
-        console.error('Failed to load admin dashboard', e);
-      } finally {
-        setLoading(false);
-      }
-    }
-    load();
-  }, [user]);
+  const loading = !stats && dataLoading;
 
   if (authLoading || !user) {
     return (

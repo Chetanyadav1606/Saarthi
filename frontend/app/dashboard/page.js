@@ -47,16 +47,16 @@ const SUGGESTED_PROMPTS = [
   { text: 'I am from Delhi, my 10th was CBSE', icon: MapPin },
 ]
 
-function StudentDashboard() {
-  return <AppShell><StudentDashboardContent /></AppShell>
+function StudentDashboard({ initialData = null }) {
+  return <AppShell><StudentDashboardContent initialData={initialData} /></AppShell>
 }
 
-function StudentDashboardContent() {
+function StudentDashboardContent({ initialData = null }) {
   const { user } = useAuth()
   const router = useRouter()
   const { addToast } = useToast()
-  const [application, setApplication] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [application, setApplication] = useState(initialData)
+  const [loading, setLoading] = useState(!initialData)
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
