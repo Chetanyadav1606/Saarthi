@@ -374,6 +374,27 @@ class DocumentJobWorker:
                 session.add(document)
                 await session.commit()
 
+                # Cross-document validation across student's valid documents
+                try:
+                    all_valid_stmt = (
+                        select(Document)
+                        .where(Document.user_id == job.user_id)
+                        .where(Document.status.in_([
+                            DocumentStatus.EXTRACTION_COMPLETED,
+                            DocumentStatus.VERIFIED,
+                        ]))
+                    )
+                    all_valid_res = await session.execute(all_valid_stmt)
+                    all_valid_docs = all_valid_res.scalars().all()
+                    if all_valid_docs:
+                        from app.services.extraction.cross_doc_validator import cross_doc_validator
+                        cross_doc_validator.validate_and_autofill(all_valid_docs)
+                        for d in all_valid_docs:
+                            session.add(d)
+                        await session.commit()
+                except Exception as cve:
+                    logger.warning(f"Cross-document validation skipped for job {job_id}: {cve}")
+
                 summary = {
                     "document_id": str(document.id),
                     "document_type": document.document_type,

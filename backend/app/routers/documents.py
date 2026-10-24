@@ -15,7 +15,7 @@ import logging
 import hashlib
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -25,8 +25,7 @@ from app.config import get_settings
 from app.schemas.document import (
     DocumentRead, DocumentVerify, DocumentChecklistItem,
     DocumentChecklistResponse, ProcessOCRResponse,
-    StartExtractionRequest, StartExtractionResponse, ExtractionResultItem,
-    ChangeDocumentTypeRequest, UpdateDocumentFieldsRequest,
+    StartExtractionRequest, StartExtractionResponse, ChangeDocumentTypeRequest, UpdateDocumentFieldsRequest,
     GenerateProfileResponse, AdmissionProfile,
 )
 from app.middleware.auth import get_current_user, require_admin
@@ -37,6 +36,7 @@ from app.services.extraction.document_classifier import document_classifier, doc
 from app.services.ocr.image_quality import check_image_quality
 from app.services.extraction.extraction_pipeline import extraction_pipeline
 from app.services.extraction.extraction_schemas import is_compatible_type
+from app.services.extraction.document_job_worker import document_job_worker
 from app.services.core.audit_service import audit_service
 
 logger = logging.getLogger(__name__)
@@ -263,7 +263,11 @@ async def upload_document(
     return DocumentRead.model_validate(document)
 
 
-@router.post("/start-extraction", response_model=StartExtractionResponse)
+@router.post(
+    "/start-extraction",
+    response_model=StartExtractionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def start_extraction(
     body: StartExtractionRequest = None,
     session: AsyncSession = Depends(get_session),
@@ -319,196 +323,27 @@ async def start_extraction(
                 detail = f"No UPLOADED or FAILED documents found (current: {status_summary}). Use document_ids to retry already-processed documents, or upload new ones."
             raise HTTPException(status_code=404, detail=detail)
 
-        _stage = "enter_loop"
-        logger.info("[START_EX] stage=%s doc_count=%d", _stage, len(documents))
-        results = []
-        successful = 0
-        failed = 0
+        _stage = "enqueue_jobs"
+        jobs = []
+        for doc in documents:
+            doc.status = DocumentStatus.PROCESSING
+            session.add(doc)
+            job = await document_job_worker.submit_job(session, doc.id, current_user.id)
+            jobs.append(job)
 
-        for idx, document in enumerate(documents):
-            _stage = f"loop_start_doc{idx}"
-            logger.info("[START_EX] stage=%s doc_id=%s idx=%d/%d", _stage, document.id, idx+1, len(documents))
-
-            # Mark as processing
-            document.status = DocumentStatus.PROCESSING
-            session.add(document)
-            await session.flush()
-
-            _stage = f"loop_pipeline_doc{idx}"
-            try:
-                if not os.path.exists(document.file_path):
-                    raise FileNotFoundError(f"File not found on disk: {document.file_path}")
-
-                logger.info("[START_EX] stage=%s doc_id=%s file_path=%s", _stage, document.id, document.file_path)
-                original_type = document.document_type
-                pipe_result = await asyncio.to_thread(
-                    extraction_pipeline.process_document,
-                    document.file_path, filename=document.original_filename,
-                    expected_type=original_type or "",
-                )
-                _stage = f"loop_pipeline_done_doc{idx}"
-                logger.info("[START_EX] stage=%s doc_id=%s doc_type=%s", _stage, document.id, pipe_result.get("documentType"))
-
-                _stage = f"loop_assign_doc{idx}"
-                extracted_type = _normalize_extracted_type(
-                    pipe_result.get("documentType", "unknown"),
-                    original_type or "",
-                )
-                metadata = pipe_result.get("metadata", {})
-                source = metadata.get("source", "none")
-                if original_type and extracted_type not in ("unknown", original_type):
-                    if not is_compatible_type(extracted_type, original_type):
-                        # Only flag mismatch if the uploaded type was explicitly set
-                        if document.classification_confidence is not None and document.classification_confidence >= 0.8:
-                            document.status = DocumentStatus.FAILED
-                            document.rejection_reason = pipe_result.get("documentMatchReason") or (
-                                f"Uploaded document type '{original_type}' does not match "
-                                f"extracted type '{extracted_type}'. Please upload the correct document."
-                            )
-                            session.add(document)
-                            await session.flush()
-                            failed += 1
-                            results.append(ExtractionResultItem(
-                                document_id=document.id,
-                                document_type=original_type,
-                                document_type_display=document.document_type_display,
-                                status="failed",
-                                error=document.rejection_reason,
-                            ))
-                            continue
-
-                # Check if extraction produced any useful data
-                pipe_fields = pipe_result.get("fields", {})
-                pipe_conf = pipe_result.get("confidence", 0)
-                has_fields = bool(pipe_fields) and any(
-                    v is not None and (not isinstance(v, str) or v.strip())
-                    for v in (pipe_fields.values() if isinstance(pipe_fields, dict) else [])
-                )
-                if (not has_fields and pipe_conf < 30) or (
-                    not has_fields and extracted_type != "unknown"
-                ):
-                    document.status = DocumentStatus.FAILED
-                    document.rejection_reason = (
-                        "Extraction completed but no fields could be extracted. "
-                        "The document may be unreadable, of poor quality, or an unsupported type. "
-                        "Please upload a clearer scan or try a different document."
-                    )
-                    session.add(document)
-                    await session.flush()
-                    failed += 1
-                    results.append(ExtractionResultItem(
-                        document_id=document.id,
-                        document_type=document.document_type or extracted_type,
-                        document_type_display=document.document_type_display,
-                        status="failed",
-                        error=document.rejection_reason,
-                    ))
-                    continue
-
-                # Store extraction results
-                if extracted_type == "unknown" and original_type:
-                    document.document_type = original_type
-                    document.document_type_display = TYPE_DISPLAY_NAMES.get(
-                        original_type, original_type
-                    )
-                else:
-                    document.document_type = extracted_type
-                    document.document_type_display = TYPE_DISPLAY_NAMES.get(
-                        extracted_type, extracted_type
-                    )
-                document.classification_confidence = pipe_result.get("confidence", 0) / 100.0
-                document.schema_version = pipe_result.get("schemaVersion", "1.0")
-                document.ocr_text = metadata.get("rawText", "")[:10000]
-                document.extracted_fields = {
-                    "schemaVersion": pipe_result.get("schemaVersion", "1.0"),
-                    "fields": pipe_result.get("fields", {}),
-                    "documentMatch": pipe_result.get("documentMatch", False),
-                    "confidence": pipe_result.get("confidence", 0),
-                }
-                model_name = metadata.get("extractorModel", "")
-                document.ocr_engine = _format_engine_name(source, model_name)
-
-                # Extraction never verifies a document. Only the admin verify
-                # endpoint may set VERIFIED (two-step verification, A-18).
-                document.status = DocumentStatus.EXTRACTION_COMPLETED
-
-                session.add(document)
-                await session.flush()
-                await session.commit()
-
-                successful += 1
-                _stage = f"loop_build_result_doc{idx}"
-                results.append(ExtractionResultItem(
-                    document_id=document.id,
-                    document_type=document.document_type,
-                    document_type_display=document.document_type_display,
-                    classification_confidence=document.classification_confidence,
-                    ocr_confidence=0.0,
-                    ocr_engine=document.ocr_engine,
-                    extracted_fields=document.extracted_fields,
-                    status="extraction_completed",
-                ))
-
-                logger.info(
-                    "[START_EX] completed: doc=%s, type=%s, conf=%s",
-                    document.id, document.document_type, document.classification_confidence
-                )
-
-            except Exception as e:
-                _stage = f"loop_exception_doc{idx}"
-                logger.error("[START_EX] FAILED at stage=%s doc_id=%s error=%s", _stage, document.id, e)
-                logger.exception("[START_EX] full traceback for %s", _stage)
-                document.status = DocumentStatus.FAILED
-                document.rejection_reason = str(e)[:500]
-                session.add(document)
-                await session.flush()
-
-                failed += 1
-                results.append(ExtractionResultItem(
-                    document_id=document.id,
-                    document_type=document.document_type,
-                    document_type_display=document.document_type_display,
-                    status="failed",
-                    error=str(e),
-                ))
-
-        # Cross-document validation/auto-fill step
-        _stage = "cross_document_validation"
-        try:
-            # Query all EXTRACTION_COMPLETED or VERIFIED documents of the user
-            all_valid_stmt = (
-                select(Document)
-                .where(Document.user_id == current_user.id)
-                .where(Document.status.in_([
-                    DocumentStatus.EXTRACTION_COMPLETED,
-                    DocumentStatus.VERIFIED,
-                ]))
-            )
-            all_valid_res = await session.execute(all_valid_stmt)
-            all_valid_docs = all_valid_res.scalars().all()
-            
-            if all_valid_docs:
-                from app.services.extraction.cross_doc_validator import cross_doc_validator
-                cross_doc_validator.validate_and_autofill(all_valid_docs)
-                for d in all_valid_docs:
-                    session.add(d)
-                await session.flush()
-        except Exception as cve:
-            logger.error("[START_EX] Cross-document validation failed: %s", cve, exc_info=True)
-
-        _stage = "build_response"
-        logger.info("[START_EX] stage=%s successful=%d failed=%d total=%d", _stage, successful, failed, len(documents))
-        response = StartExtractionResponse(
-            results=results,
-            total_processed=len(documents),
-            successful=successful,
-            failed=failed,
-        )
-        _stage = "commit_transaction"
         await session.commit()
-        _stage = "return_response"
-        logger.info("[START_EX] stage=%s", _stage)
-        return response
+        logger.info("[START_EX] Enqueued %d job(s) for user %s", len(jobs), current_user.id)
+
+        return StartExtractionResponse(
+            job_id=jobs[0].id if jobs else None,
+            job_ids=[j.id for j in jobs],
+            document_ids=[d.id for d in documents],
+            message=f"Queued {len(documents)} document(s) for extraction",
+            total_queued=len(documents),
+            total_processed=len(documents),
+            successful=len(documents),
+            failed=0,
+        )
 
     except HTTPException:
         raise

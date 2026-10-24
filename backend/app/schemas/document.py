@@ -5,7 +5,7 @@ Document request/response schemas.
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.models.document import DocumentStatus
 
 
@@ -102,11 +102,17 @@ class ExtractionResultItem(BaseModel):
 
 
 class StartExtractionResponse(BaseModel):
-    """Response from the start-extraction endpoint."""
-    results: List[ExtractionResultItem]
-    total_processed: int
-    successful: int
-    failed: int
+    """Response from the start-extraction endpoint (W3-03 async contract)."""
+    job_id: Optional[uuid.UUID] = None
+    job_ids: List[uuid.UUID] = Field(default_factory=list)
+    document_ids: List[uuid.UUID] = Field(default_factory=list)
+    message: str = "Extraction queued successfully"
+    total_queued: int = 0
+    # Backward compatibility fields
+    results: List[ExtractionResultItem] = Field(default_factory=list)
+    total_processed: int = 0
+    successful: int = 0
+    failed: int = 0
 
 
 class ChangeDocumentTypeRequest(BaseModel):
