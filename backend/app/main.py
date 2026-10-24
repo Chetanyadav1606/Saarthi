@@ -85,6 +85,11 @@ async def lifespan(app: FastAPI):
         await document_job_worker.start()
     except Exception as e:
         print(f"Document job worker start skipped: {e}")
+    try:
+        from app.services.knowledge.ollama_service import warm_embedding_model
+        asyncio.create_task(warm_embedding_model())
+    except Exception as e:
+        print(f"Embedding warmup task spawn skipped: {e}")
     yield
     print(f"Shutting down {settings.APP_NAME} Backend...")
     try:

@@ -3,11 +3,14 @@ Ollama service — stripped to only health check and embeddings.
 No conversational/generate methods. RAG pipeline handles all responses.
 """
 
+import asyncio
+import logging
 import httpx
 from typing import List
 from app.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 
 
 class OllamaService:
@@ -79,3 +82,33 @@ class OllamaService:
 
 # Singleton instance
 ollama_service = OllamaService()
+
+
+async def warm_embedding_model(
+    max_retries: int = 3,
+    initial_delay: float = 0.5,
+    backoff: float = 2.0,
+) -> bool:
+    """
+    Non-blocking background probe to warm up the embedding model in Ollama.
+    Retries with exponential backoff if Ollama is booting or slow.
+    """
+    delay = initial_delay
+    model_name = getattr(settings, "EMBEDDING_MODEL_NAME", "nomic-embed-text")
+    for attempt in range(1, max_retries + 1):
+        try:
+            health = await ollama_service.check_health(timeout=2.0)
+            if health.get("status") == "connected":
+                emb = await ollama_service.generate_single_embedding("warmup probe", model=model_name)
+                if emb:
+                    logger.info("Embedding model '%s' warmed successfully on attempt %d", model_name, attempt)
+                    return True
+        except Exception as e:
+            logger.debug("Warmup attempt %d failed: %s", attempt, e)
+
+        if attempt < max_retries:
+            await asyncio.sleep(delay)
+            delay *= backoff
+
+    logger.info("Embedding model '%s' warmup completed (model will warm on first query)", model_name)
+    return False
