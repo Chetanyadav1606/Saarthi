@@ -4,6 +4,7 @@ Supports Redis-backed sliding-window rate limiting with in-memory fallback.
 Multi-worker safe across clustered instances with trusted-proxy IP verification.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -112,29 +113,35 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             member = f"{now}:{uuid.uuid4().hex[:8]}"
             ttl = self.window_seconds + 5
             if hasattr(client, "eval"):
-                res = await client.eval(
-                    LUA_SLIDING_WINDOW,
-                    1,
-                    redis_key,
-                    str(now),
-                    str(window_start),
-                    str(self.max_requests),
-                    str(ttl),
-                    member,
+                res = await asyncio.wait_for(
+                    client.eval(
+                        LUA_SLIDING_WINDOW,
+                        1,
+                        redis_key,
+                        str(now),
+                        str(window_start),
+                        str(self.max_requests),
+                        str(ttl),
+                        member,
+                    ),
+                    timeout=0.2,
                 )
                 self._redis_available = True
                 return bool(res)
             else:
                 # Direct commands fallback for basic mock stubs
-                await client.zremrangebyscore(redis_key, "-inf", window_start)
-                count = await client.zcard(redis_key)
-                if count < self.max_requests:
-                    await client.zadd(redis_key, {member: now})
-                    await client.expire(redis_key, ttl)
-                    self._redis_available = True
-                    return True
+                async def _fallback_commands():
+                    await client.zremrangebyscore(redis_key, "-inf", window_start)
+                    count = await client.zcard(redis_key)
+                    if count < self.max_requests:
+                        await client.zadd(redis_key, {member: now})
+                        await client.expire(redis_key, ttl)
+                        return True
+                    return False
+
+                res = await asyncio.wait_for(_fallback_commands(), timeout=0.2)
                 self._redis_available = True
-                return False
+                return bool(res)
         except Exception as e:
             logger.warning(
                 f"Redis rate limiter failed: {e}. Falling back to in-memory rate limiter "

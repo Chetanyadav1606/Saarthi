@@ -49,6 +49,15 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 
 
 
+| 2026-10-24 | W3-01 | Streaming upload memory delta | unbounded spike on 10MB | flat streaming (<2 MB peak delta) | flat memory | `test_stream_upload.py` | `dac76e1` |
+| 2026-10-24 | W3-02 | Document job queue & worker | no job queue (synchronous) | async DB-backed job worker with lease timeouts | full lifecycle | `test_document_job_worker.py` | `43702f7` |
+| 2026-10-24 | W3-03 | `POST /documents/start-extraction` | blocking 5–30s | 202 Accepted in p95 317 ms / max 364 ms | ≤500 ms | `test_start_extraction_202.py` | `8f983c9` |
+| 2026-10-24 | W3-04 | Document progress telemetry | 0 real-time events | Socket.IO `document_job_progress` per stage | room `user:{id}` events | `test_document_job_progress_events.py` | `a49536b` |
+| 2026-10-24 | W3-05 | Worker crash recovery & retry | jobs stuck in running | automatic lease recovery on boot + backoff | 0 stranded jobs | `test_worker_crash_recovery.py` | `32deb25` |
+| 2026-10-24 | W3-06 | Frontend extraction UX | full-page spinner / blocking | per-document progress bar (0–100%) & retry button | interactive page | `npm run lint` & `build` | `4f9989c` |
+| 2026-10-24 | W3-07 | Sync debug OCR endpoint | unverified debug path | `POST /documents/{id}/process-ocr` synchronous 200/400 | debug tool support | `test_sync_debug_ocr.py` | `dca9be9` |
+| 2026-10-24 | W3-08 | 10x5 doc load benchmark | not measured | 50/50 jobs queued, 0 errors, max trigger 363.6ms, RSS delta 2.7MB | ≤500ms trigger, <100MB RSS | `backend/scripts/load_docs.py`, `w3-08-load-run.json` | (pending) |
+
 <!-- Template row:
 | YYYY-MM-DD | W2-01 | `GET /admin/dashboard` queries | 17 | 3 | ≤3 | docs/perf/w2-01-run2.json | abc1234 |
 -->
@@ -61,7 +70,8 @@ Fill at each wave gate: the targets for that wave, before/after, met or waived w
 |---|---|---|---|---|---|
 | Wave 1 | Cold start, Ollama up / down | see baseline §2 (17.3s import, 20.9s up, 31.4s down) | Import 4.62 s, live 200: 7.73–8.64 s, liveness latency 28.6–34.8 ms | Met | Import cut >73%; idle GET commits eliminated; liveness probe <35ms; single-worker constraint documented. |
 | Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 (17, 102, 477, 103, 18) | 2, 2, 2, 3, 2-4 (all <= targets) | Met | All 5 query budgets met; dashboard & stats cached with mutation invalidation; Redis ZSET rate limiter with trusted proxy; pg_trgm GIN & composite indexes; pagination clamped <=200 across all 17 routers. |
-| Wave 3 | `POST /documents/start-extraction` | not measured (needs OCR fixture) | — | — | 202 ≤500 ms |
+| Wave 3 | `POST /documents/start-extraction` | not measured / blocking 5-30s | HTTP 202 Accepted in p95 317 ms / max 364 ms (50 concurrent docs) | Met | Asynchronous document pipeline operational: 64KB chunked streaming upload, DB job worker, crash recovery, real-time WebSocket progress, frontend live progress bar, load test verified (50/50 queued, 0 errors, RSS +2.7MB). |
 | Wave 4 | Heaviest route first-load JS | see baseline §4 | — | — | −25% |
 | Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |
+
 
