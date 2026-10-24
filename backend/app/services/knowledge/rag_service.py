@@ -21,7 +21,7 @@ import time
 from app.services.knowledge.vector_store import vector_store
 from app.database import async_session
 from app.models.document import Document
-from app.models.user import User
+from sqlmodel import select
 from app.services.extraction.document_classifier import document_checklist
 
 logger = logging.getLogger(__name__)
@@ -179,17 +179,14 @@ class RAGService:
 
         async with async_session() as session:
             try:
-                doc_result = await session.execute(
-                    Document.__table__.select()
+                stmt = (
+                    select(Document.document_type)
                     .where(Document.user_id == uid)
                     .where(Document.document_type.isnot(None))
                 )
-                rows = doc_result.fetchall()
-                uploaded_types = list(set(r[8] for r in rows if r[8]))
-                user_result = await session.execute(
-                    User.__table__.select().where(User.id == uid)
-                )
-                _ = user_result.fetchone()
+                result = await session.execute(stmt)
+                doc_types = result.scalars().all()
+                uploaded_types = sorted(list(set(dt for dt in doc_types if dt)))
                 category = "general"
 
                 checklist_data = []
@@ -207,7 +204,7 @@ class RAGService:
                     "completion_percentage": pct,
                 }
             except Exception as e:
-                logger.warning(f"Failed to fetch document context: {e}")
+                logger.warning("Failed to fetch document context: %s", e)
                 return {"uploaded_types": [], "missing": [], "completion_percentage": 0}
 
     def __init__(self):
