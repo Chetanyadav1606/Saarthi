@@ -12,7 +12,6 @@ import {
   ChevronDown, LogOut, User, Settings
 } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import NotificationDropdown from '@/components/NotificationDropdown'
 
 const PAGE_TITLES = {
@@ -181,44 +180,38 @@ function ProfileDropdown() {
         <ChevronDown className="hidden lg:block w-3.5 h-3.5 text-muted-foreground transition-transform duration-200" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0)' }} />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            transition={{ duration: 0.15 }}
-            className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-border bg-popover shadow-elevated p-1.5 z-50"
+      {open && (
+        <div
+          className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-border bg-popover shadow-elevated p-1.5 z-50 animate-in fade-in-0 zoom-in-95 duration-150 ease-out"
+        >
+          <div className="px-3 py-2 mb-1 border-b border-border">
+            <p className="text-sm font-medium text-foreground">{user?.full_name || 'User'}</p>
+            <p className="text-xs text-muted-foreground">{user?.email || ''}</p>
+          </div>
+          <Link
+            href="/profile"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
           >
-            <div className="px-3 py-2 mb-1 border-b border-border">
-              <p className="text-sm font-medium text-foreground">{user?.full_name || 'User'}</p>
-              <p className="text-xs text-muted-foreground">{user?.email || ''}</p>
-            </div>
-            <Link
-              href="/profile"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
+            <User className="w-4 h-4" /> Profile
+          </Link>
+          <Link
+            href="/settings"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
+          >
+            <Settings className="w-4 h-4" /> Settings
+          </Link>
+          <div className="border-t border-border mt-1 pt-1">
+            <button
+              onClick={() => { logout(); setOpen(false) }}
+              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
             >
-              <User className="w-4 h-4" /> Profile
-            </Link>
-            <Link
-              href="/settings"
-              onClick={() => setOpen(false)}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
-            >
-              <Settings className="w-4 h-4" /> Settings
-            </Link>
-            <div className="border-t border-border mt-1 pt-1">
-              <button
-                onClick={() => { logout(); setOpen(false) }}
-                className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
-              >
-                <LogOut className="w-4 h-4" /> Sign Out
-              </button>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+              <LogOut className="w-4 h-4" /> Sign Out
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

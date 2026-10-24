@@ -8,7 +8,6 @@ import { getDashboardByRole, isRouteAuthorized } from '@/lib/roles'
 import Sidebar from '@/components/Sidebar'
 import TopNavbar from '@/components/TopNavbar'
 import { cn } from '@/lib/utils'
-import { motion, AnimatePresence } from 'framer-motion'
 import ForbiddenPage from '@/components/ForbiddenPage'
 
 const PUBLIC_PATHS = ['/', '/login', '/signup', '/forgot-password', '/reset-password']
@@ -54,39 +53,31 @@ function ShellContent({ children }) {
     )
   }
 
-
   if (!user || PUBLIC_PATHS.includes(pathname)) return children
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       {/* Mobile overlay */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="fixed inset-0 bg-black/50 backdrop-blur-sm z-40 md:hidden"
-            onClick={closeMobile}
-          />
+      <div
+        className={cn(
+          'fixed inset-0 bg-black/50 backdrop-blur-sm z-40 md:hidden transition-opacity duration-200 ease-in-out',
+          mobileOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         )}
-      </AnimatePresence>
+        onClick={closeMobile}
+        aria-hidden={!mobileOpen}
+      />
 
       {/* Mobile sidebar drawer */}
-      <AnimatePresence>
-        {mobileOpen && (
-          <motion.div
-            initial={{ x: '-100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '-100%' }}
-            transition={{ type: 'spring', damping: 30, stiffness: 300 }}
-            className="fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] overscroll-contain md:hidden"
-          >
-            <Sidebar />
-          </motion.div>
+      <div
+        className={cn(
+          'fixed inset-y-0 left-0 z-50 w-80 max-w-[85vw] overscroll-contain md:hidden transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
-      </AnimatePresence>
+        aria-hidden={!mobileOpen}
+      >
+        <Sidebar />
+      </div>
+
 
       {/* Desktop sidebar */}
       <div className={cn(

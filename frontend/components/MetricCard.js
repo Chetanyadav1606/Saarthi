@@ -1,5 +1,4 @@
 // components/MetricCard.js
-import { motion } from 'framer-motion';
 
 export function MetricCard({ label, value, icon: Icon, color = 'indigo', change, delay = 0, onClick }) {
   const colors = {
@@ -10,20 +9,14 @@ export function MetricCard({ label, value, icon: Icon, color = 'indigo', change,
     rose: 'bg-rose-100 dark:bg-rose-500/10 text-rose-600 dark:text-rose-400',
   };
 
-  const container = {
-    hidden: { opacity: 0 },
-    show: { opacity: 1, transition: { delay } },
-  };
-
-  const fadeUp = {
-    hidden: { opacity: 0, y: 16 },
-    show: { opacity: 1, y: 0 },
-  };
-
-  const interactiveStyles = onClick ? 'cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200' : '';
+  const interactiveStyles = onClick ? 'cursor-pointer hover:shadow-elevated hover:-translate-y-0.5' : '';
 
   return (
-    <motion.div variants={container} className={`stats-card ${interactiveStyles}`} onClick={onClick}>
+    <div
+      className={`stats-card transition-all duration-200 animate-in fade-in duration-300 ${interactiveStyles}`}
+      style={delay ? { animationDelay: `${delay * 1000}ms` } : undefined}
+      onClick={onClick}
+    >
       <div className="flex items-start justify-between">
         <div className="space-y-1">
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">{label}</p>
@@ -34,6 +27,6 @@ export function MetricCard({ label, value, icon: Icon, color = 'indigo', change,
           <Icon className="w-5 h-5" />
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
