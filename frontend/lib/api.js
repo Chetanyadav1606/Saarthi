@@ -206,7 +206,7 @@ export const auth = {
 
 export const chat = {
   send: (message, category = null, conversationId = null) =>
-    api.post('/chat/', { message, category, stream: false, conversation_id: conversationId }),
+    api.post('/chat/', { message, category, conversation_id: conversationId }),
   search: (query, category = null, n_results = 10) =>
     api.post('/chat/search', { query, category, n_results }),
   health: () => api.get('/chat/health'),

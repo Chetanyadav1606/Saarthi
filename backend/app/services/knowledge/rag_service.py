@@ -10,7 +10,7 @@ Orchestrates the full RAG pipeline entirely through the knowledge base:
 No LLM/Ollama involved — all responses are grounded in stored knowledge.
 """
 
-from typing import List, Optional, Dict, Any, AsyncGenerator, Tuple
+from typing import List, Optional, Dict, Any, Tuple
 
 import uuid
 import logging
@@ -463,20 +463,6 @@ class RAGService:
         if last_retrieval_error:
             response_dict["retrieval_error"] = last_retrieval_error
         return response_dict
-
-    async def query_stream(
-        self,
-        question: str,
-        category: Optional[str] = None,
-        n_context: int = 5,
-    ) -> AsyncGenerator[str, None]:
-        """Streaming variant — yields the full answer in a single chunk."""
-        result = await self.query(
-            question=question,
-            category=category,
-            n_context=n_context,
-        )
-        yield result.get("answer", "I couldn't process your request.")
 
     async def search_knowledge_base(
         self,

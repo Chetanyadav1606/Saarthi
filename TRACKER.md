@@ -201,9 +201,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W4-07 evidence:** Measured route JS chunks across all 41 prerendered routes with `frontend/scripts/measure_route_js.py` and compared against baseline (`docs/perf/baseline-route-js.json`). Recorded post-Wave 4 dataset in `docs/perf/w4-07-route-js.json` and committed comparison table to `docs/PERF_LOG.md`. Heaviest route (`/tickets`) decreased from 962.0 KB to 873.8 KB raw (-88.2 KB) and from 294.4 KB to 265.1 KB gzip (-29.3 KB); `/admin` dropped to 781.4 KB raw (-88.6 KB); `/admin/knowledge` and `/mentor/schedule` dropped by -108 KB raw (-35.4 KB gzip); compilation time plummeted from 19.3s to 7.0s (-63.7%); static page generation completed in 756ms (-70%). Full regression suites passed: backend pytest (32 passed across 9 suites), PyMuPDF Tier-0 (6/6 passed), legacy agent tests (all passed), frontend route guard check (`check:routes` passed), and frontend unit tests (6/6 passed). Wave 4 exit gate verified and complete.
 
-### Wave 5 — RAG, chat, realtime (5/7)
+### Wave 5 — RAG, chat, realtime (6/7)
 - [x] W5-01 RAG cache · [x] W5-02 Surface failures · [x] W5-03 Slim document context
-- [x] W5-04 Batch embeddings · [x] W5-05 Warm embeddings · [ ] W5-06 Remove fake stream · [ ] W5-07 Chat benchmark
+- [x] W5-04 Batch embeddings · [x] W5-05 Warm embeddings · [x] W5-06 Remove fake stream · [ ] W5-07 Chat benchmark
 
 > **W5-01 evidence:** `pytest test_rag_cache.py -v` → 4 passed; `ruff check` → 0 errors. Implemented `RAGQueryCache` with deterministic question normalization (whitespace collapse, lowercase, trailing punctuation strip) and SHA-256 keying. Cached core RAG retrieval results while bypassing user document context, ensuring second identical queries return in <1 ms (<50 ms SLA) and user document context remains strictly personalized. Wired automatic cache invalidation into `knowledge_service` mutations (`ingest_single_entry`, `ingest_default_faqs`, `re_embed_existing`, `update_entry`, `delete_entry`, `toggle_active`).
 >
@@ -214,6 +214,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W5-04 evidence:** `pytest test_batch_embeddings.py -v` → 3 passed; `ruff check` on modified files → 0 errors. Optimized `OllamaService.generate_embeddings` to dispatch list inputs (`input: texts`) in a single batched HTTP POST request to `/api/embed`, eliminating per-item sequential HTTP loops (10 texts → 1 request). Cleanly handles empty lists (0 HTTP calls) and single items. Updated `OllamaEmbeddingFunction` in `vector_store.py` to target `OLLAMA_BASE_URL` directly. Verified output vectors and embedding dimensions are identical.
 >
 > **W5-05 evidence:** `pytest test_warm_embeddings.py -v` → 2 passed; `ruff check` on modified files → 0 errors. Implemented `warm_embedding_model` with exponential backoff retries in `ollama_service.py` and dispatched it via `asyncio.create_task` during FastAPI startup in `main.py`. Warms the Ollama embedding model (`nomic-embed-text`) in the background so initial student questions execute against a hot model with 0 cold-start stall (~11s), while server boot time remains completely unblocked (<8s).
+>
+> **W5-06 evidence:** `pytest test_chat_clean_contract.py -v` → 3 passed; `python test_agents.py -v` → all passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Removed the misleading fake SSE streaming path (`stream: bool` in `ChatRequest`, `StreamingResponse` in `/chat`, `_stream_response` generator, and `query_stream` in `rag_service.py`) that yielded entire answers as a single SSE chunk. `/chat` returns a clean, single JSON `ChatResponse` model. Cleaned `stream: false` parameter from `frontend/lib/api.js` `chat.send`. Chat page and multi-agent interaction remain fully functional.
 
 ### Wave 6 — Correctness and data integrity (0/10)
 - [ ] W6-01 Coordinator department scope · [ ] W6-02 Approval state machine · [ ] W6-03 Per-document re-upload

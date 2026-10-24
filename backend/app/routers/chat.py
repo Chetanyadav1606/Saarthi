@@ -14,10 +14,7 @@ Now supports:
 - Health checks
 """
 
-import json
-from typing import Optional
 from fastapi import APIRouter, Depends
-from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
@@ -46,20 +43,7 @@ async def chat_with_agent(
     1. **Supervisor** — classifies intent (faq, task, admission, escalation, greeting)
     2. **Specialized Agent** — handles the request based on intent
     3. **Response** — returned with sources, optional admission form snapshot, and metadata
-
-    Set `stream: true` to receive a streaming SSE response (uses direct RAG).
     """
-    if request.stream:
-        return StreamingResponse(
-            _stream_response(request.message, request.category),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
     # Get or create conversation for turn tracking
     conv = await conversation_service.get_or_create(
         session=session,
@@ -257,22 +241,6 @@ async def chat_direct_rag(
         conversation_id=str(conv.id),
         turn_count=conv.turn_count,
     )
-
-
-async def _stream_response(message: str, category: Optional[str] = None):
-    """Generator for SSE streaming response using direct RAG."""
-    try:
-        async for chunk in rag_service.query_stream(
-            question=message,
-            category=category,
-        ):
-            data = json.dumps({"content": chunk})
-            yield f"data: {data}\n\n"
-
-        yield f"data: {json.dumps({'done': True})}\n\n"
-    except Exception as e:
-        error_data = json.dumps({"error": str(e)})
-        yield f"data: {error_data}\n\n"
 
 
 @router.post("/search", response_model=list[KnowledgeSearchResult])
