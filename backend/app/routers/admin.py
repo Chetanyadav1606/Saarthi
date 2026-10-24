@@ -21,7 +21,7 @@ from sqlmodel import select, func, or_
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
 from app.middleware.auth import require_admin
-from app.models.user import User, UserRole, AdmissionStatus
+from app.models.user import User, UserRole, AdmissionStatus, stage_from_admission_status
 from app.models.document import Document, DocumentStatus
 from app.models.task import UserTask, OnboardingTask, TaskStatus
 from app.models.ticket import SupportTicket, TicketStatus
@@ -378,7 +378,49 @@ async def approve_application(
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    # Precondition 1: Application row must exist
+    app_record = (
+        await session.execute(
+            select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
+        )
+    ).scalars().first()
+    if not app_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot approve: No admission application found for student",
+        )
+
+    # Precondition 2: State machine check (cannot approve if ENROLLED, already APPROVED, or NOT_APPLIED)
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(status_code=409, detail="Cannot approve: Student is already ENROLLED")
+    if student.admission_status == AdmissionStatus.APPROVED:
+        raise HTTPException(status_code=409, detail="Application is already approved")
+    if student.admission_status == AdmissionStatus.NOT_APPLIED:
+        raise HTTPException(status_code=409, detail="Cannot approve: Student has not applied")
+    if student.admission_status == AdmissionStatus.REJECTED:
+        raise HTTPException(status_code=409, detail="Cannot approve a rejected application")
+
+    # Precondition 3: Documents must exist and all uploaded documents must be VERIFIED
+    docs = (
+        await session.execute(
+            select(Document).where(Document.user_id == user_id)
+        )
+    ).scalars().all()
+    if not docs:
+        raise HTTPException(status_code=409, detail="Cannot approve: No documents uploaded")
+
+    unverified = [d for d in docs if d.status != DocumentStatus.VERIFIED]
+    if unverified:
+        names = ", ".join(d.document_type or d.original_filename for d in unverified[:3])
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot approve: Documents not verified ({names})",
+        )
+
+    previous_status = student.admission_status
     student.admission_status = AdmissionStatus.APPROVED
+    student.stage = stage_from_admission_status(AdmissionStatus.APPROVED)
     student.updated_at = datetime.utcnow()
     session.add(student)
     
@@ -401,7 +443,12 @@ async def approve_application(
         user_id=admin.id,
         user_email=admin.email,
         resource_id=str(user_id),
-        details={"student_id": str(user_id)},
+        details={
+            "student_id": str(user_id),
+            "previous_status": str(previous_status.value if hasattr(previous_status, "value") else previous_status),
+            "new_status": AdmissionStatus.APPROVED.value,
+            "stage": student.stage.value if hasattr(student.stage, "value") else str(student.stage),
+        },
     )
     await session.commit()
     await cache_service.delete("admin:dashboard")
@@ -420,7 +467,28 @@ async def reject_application(
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    # Precondition 1: Application row must exist
+    app_record = (
+        await session.execute(
+            select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
+        )
+    ).scalars().first()
+    if not app_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot reject: No admission application found for student",
+        )
+
+    # Precondition 2: State machine check
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(status_code=409, detail="Cannot reject: Student is already ENROLLED")
+    if student.admission_status == AdmissionStatus.REJECTED:
+        raise HTTPException(status_code=409, detail="Application is already rejected")
+
+    previous_status = student.admission_status
     student.admission_status = AdmissionStatus.REJECTED
+    student.stage = stage_from_admission_status(AdmissionStatus.REJECTED)
     student.updated_at = datetime.utcnow()
     session.add(student)
     
@@ -443,7 +511,12 @@ async def reject_application(
         user_id=admin.id,
         user_email=admin.email,
         resource_id=str(user_id),
-        details={"student_id": str(user_id)},
+        details={
+            "student_id": str(user_id),
+            "previous_status": str(previous_status.value if hasattr(previous_status, "value") else previous_status),
+            "new_status": AdmissionStatus.REJECTED.value,
+            "stage": student.stage.value if hasattr(student.stage, "value") else str(student.stage),
+        },
     )
     await session.commit()
     await cache_service.delete("admin:dashboard")

@@ -1,7 +1,7 @@
 import uuid
 import enum
 from datetime import datetime
-from typing import Optional, List, TYPE_CHECKING
+from typing import Optional, List, Union, TYPE_CHECKING
 from sqlmodel import SQLModel, Field, Relationship, AutoString
 
 if TYPE_CHECKING:
@@ -39,6 +39,27 @@ class AdmissionStatus(str, enum.Enum):
     APPROVED = "APPROVED"
     REJECTED = "REJECTED"
     ENROLLED = "ENROLLED"
+
+
+def stage_from_admission_status(status: Union[AdmissionStatus, str, None]) -> OnboardingStage:
+    """Canonical mapping from AdmissionStatus to OnboardingStage (Rule A-08)."""
+    if status is None:
+        return OnboardingStage.PRE_ADMISSION
+    if isinstance(status, str):
+        try:
+            status = AdmissionStatus(status)
+        except ValueError:
+            return OnboardingStage.PRE_ADMISSION
+    mapping = {
+        AdmissionStatus.NOT_APPLIED: OnboardingStage.PRE_ADMISSION,
+        AdmissionStatus.APPLIED: OnboardingStage.PRE_ADMISSION,
+        AdmissionStatus.DOCUMENTS_UPLOADED: OnboardingStage.DOCUMENTS,
+        AdmissionStatus.DOCUMENTS_VERIFIED: OnboardingStage.FEE_PAYMENT,
+        AdmissionStatus.APPROVED: OnboardingStage.FEE_PAYMENT,
+        AdmissionStatus.REJECTED: OnboardingStage.PRE_ADMISSION,
+        AdmissionStatus.ENROLLED: OnboardingStage.ORIENTATION,
+    }
+    return mapping.get(status, OnboardingStage.PRE_ADMISSION)
 
 
 class User(SQLModel, table=True):
