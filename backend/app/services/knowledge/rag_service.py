@@ -10,18 +10,60 @@ Orchestrates the full RAG pipeline entirely through the knowledge base:
 No LLM/Ollama involved — all responses are grounded in stored knowledge.
 """
 
-from typing import List, Optional, Dict, Any, AsyncGenerator
+from typing import List, Optional, Dict, Any, AsyncGenerator, Tuple
 
 import uuid
 import logging
+import hashlib
+import re
+import time
 
 from app.services.knowledge.vector_store import vector_store
 from app.database import async_session
 from app.models.document import Document
 from app.models.user import User
-from app.services.extraction.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
+from app.services.extraction.document_classifier import document_checklist
 
 logger = logging.getLogger(__name__)
+
+
+class RAGQueryCache:
+    """In-memory TTL cache for RAG retrieval queries with SHA-256 keying."""
+
+    def __init__(self, ttl: int = 3600):
+        self.ttl = ttl
+        self._cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
+
+    @staticmethod
+    def normalize_question(question: str) -> str:
+        q = question.lower().strip()
+        # Strip trailing punctuation
+        q = re.sub(r'[?!.,;:]+$', '', q).strip()
+        # Collapse multiple whitespaces
+        q = re.sub(r'\s+', ' ', q)
+        return q
+
+    def make_key(self, question: str, category: Optional[str] = None, n_context: int = 5) -> str:
+        norm_q = self.normalize_question(question)
+        norm_cat = (category or "").lower().strip()
+        raw = f"q:{norm_q}|cat:{norm_cat}|n:{n_context}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def get(self, key: str) -> Optional[Dict[str, Any]]:
+        entry = self._cache.get(key)
+        if not entry:
+            return None
+        data, expires_at = entry
+        if time.monotonic() > expires_at:
+            self._cache.pop(key, None)
+            return None
+        return data
+
+    def set(self, key: str, data: Dict[str, Any]) -> None:
+        self._cache[key] = (data, time.monotonic() + self.ttl)
+
+    def clear(self) -> None:
+        self._cache.clear()
 
 # Fallback responses organized by topic for when ChromaDB has no results
 FALLBACK_RESPONSES = {
@@ -147,7 +189,7 @@ class RAGService:
                 user_result = await session.execute(
                     User.__table__.select().where(User.id == uid)
                 )
-                user_row = user_result.fetchone()
+                _ = user_result.fetchone()
                 category = "general"
 
                 checklist_data = []
@@ -170,6 +212,11 @@ class RAGService:
 
     def __init__(self):
         self.vector_store = vector_store
+        self.cache = RAGQueryCache(ttl=3600)
+
+    def invalidate_cache(self) -> None:
+        """Clear RAG retrieval cache on knowledge mutations."""
+        self.cache.clear()
 
     def _build_response_from_sources(
         self, question: str, sources: List[Dict], context_parts: List[str]
@@ -196,7 +243,6 @@ class RAGService:
         if any(w in q_lower for w in ["who are you", "what can you do", "help"]):
             return FALLBACK_RESPONSES["general"]
 
-        best = sources[0]
         best_answer = context_parts[0].split("A: ")[-1] if context_parts else ""
 
         if len(sources) > 1 and sources[1].get("relevance_score", 0) > 0.25:
@@ -319,6 +365,20 @@ class RAGService:
             if doc_completion_pct is not None:
                 doc_context += f"\n\nDocument completion: {doc_completion_pct}%"
 
+        # Check cache for core retrieval result (bypassing doc-context)
+        cache_key = self.cache.make_key(question, category, n_context)
+        cached_result = self.cache.get(cache_key)
+        if cached_result is not None:
+            ans = cached_result["answer"]
+            if doc_context:
+                ans = ans + doc_context
+            return {
+                "answer": ans,
+                "sources": cached_result["sources"],
+                "context_used": cached_result["context_used"],
+                "fallback": cached_result.get("fallback", False),
+            }
+
         try:
             results = await self.vector_store.query(
                 query_text=question,
@@ -348,18 +408,28 @@ class RAGService:
             pass
 
         if sources:
-            answer = self._build_response_from_sources(question, sources, context_parts)
-            if doc_context:
-                answer = answer + doc_context
+            base_answer = self._build_response_from_sources(question, sources, context_parts)
+            self.cache.set(cache_key, {
+                "answer": base_answer,
+                "sources": sources,
+                "context_used": len(sources),
+                "fallback": False,
+            })
+            answer = base_answer + doc_context if doc_context else base_answer
             return {
                 "answer": answer,
                 "sources": sources,
                 "context_used": len(sources),
             }
 
-        answer = self._build_fallback_answer(question, category)
-        if doc_context:
-            answer = answer + doc_context
+        base_answer = self._build_fallback_answer(question, category)
+        self.cache.set(cache_key, {
+            "answer": base_answer,
+            "sources": [],
+            "context_used": 0,
+            "fallback": True,
+        })
+        answer = base_answer + doc_context if doc_context else base_answer
         return {
             "answer": answer,
             "sources": [],

@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
 from app.services.knowledge.vector_store import vector_store
+from app.services.knowledge.rag_service import rag_service
 from app.data.default_faqs import DEFAULT_FAQS
 from app.data.admission_knowledge import ADMISSION_KNOWLEDGE_BASE
 
@@ -65,6 +66,7 @@ class KnowledgeService:
         )
         session.add(entry)
         await session.flush()
+        rag_service.invalidate_cache()
 
         return entry
 
@@ -140,6 +142,7 @@ class KnowledgeService:
         ]
         session.add_all(entries)
         await session.flush()
+        rag_service.invalidate_cache()
 
         return len(entries)
 
@@ -186,6 +189,7 @@ class KnowledgeService:
 
         if count:
             await session.flush()
+            rag_service.invalidate_cache()
         return count
 
     async def get_all_entries(
@@ -261,6 +265,7 @@ class KnowledgeService:
             )
 
         await session.flush()
+        rag_service.invalidate_cache()
         return entry
 
     async def delete_entry(
@@ -280,6 +285,7 @@ class KnowledgeService:
 
         # Remove from PostgreSQL
         await session.delete(entry)
+        rag_service.invalidate_cache()
         return True
 
     async def toggle_active(
@@ -294,6 +300,7 @@ class KnowledgeService:
         entry.updated_at = datetime.utcnow()
         session.add(entry)
         await session.flush()
+        rag_service.invalidate_cache()
         return entry
 
     async def get_vector_store_stats(self) -> Dict[str, Any]:

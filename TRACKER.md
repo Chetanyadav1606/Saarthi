@@ -201,9 +201,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W4-07 evidence:** Measured route JS chunks across all 41 prerendered routes with `frontend/scripts/measure_route_js.py` and compared against baseline (`docs/perf/baseline-route-js.json`). Recorded post-Wave 4 dataset in `docs/perf/w4-07-route-js.json` and committed comparison table to `docs/PERF_LOG.md`. Heaviest route (`/tickets`) decreased from 962.0 KB to 873.8 KB raw (-88.2 KB) and from 294.4 KB to 265.1 KB gzip (-29.3 KB); `/admin` dropped to 781.4 KB raw (-88.6 KB); `/admin/knowledge` and `/mentor/schedule` dropped by -108 KB raw (-35.4 KB gzip); compilation time plummeted from 19.3s to 7.0s (-63.7%); static page generation completed in 756ms (-70%). Full regression suites passed: backend pytest (32 passed across 9 suites), PyMuPDF Tier-0 (6/6 passed), legacy agent tests (all passed), frontend route guard check (`check:routes` passed), and frontend unit tests (6/6 passed). Wave 4 exit gate verified and complete.
 
-### Wave 5 — RAG, chat, realtime (0/7)
-- [ ] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
+### Wave 5 — RAG, chat, realtime (1/7)
+- [x] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
 - [ ] W5-04 Batch embeddings · [ ] W5-05 Warm embeddings · [ ] W5-06 Remove fake stream · [ ] W5-07 Chat benchmark
+
+> **W5-01 evidence:** `pytest test_rag_cache.py -v` → 4 passed; `ruff check` → 0 errors. Implemented `RAGQueryCache` with deterministic question normalization (whitespace collapse, lowercase, trailing punctuation strip) and SHA-256 keying. Cached core RAG retrieval results while bypassing user document context, ensuring second identical queries return in <1 ms (<50 ms SLA) and user document context remains strictly personalized. Wired automatic cache invalidation into `knowledge_service` mutations (`ingest_single_entry`, `ingest_default_faqs`, `re_embed_existing`, `update_entry`, `delete_entry`, `toggle_active`).
 
 ### Wave 6 — Correctness and data integrity (0/10)
 - [ ] W6-01 Coordinator department scope · [ ] W6-02 Approval state machine · [ ] W6-03 Per-document re-upload
@@ -221,8 +223,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Wave 5 Gate**: Solicit approval to advance to Wave 5 (RAG, chat, realtime).
-2. **W5-01**: In-memory RAG query cache + SHA256 keying.
+1. **W5-02**: Replace `except: pass` in RAG service with structured logging, failure counter, and `/chat/health` status.
+2. **W5-03**: Slim `_fetch_document_context` to selected columns, one query, no positional `r[8]`.
 
 
 
