@@ -167,14 +167,15 @@ async def get_onboarding_progress(
     }
 
 
-async def auto_update_user_tasks(session: AsyncSession, user_id: uuid.UUID) -> None:
+async def auto_update_user_tasks(session: AsyncSession, user_id: uuid.UUID) -> dict:
     """
-    Scan user's documents and status to auto-complete onboarding tasks.
+    Scan user's documents, status, and deadlines to auto-complete onboarding tasks
+    and mark past-deadline tasks as OVERDUE (W6-06).
     """
     # 1. Fetch user tasks with templates
     user_tasks = await get_user_tasks(session, user_id)
     if not user_tasks:
-        return
+        return {"completed": 0, "overdue": 0}
 
     # 2. Fetch user's documents
     from app.models.document import Document, DocumentStatus
@@ -194,6 +195,9 @@ async def auto_update_user_tasks(session: AsyncSession, user_id: uuid.UUID) -> N
     user_result = await session.execute(user_statement)
     user = user_result.scalar_one_or_none()
 
+    now = datetime.utcnow()
+    completed_count = 0
+    overdue_count = 0
     has_updates = False
 
     # Map task titles to completion check functions/conditions
@@ -227,10 +231,50 @@ async def auto_update_user_tasks(session: AsyncSession, user_id: uuid.UUID) -> N
 
         if should_complete:
             ut.status = TaskStatus.COMPLETED
-            ut.completed_at = datetime.utcnow()
-            ut.updated_at = datetime.utcnow()
+            ut.completed_at = ut.completed_at or now
+            ut.updated_at = now
             session.add(ut)
             has_updates = True
+            completed_count += 1
+        elif ut.task.deadline and ut.task.deadline < now and ut.status != TaskStatus.OVERDUE:
+            ut.status = TaskStatus.OVERDUE
+            ut.updated_at = now
+            session.add(ut)
+            has_updates = True
+            overdue_count += 1
 
     if has_updates:
         await session.flush()
+
+    return {"completed": completed_count, "overdue": overdue_count}
+
+
+async def sweep_all_user_tasks(session: AsyncSession) -> dict:
+    """
+    Periodic background job: scans all students with active tasks,
+    auto-completes matching tasks, and transitions past-deadline tasks to OVERDUE (W6-06).
+    """
+    stmt = (
+        select(UserTask.user_id)
+        .where(UserTask.status.in_([TaskStatus.PENDING, TaskStatus.IN_PROGRESS, TaskStatus.OVERDUE]))
+        .distinct()
+    )
+    result = await session.execute(stmt)
+    user_ids = result.scalars().all()
+
+    total_completed = 0
+    total_overdue = 0
+
+    for uid in user_ids:
+        res = await auto_update_user_tasks(session, uid)
+        total_completed += res.get("completed", 0)
+        total_overdue += res.get("overdue", 0)
+
+    if total_completed > 0 or total_overdue > 0:
+        await session.commit()
+
+    return {
+        "scanned_users": len(user_ids),
+        "completed": total_completed,
+        "overdue": total_overdue,
+    }

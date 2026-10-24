@@ -90,8 +90,33 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(warm_embedding_model())
     except Exception as e:
         print(f"Embedding warmup task spawn skipped: {e}")
+
+    task_sweep_runner = None
+    try:
+        async def _run_periodic_task_sweep():
+            from app.services.core.task_service import sweep_all_user_tasks
+            while True:
+                try:
+                    await asyncio.sleep(60)
+                    async with async_session() as session:
+                        await sweep_all_user_tasks(session)
+                except asyncio.CancelledError:
+                    break
+                except Exception as ex:
+                    print(f"Periodic task sweep error: {ex}")
+
+        task_sweep_runner = asyncio.create_task(_run_periodic_task_sweep())
+    except Exception as e:
+        print(f"Periodic task sweep runner spawn skipped: {e}")
+
     yield
     print(f"Shutting down {settings.APP_NAME} Backend...")
+    if task_sweep_runner:
+        task_sweep_runner.cancel()
+        try:
+            await task_sweep_runner
+        except asyncio.CancelledError:
+            pass
     try:
         from app.services.extraction.document_job_worker import document_job_worker
         await document_job_worker.stop()

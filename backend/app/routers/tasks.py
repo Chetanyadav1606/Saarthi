@@ -104,8 +104,7 @@ async def get_my_tasks(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Get the current student's onboarding task list with details."""
-    await auto_update_user_tasks(session, current_user.id)
+    """Get the current student's onboarding task list with details (read-only per W6-06)."""
     user_tasks = await get_user_tasks(session, current_user.id)
     result = []
     for ut in user_tasks:
@@ -127,8 +126,7 @@ async def get_my_progress(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Get the current student's onboarding progress summary."""
-    await auto_update_user_tasks(session, current_user.id)
+    """Get the current student's onboarding progress summary (read-only per W6-06)."""
     return await get_onboarding_progress(session, current_user.id)
 
 

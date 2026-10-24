@@ -18,6 +18,8 @@ from app.models.document import Document, DocumentStatus
 from app.schemas.user import UserRead
 from app.schemas.document import DocumentRead, MentorDocumentVerify
 from app.schemas.admission import AdmissionApplicationRead
+from app.schemas.task import UserTaskWithDetails, OnboardingTaskRead
+from app.services.core.task_service import get_user_tasks
 from app.services.auth.authorization_service import authorization_service
 from app.services.core.audit_service import audit_service
 from app.services.core.cache_service import cache_service
@@ -87,6 +89,30 @@ async def get_student_detail(
     """Get detailed profile of an assigned student."""
     student = await _get_assigned_student(session, current_user, student_id)
     return UserRead.model_validate(student)
+
+
+@router.get("/students/{student_id}/tasks", response_model=list[UserTaskWithDetails])
+async def get_student_tasks(
+    student_id: uuid.UUID,
+    current_user: User = Depends(require_mentor),
+    session: AsyncSession = Depends(get_session),
+):
+    """Get read-only onboarding task list of an assigned student (A-32, W6-06)."""
+    student = await _get_assigned_student(session, current_user, student_id)
+    user_tasks = await get_user_tasks(session, student.id)
+    result = []
+    for ut in user_tasks:
+        task_read = OnboardingTaskRead.model_validate(ut.task) if ut.task else None
+        result.append(
+            UserTaskWithDetails(
+                id=ut.id,
+                status=ut.status,
+                notes=ut.notes,
+                completed_at=ut.completed_at,
+                task=task_read,
+            )
+        )
+    return result
 
 
 @router.delete("/students/{student_id}")

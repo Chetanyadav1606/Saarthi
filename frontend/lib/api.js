@@ -387,6 +387,7 @@ export const mentor = {
   notes: () => api.get('/mentor/notes'),
   addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, note),
   studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+  studentTasks: (studentId) => api.get(`/mentor/students/${studentId}/tasks`),
 }
 
 export const coordinator = {
