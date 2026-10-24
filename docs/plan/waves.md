@@ -13,6 +13,7 @@ How to read a story:
 - **Size**: `S` ≤ 2 h, `M` ≈ half day, `L` ≈ 1–2 days (`PERF §6`; agent-assisted).
 - Every story also meets the **Definition of Done** in `PLAN §11.4`.
 - Every wave ends with the **wave gate** (`PLAN §10`): the full suite over Phase 0 and all earlier waves, plus the wave's **Exit** line. The next wave does not start until the gate passes.
+- **Continuous execution within waves**: Do not stop or wait for user approval between individual stories within an active wave. Autonomously implement, test, commit, and advance from story to story. Only pause to solicit user approval at the wave exit gate before starting the next wave.
 
 ### Definition of Done (every story)
 

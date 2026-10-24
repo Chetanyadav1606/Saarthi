@@ -41,6 +41,14 @@ npx playwright test
 - Backend: `ruff check <files you changed>` — the repo baseline is NOT clean. Don't run full-repo ruff as a gate.
 - Frontend: `npm run lint` (ESLint 9) — fix errors in files you touch; pre-existing warnings elsewhere are out of scope.
 
+## Development Methodology & Execution Rules
+
+- **Execution autonomy:** Within an active wave, do **NOT** pause or wait for user approval between individual tasks/stories. Autonomously implement, test, commit, and advance from story to story. Only pause to solicit user approval at the wave exit gate before starting a new wave.
+- **Engineering practices:**
+  1. **Unit Testing:** Validate utility functions, pure algorithms, and schema transformations in isolation.
+  2. **Integration Testing:** Validate router endpoints, database operations, worker queues, and permissions end-to-end against real PostgreSQL state and fixtures.
+  3. **Test-Driven Development (TDD):** Define test contracts (happy path, boundary conditions, expected error codes like 400/409/422) first, implement minimal code to satisfy the tests, verify full suite passing, and refactor cleanly.
+
 ## Architecture
 
 ### Backend (`backend/`)

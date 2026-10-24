@@ -223,6 +223,11 @@ Wave 2 gate completed and verified. Wave 3 document pipeline streaming upload (W
 
 ### 5.1 Working rules
 
+- **Continuous execution within waves**: Do not stop or wait for user approval between individual tasks/stories within an active wave. Autonomously implement, test, commit, and advance from story to story. Only stop to solicit user approval at the wave exit gate before starting a new wave.
+- **Development methodology**:
+  1. **Unit testing**: Verify isolated logic, schemas, and helper utilities.
+  2. **Integration testing**: Verify router endpoints, database operations, worker queues, and permissions end-to-end against real DB state.
+  3. **Test-Driven Development (TDD)**: Formulate test contracts first (covering happy path, boundaries, and failure codes such as 400/409/422), implement code to pass tests, verify zero regression, and refactor cleanly.
 - One story = one commit = one push. Commit format `<ID>: <imperative title>`.
 - A story is `[x]` only when the code is merged, its tests pass, it is committed, and it is pushed.
 - Update this file in the same commit as the code it describes.
