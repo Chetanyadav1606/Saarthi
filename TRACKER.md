@@ -219,11 +219,23 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W5-07 evidence:** `pytest test_chat_benchmark.py -v` → 1 passed; full combined Wave 5 pytest suite (10 test suites, 32 tests) → 32 passed; `python test_agents.py -v` → all passed; `python test_pymupdf_capability.py` → 6/6 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Executed chat performance benchmark script `backend/scripts/benchmark_chat.py` across 12 diverse queries: cold p50 23.94 ms / p95 43.97 ms, warm uncached p50 27.52 ms / p95 38.91 ms, and cached repeat query latency **p50 0.01 ms / p95 0.01 ms / p99 0.06 ms** (drastically exceeding the ≤50 ms target SLA). Uncached fallback response caching guarantees fast responses during outages and prevents server connection starvation. Raw benchmark logged to `docs/perf/w5-07-chat-benchmark.json` and documented in `docs/PERF_LOG.md`. Wave 5 exit gate verified and complete.
 
-### Wave 6 — Correctness and data integrity (0/10)
-- [ ] W6-01 Coordinator department scope · [ ] W6-02 Approval state machine · [ ] W6-03 Per-document re-upload
-- [ ] W6-04 Interview validation/notifications · [ ] W6-05 Fee unit/surface consolidation · [ ] W6-06 Task job + overdue
+### Wave 6 — Correctness and data integrity (6/10)
+- [x] W6-01 Coordinator department scope · [x] W6-02 Approval state machine · [x] W6-03 Per-document re-upload
+- [x] W6-04 Interview validation/notifications · [x] W6-05 Fee unit/surface consolidation · [x] W6-06 Task job + overdue
 - [ ] W6-07 Notification fan-out · [ ] W6-08 RAG threshold/no-answer · [ ] W6-09 OCR defects
 - [ ] W6-10 Perceptual dedup decision
+
+> **W6-01 evidence:** `pytest test_coordinator_department.py -v` → 5 passed; `ruff check` on modified files → 0 errors. Created Alembic migration `20261024_0015_users_department.py` adding nullable `department VARCHAR(100)` and index `ix_users_department` on `users`. Added `department` field to `User` model, schemas (`UserCreate`, `UserRead`, `UserUpdate`), and `dev_seed.py`. Scoped coordinator endpoints (`/coordinator/dashboard`, `/coordinator/students`, `/coordinator/interviews`) strictly by `User.department == _coordinator.department`. Replaced `asyncio.gather` in `/coordinator/dashboard` with a single session-safe conditional aggregate query. Added Department column to `frontend/app/coordinator/students/page.js`.
+>
+> **W6-02 evidence:** `pytest test_approval_state_machine.py -v` → 10 passed; `ruff check` on modified files → 0 errors. Defined canonical mapping `stage_from_admission_status(status)` enforcing Rule A-08. Enforced state machine preconditions on `POST /admin/applications/{user_id}/approve`: requires existing `AdmissionApplication` row (409 if missing), blocks invalid transitions (`APPROVED`, `ENROLLED`, `NOT_APPLIED`, `REJECTED`), requires uploaded documents and verifies all uploaded documents are `VERIFIED` (409 if unverified/missing), sets `admission_status = APPROVED` and `stage = FEE_PAYMENT`, and writes structured audit log (`application.approved`). Enforced `POST /admin/applications/{user_id}/reject`: requires existing application, blocks if already `REJECTED` or `ENROLLED` (409), sets `REJECTED` and `PRE_ADMISSION`, and logs transition.
+>
+> **W6-03 evidence:** `pytest test_reupload_targeted.py -v` → 4 passed; `ruff check` on modified files → 0 errors; `npm run lint` → 0 errors. Updated `DocumentRead` schema with `verification_errors` and rewrote `POST /admin/applications/{user_id}/request-reupload`. Accepts optional `RequestReuploadPayload(document_ids, reason, errors)`; validates ownership of targeted document IDs; blocks re-upload for `ENROLLED` students (409); marks only targeted documents `REJECTED`, sets `rejection_reason = reason`, and populates `verification_errors = {"reason": reason, "errors": structured_errors}`; leaves student status as `DOCUMENTS_UPLOADED` to prevent whole-account reset; updated `DocumentCard.jsx` and `admin/applications/[id]/page.js` to render field-level verification errors.
+>
+> **W6-04 evidence:** `pytest test_interview_validation.py -v` → 6 passed; `ruff check` on modified files → 0 errors. Updated `InterviewCreate` validator in `backend/app/routers/coordinator.py` with strict `YYYY-MM-DD` date validation and real calendar date check using `datetime.strptime(..., "%Y-%m-%d")` (422 Unprocessable Entity on failure) and strict time format validation (`HH:MM AM/PM` or `HH:MM`). Implemented conflict checks: student slot clash check (409 Conflict) and panel clash check (409 Conflict). Wired notification emits via `notification_service.create` and `emit_notification` on both interview creation and status updates (`PATCH /coordinator/interviews/{id}/status`).
+>
+> **W6-05 evidence:** `pytest test_fee_consolidation.py test_payment_integrity.py -v` → 22 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Consolidated `fee_catalog.py` constants and return values to rupees (`_ADMISSION_MERIT = 121_000`, `_ADMISSION_MANAGEMENT = 150_000`, `_HOSTEL_SINGLE = 37_500`, `_HOSTEL_DOUBLE = 27_500`, `_HOSTEL_TRIPLE = 20_000`, `_MESS = 15_000`). Removed `// 100` workarounds in `payment_service.py` and `test_audit_coverage.py`. Added unit annotations `description="Amount in rupees"` to `Payment.amount` and payment schemas. Removed legacy `payments` export from `frontend/lib/api.js` and replaced `CACHE_KEYS.feeStatus` with `CACHE_KEYS.paymentSummary`. Fixed order persistence commit in `payment_service.create_order`.
+>
+> **W6-06 evidence:** `pytest test_task_periodic_update.py -v` → 3 passed; `pytest test_admin_router.py test_sysadmin_router.py -v` → 5 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Made `GET /tasks/my-tasks` and `GET /tasks/my-progress` strictly read-only by removing mutating `auto_update_user_tasks` calls. Implemented deadline sweep transitioning uncompleted past-deadline tasks to `TaskStatus.OVERDUE`. Implemented `sweep_all_user_tasks` and wired it into FastAPI lifespan in `app/main.py` as a periodic background task with graceful shutdown cancellation. Added `GET /mentor/students/{id}/tasks` endpoint with assignment validation, returning read-only `List[UserTaskWithDetails]`. Added read-only Tasks tab to `frontend/app/mentor/students/[id]/page.js`.
 
 ### Hardening (0/8)
 - [ ] H-01 CI · [ ] H-02 Sentry + JSON logs · [ ] H-03 Load tests · [ ] H-04 Security pass
@@ -235,7 +247,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Wave 6 — Correctness and data integrity**: W6-01 Coordinator department scope, W6-02 Approval state machine.
+1. **Wave 6 — Correctness and data integrity**: W6-07 Notification fan-out, W6-08 RAG threshold/no-answer, W6-09 OCR defects, W6-10 Perceptual dedup decision.
 
 
 
