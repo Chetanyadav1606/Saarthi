@@ -147,6 +147,8 @@ async def get_health_snapshot() -> Dict[str, Any]:
 
 async def get_chat_health_snapshot() -> Dict[str, Any]:
     """Probe the chat dependencies concurrently."""
+    from app.services.knowledge.rag_service import rag_service
+
     ollama, vector_store, agent_graph = await asyncio.gather(
         check_ollama(),
         check_vector_store(),
@@ -156,6 +158,7 @@ async def get_chat_health_snapshot() -> Dict[str, Any]:
         "ollama": ollama,
         "vector_store": vector_store,
         "agent_graph": agent_graph,
+        "rag_retrieval": rag_service.get_rag_status(),
     }
 
 
@@ -180,8 +183,10 @@ def is_healthy(snapshot: Dict[str, Any]) -> bool:
 
 def is_chat_healthy(snapshot: Dict[str, Any]) -> bool:
     """Return True only when the chat dependencies and graph are usable."""
+    rag_status = snapshot.get("rag_retrieval", {}).get("status", "healthy")
     return (
         snapshot.get("ollama", {}).get("status") in ("connected", "healthy")
         and snapshot.get("vector_store", {}).get("status") == "healthy"
         and snapshot.get("agent_graph", {}).get("status") == "compiled"
+        and rag_status == "healthy"
     )

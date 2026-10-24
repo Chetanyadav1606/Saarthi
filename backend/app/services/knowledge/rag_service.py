@@ -213,10 +213,29 @@ class RAGService:
     def __init__(self):
         self.vector_store = vector_store
         self.cache = RAGQueryCache(ttl=3600)
+        self.retrieval_failures_count: int = 0
+        self.last_failure_reason: Optional[str] = None
+        self.last_failure_timestamp: Optional[float] = None
 
     def invalidate_cache(self) -> None:
         """Clear RAG retrieval cache on knowledge mutations."""
         self.cache.clear()
+
+    def get_rag_status(self) -> Dict[str, Any]:
+        """Return operational metrics for RAG retrieval and caching."""
+        return {
+            "status": "degraded" if self.retrieval_failures_count > 0 else "healthy",
+            "retrieval_failures_count": self.retrieval_failures_count,
+            "last_failure_reason": self.last_failure_reason,
+            "last_failure_timestamp": self.last_failure_timestamp,
+            "cache_entries": len(self.cache._cache),
+        }
+
+    def reset_failure_stats(self) -> None:
+        """Reset failure counter and reason (e.g. for testing or after reconnection)."""
+        self.retrieval_failures_count = 0
+        self.last_failure_reason = None
+        self.last_failure_timestamp = None
 
     def _build_response_from_sources(
         self, question: str, sources: List[Dict], context_parts: List[str]
@@ -379,6 +398,7 @@ class RAGService:
                 "fallback": cached_result.get("fallback", False),
             }
 
+        last_retrieval_error = None
         try:
             results = await self.vector_store.query(
                 query_text=question,
@@ -404,8 +424,12 @@ class RAGService:
                         "category": metadata.get("category", ""),
                         "relevance_score": round(1 - distance, 3) if distance else 0,
                     })
-        except Exception:
-            pass
+        except Exception as exc:
+            self.retrieval_failures_count += 1
+            self.last_failure_reason = str(exc)
+            self.last_failure_timestamp = time.time()
+            logger.warning("RAG retrieval failed: %s", exc, exc_info=True)
+            last_retrieval_error = str(exc)
 
         if sources:
             base_answer = self._build_response_from_sources(question, sources, context_parts)
@@ -423,19 +447,25 @@ class RAGService:
             }
 
         base_answer = self._build_fallback_answer(question, category)
-        self.cache.set(cache_key, {
+        cache_data = {
             "answer": base_answer,
             "sources": [],
             "context_used": 0,
             "fallback": True,
-        })
+        }
+        if not last_retrieval_error:
+            self.cache.set(cache_key, cache_data)
+
         answer = base_answer + doc_context if doc_context else base_answer
-        return {
+        response_dict: Dict[str, Any] = {
             "answer": answer,
             "sources": [],
             "context_used": 0,
             "fallback": True,
         }
+        if last_retrieval_error:
+            response_dict["retrieval_error"] = last_retrieval_error
+        return response_dict
 
     async def query_stream(
         self,

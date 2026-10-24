@@ -313,6 +313,7 @@ async def chat_health():
             "ollama": {"status": "error", "message": str(e)},
             "vector_store": {"status": "error", "message": str(e)},
             "agent_graph": {"status": "error", "message": str(e)},
+            "rag_retrieval": {"status": "error", "message": str(e)},
         }
 
     return {
@@ -320,4 +321,5 @@ async def chat_health():
         "ollama": snapshot["ollama"],
         "vector_store": snapshot["vector_store"],
         "agent_graph": snapshot["agent_graph"],
+        "rag_retrieval": snapshot.get("rag_retrieval", {}),
     }
