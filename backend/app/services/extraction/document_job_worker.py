@@ -466,11 +466,91 @@ class DocumentJobWorker:
                 await asyncio.sleep(0.5)
         logger.info("Document job worker loop stopped")
 
+    async def recover_stale_jobs(self, session: AsyncSession) -> int:
+        """
+        Recover stale/interrupted jobs upon worker boot or periodic check:
+        1. Find RUNNING jobs whose lease has expired (or lease_until is null).
+           - If attempts < max_attempts: re-queue as PENDING and enqueue to broker.
+           - If attempts >= max_attempts: mark as FAILED and fail associated document.
+        2. Enqueue any PENDING jobs into broker that were left in the DB.
+        Returns count of recovered jobs.
+        """
+        now = datetime.utcnow()
+        recovered_count = 0
+
+        # 1. Stale RUNNING jobs
+        stale_stmt = select(DocumentJob).where(
+            DocumentJob.status == DocumentJobStatus.RUNNING,
+            (DocumentJob.lease_until < now) | (DocumentJob.lease_until.is_(None)),
+        )
+        stale_result = await session.execute(stale_stmt)
+        stale_jobs = stale_result.scalars().all()
+
+        requeued_ids = set()
+        for job in stale_jobs:
+            recovered_count += 1
+            if job.attempts < job.max_attempts:
+                logger.info(
+                    f"Recovering stale running job {job.id} (attempt {job.attempts}/{job.max_attempts}) -> re-queueing"
+                )
+                job.status = DocumentJobStatus.PENDING
+                job.stage = DocumentJobStage.QUEUED
+                job.lease_until = None
+                session.add(job)
+                await self.broker.enqueue(job.id)
+                requeued_ids.add(job.id)
+                await self._emit_progress(job)
+            else:
+                logger.warning(
+                    f"Failing stale running job {job.id}: attempts {job.attempts} reached max {job.max_attempts}"
+                )
+                job.status = DocumentJobStatus.FAILED
+                job.stage = DocumentJobStage.FAILED
+                job.finished_at = now
+                job.lease_until = None
+                job.error = "Worker lease expired; maximum retry attempts exceeded"
+                session.add(job)
+
+                doc_res = await session.execute(
+                    select(Document).where(Document.id == job.document_id)
+                )
+                doc = doc_res.scalars().first()
+                if doc and doc.status not in (DocumentStatus.EXTRACTION_COMPLETED, DocumentStatus.VERIFIED):
+                    doc.status = DocumentStatus.FAILED
+                    doc.rejection_reason = job.error
+                    session.add(doc)
+
+                await self._emit_progress(job)
+
+        # 2. PENDING jobs in DB not yet queued in broker (e.g. from crash right after commit)
+        pending_stmt = select(DocumentJob).where(
+            DocumentJob.status == DocumentJobStatus.PENDING
+        )
+        pending_result = await session.execute(pending_stmt)
+        pending_jobs = pending_result.scalars().all()
+        for p_job in pending_jobs:
+            if p_job.id not in requeued_ids:
+                await self.broker.enqueue(p_job.id)
+                requeued_ids.add(p_job.id)
+
+        await session.commit()
+        return recovered_count
+
     async def start(self) -> None:
-        """Start worker background loop."""
+        """Start worker background loop, running crash recovery first."""
         if self._worker_task and not self._worker_task.done():
             return
         self._stop_event.clear()
+
+        # Run crash recovery on startup
+        try:
+            async with async_session() as session:
+                recovered = await self.recover_stale_jobs(session)
+                if recovered > 0:
+                    logger.info(f"Crash recovery restored {recovered} stale job(s)")
+        except Exception as e:
+            logger.error(f"Error during crash recovery on worker start: {e}", exc_info=True)
+
         self._worker_task = asyncio.create_task(self._worker_loop())
         logger.info("DocumentJobWorker started")
 
