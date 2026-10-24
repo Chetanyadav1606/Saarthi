@@ -1,12 +1,12 @@
 """
-Payments router — pseudo (mock) fee payment flow.
+Payments router — [DEPRECATED] legacy pseudo (mock) fee payment flow (A-19).
+The canonical surface of record is /payment/* (Razorpay + FeePayment).
 
-- GET /fees        — fee status for the current student (amounts + paid entries)
-- POST /pay        — create a SUCCESS payment + receipt number (always succeeds)
-                    admission payment auto-confirms admission (ENROLLED)
-- GET /payments    — payment history for the current student
-- GET /receipts/{id}      — a single payment record (ownership-checked)
-- GET /receipts/{id}/pdf  — download the receipt PDF (ownership-checked)
+- GET /fees        — fee status for the current student (amounts in rupees)
+- POST /pay        — legacy dev-only mock payment (ENROLLED gating enforced)
+- GET /payments    — legacy payment history
+- GET /receipts/{id}      — a single legacy payment record
+- GET /receipts/{id}/pdf  — download the legacy receipt PDF
 """
 
 import uuid

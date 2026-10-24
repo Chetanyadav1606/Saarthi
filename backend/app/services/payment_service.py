@@ -88,7 +88,7 @@ def _admission_total_rupees(user: User) -> int:
         "admission",
         fee_quota=user.fee_quota,
         hostel_room_type=user.hostel_room_type,
-    ) // 100
+    )
 
 
 def _installment_amounts(
@@ -227,7 +227,7 @@ class PaymentService:
                 "hostel",
                 fee_quota=user.fee_quota,
                 hostel_room_type=user.hostel_room_type,
-            ) // 100
+            )
             paid = await self._captured_total(
                 session, user.id, {FeeType.HOSTEL_FEE.value}
             )
@@ -354,6 +354,7 @@ class PaymentService:
                 "receipt_number": receipt_no,
             },
         )
+        await session.commit()
 
         return {
             "order_id": order_id,

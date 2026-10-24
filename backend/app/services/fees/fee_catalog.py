@@ -10,19 +10,19 @@ Defaults when a field is unset: merit quota, double room.
 
 from typing import Optional
 
-# Amounts in paise
-_ADMISSION_MERIT = 121_000_00
-_ADMISSION_MANAGEMENT = 150_000_00
+# Amounts in rupees (canonical units per Rule A-20, D-F33)
+_ADMISSION_MERIT = 121_000
+_ADMISSION_MANAGEMENT = 150_000
 
-_HOSTEL_SINGLE = 37_500_00
-_HOSTEL_DOUBLE = 27_500_00
-_HOSTEL_TRIPLE = 20_000_00
+_HOSTEL_SINGLE = 37_500
+_HOSTEL_DOUBLE = 27_500
+_HOSTEL_TRIPLE = 20_000
 
-_MESS = 15_000_00
+_MESS = 15_000
 
 
 def get_fee_amount(fee_type: str, fee_quota: Optional[str] = None, hostel_room_type: Optional[str] = None) -> int:
-    """Resolve the amount (paise) for a fee type given the student's fee profile."""
+    """Resolve the amount (rupees) for a fee type given the student's fee profile."""
     quota = (fee_quota or "merit").strip().lower()
     room = (hostel_room_type or "double").strip().lower()
 

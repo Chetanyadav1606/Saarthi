@@ -391,7 +391,7 @@ async def test_mentor_student_removal_audit(client, accounts):
 @pytest.mark.asyncio
 async def test_payment_lifecycle_audit(client, accounts):
     student = accounts["student"]
-    fee_amount = fee_catalog.get_fee_amount("admission") // 100
+    fee_amount = fee_catalog.get_fee_amount("admission")
 
     # 1. Create order
     resp = await client.post(

@@ -24,7 +24,7 @@ class PaymentRead(BaseModel):
     user_id: uuid.UUID
     fee_type: str
     semester: Optional[str] = None
-    amount: int  # paise
+    amount: int = Field(..., description="Amount in rupees")
     status: PaymentStatus
     receipt_number: Optional[str] = None
     paid_at: Optional[datetime] = None
@@ -38,7 +38,7 @@ class PaidEntry(BaseModel):
     """A paid installment of a fee type (semester + payment info)."""
     semester: Optional[str] = None
     payment_id: uuid.UUID
-    amount: int
+    amount: int = Field(..., description="Amount in rupees")
     receipt_number: Optional[str] = None
     paid_at: Optional[datetime] = None
 
@@ -47,7 +47,7 @@ class FeeTypeStatus(BaseModel):
     """Fee status for one fee type for the current student."""
     fee_type: str
     label: str
-    amount: int  # paise
+    amount: int = Field(..., description="Amount in rupees")
     semester_based: bool
     paid_entries: List[PaidEntry] = Field(default_factory=list)
     paid: bool = False
