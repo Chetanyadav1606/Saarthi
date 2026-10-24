@@ -324,7 +324,7 @@ export const admin = {
   applicationDetail: (userId) => api.get(`/admin/applications/${userId}`),
   approveApplication: (userId) => api.post(`/admin/applications/${userId}/approve`),
   rejectApplication: (userId) => api.post(`/admin/applications/${userId}/reject`),
-  requestReupload: (userId) => api.post(`/admin/applications/${userId}/request-reupload`),
+  requestReupload: (userId, data) => api.post(`/admin/applications/${userId}/request-reupload`, data || {}),
   updateUser: (userId, data) => api.patch(`/admin/users/${userId}`, data),
   listUsers: (params = {}) => {
     const q = new URLSearchParams()

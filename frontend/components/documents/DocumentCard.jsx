@@ -122,11 +122,18 @@ export default function DocumentCard({
           )}
 
           {/* Failure reason */}
-          {uploadedDoc && (uploadedDoc.rejection_reason || (status === 'failed' && uploadedDoc.error)) && (
+          {uploadedDoc && (uploadedDoc.rejection_reason || uploadedDoc.verification_errors || (status === 'failed' && uploadedDoc.error)) && (
             <div className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
-              <p className="text-[10px] text-red-600 dark:text-red-400">
-                {uploadedDoc.rejection_reason || uploadedDoc.error}
+              <p className="text-[10px] font-medium text-red-600 dark:text-red-400">
+                {uploadedDoc.rejection_reason || (uploadedDoc.verification_errors && uploadedDoc.verification_errors.reason) || uploadedDoc.error}
               </p>
+              {uploadedDoc.verification_errors?.errors && Object.keys(uploadedDoc.verification_errors.errors).length > 0 && (
+                <ul className="mt-1 list-disc list-inside text-[9px] text-red-500">
+                  {Object.entries(uploadedDoc.verification_errors.errors).map(([k, v]) => (
+                    <li key={k}>{k}: {typeof v === 'string' ? v : JSON.stringify(v)}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
 

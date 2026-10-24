@@ -23,6 +23,7 @@ class DocumentRead(BaseModel):
     classification_confidence: Optional[float] = None
     status: DocumentStatus
     rejection_reason: Optional[str] = None
+    verification_errors: Optional[Dict[str, Any]] = None
     ocr_text: Optional[str] = None
     ocr_confidence: Optional[float] = None
     ocr_engine: Optional[str] = None

@@ -411,10 +411,19 @@ function DocumentsTab({ documents, userId }) {
                     </Badge>
                   )}
                 </div>
-                {doc.rejection_reason && (
-                  <p className="text-xs text-red-600 mt-1.5 p-2 rounded bg-red-50 dark:bg-red-500/10">
-                    Reason: {doc.rejection_reason}
-                  </p>
+                {(doc.rejection_reason || doc.verification_errors) && (
+                  <div className="mt-1.5 p-2 rounded bg-red-50 dark:bg-red-500/10">
+                    <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                      Reason: {doc.rejection_reason || doc.verification_errors?.reason}
+                    </p>
+                    {doc.verification_errors?.errors && Object.keys(doc.verification_errors.errors).length > 0 && (
+                      <ul className="mt-1 list-disc list-inside text-[11px] text-red-500">
+                        {Object.entries(doc.verification_errors.errors).map(([k, v]) => (
+                          <li key={k}>{k}: {typeof v === 'string' ? v : JSON.stringify(v)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

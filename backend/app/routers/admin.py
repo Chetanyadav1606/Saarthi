@@ -8,7 +8,8 @@ import io
 import os
 import uuid
 import re
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
+from pydantic import BaseModel
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
@@ -349,6 +350,7 @@ async def get_application_detail(
                 "ocr_text": doc.ocr_text,
                 "ocr_confidence": doc.ocr_confidence,
                 "rejection_reason": doc.rejection_reason,
+                "verification_errors": doc.verification_errors,
                 "verified_by": str(doc.verified_by) if doc.verified_by else None,
                 "verified_at": doc.verified_at.isoformat() if doc.verified_at else None,
                 "created_at": doc.created_at.isoformat() if doc.created_at else None,
@@ -525,31 +527,93 @@ async def reject_application(
     return {"message": "Application rejected", "student_id": str(user_id)}
 
 
+class RequestReuploadPayload(BaseModel):
+    document_ids: Optional[List[uuid.UUID]] = None
+    reason: Optional[str] = None
+    errors: Optional[Dict[str, Any]] = None
+
+
 @router.post("/applications/{user_id}/request-reupload")
 async def request_reupload(
     user_id: uuid.UUID,
+    payload: Optional[RequestReuploadPayload] = None,
     session: AsyncSession = Depends(get_session),
     admin: User = Depends(require_admin),
 ):
-    """Request a student to re-upload documents."""
+    """Request a student to re-upload specific documents."""
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    student.admission_status = AdmissionStatus.DOCUMENTS_UPLOADED
-    student.updated_at = datetime.utcnow()
-    session.add(student)
-    
+
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot request re-upload: Student is already ENROLLED",
+        )
+
+    reason = (
+        (payload.reason if payload and payload.reason else "Document re-upload requested by admissions team")
+        .strip()
+    )
+    structured_errors = payload.errors if payload and payload.errors else {}
+
+    target_docs: list[Document] = []
+    if payload and payload.document_ids:
+        for did in payload.document_ids:
+            doc = await session.get(Document, did)
+            if not doc:
+                raise HTTPException(status_code=404, detail=f"Document {did} not found")
+            if doc.user_id != user_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Document {did} does not belong to student {user_id}",
+                )
+            target_docs.append(doc)
+    else:
+        # Default: target unverified documents (status != VERIFIED)
+        all_docs = (
+            await session.execute(
+                select(Document).where(Document.user_id == user_id)
+            )
+        ).scalars().all()
+        target_docs = [d for d in all_docs if d.status != DocumentStatus.VERIFIED]
+        if not target_docs and all_docs:
+            target_docs = all_docs
+
+    for doc in target_docs:
+        doc.status = DocumentStatus.REJECTED
+        doc.rejection_reason = reason
+        doc.verification_errors = {
+            "reason": reason,
+            "errors": structured_errors,
+            "requested_by": str(admin.id),
+            "requested_at": datetime.utcnow().isoformat(),
+        }
+        session.add(doc)
+
+    # No whole-account reset: keep DOCUMENTS_UPLOADED and stage DOCUMENTS
+    if student.admission_status != AdmissionStatus.DOCUMENTS_UPLOADED:
+        student.admission_status = AdmissionStatus.DOCUMENTS_UPLOADED
+        student.stage = stage_from_admission_status(AdmissionStatus.DOCUMENTS_UPLOADED)
+        student.updated_at = datetime.utcnow()
+        session.add(student)
+
     from app.services.notification.notification_service import notification_service
     from app.socket.manager import emit_notification, _serialize_notification
-    
+
+    doc_names = [d.document_type or d.original_filename for d in target_docs]
+    doc_str = f": {', '.join(doc_names)}" if doc_names else ""
     notice = await notification_service.create(
         session,
         recipient_id=student.id,
         sender_id=admin.id,
         n_type="system_alert",
         title="Document Re-upload Requested",
-        body="The admissions team has requested you to re-upload some documents. Please check your verification status.",
-        payload={"route": "/documents"},
+        body=f"Please re-upload your document(s){doc_str}. Reason: {reason}",
+        payload={
+            "route": "/documents",
+            "targeted_document_ids": [str(d.id) for d in target_docs],
+        },
     )
     await audit_service.log(
         session,
@@ -558,12 +622,20 @@ async def request_reupload(
         user_id=admin.id,
         user_email=admin.email,
         resource_id=str(user_id),
-        details={"student_id": str(user_id)},
+        details={
+            "student_id": str(user_id),
+            "document_ids": [str(d.id) for d in target_docs],
+            "reason": reason,
+        },
     )
     await session.commit()
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
-    
-    return {"message": "Re-upload requested", "student_id": str(user_id)}
+
+    return {
+        "message": "Re-upload requested",
+        "student_id": str(user_id),
+        "targeted_document_ids": [str(d.id) for d in target_docs],
+    }
 
 
 @router.post("/applications/{user_id}/resolve-discrepancy")
