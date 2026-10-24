@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
+import { useSocketEvents } from '@/lib/socket'
 import { api, documents as docsApi, admission as admissionApi } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -92,6 +93,15 @@ const DOC_TYPE_OPTIONS = [
   { value: 'hsc_marksheet', label: 'HSC Result' },
 ]
 
+const STAGE_LABELS = {
+  pending: 'Queued',
+  preparing: 'Preparing',
+  ocr_processing: 'Running OCR',
+  extracting: 'Extracting Fields',
+  completed: 'Extraction Completed',
+  failed: 'Extraction Failed',
+}
+
 /* -- Main Component -- */
 
 function DocumentsPage() {
@@ -112,6 +122,7 @@ function DocumentsContent() {
   const [profileLoading, setProfileLoading] = useState(false)
   const [fetchError, setFetchError] = useState(null)
   const [changeTypeModal, setChangeTypeModal] = useState(null) // doc id
+  const [jobProgress, setJobProgress] = useState({})
 
   const fetchDocs = useCallback(async () => {
     try {
@@ -127,6 +138,31 @@ function DocumentsContent() {
   }, [])
 
   useEffect(() => { fetchDocs() }, [fetchDocs]) // eslint-disable-line react-hooks/set-state-in-effect
+
+  const handleJobProgress = useCallback((payload) => {
+    if (!payload || !payload.document_id) return
+    setJobProgress((prev) => ({
+      ...prev,
+      [payload.document_id]: payload,
+    }))
+    if (payload.status === 'completed' || payload.status === 'failed') {
+      fetchDocs()
+    }
+  }, [fetchDocs])
+
+  useSocketEvents({
+    document_job_progress: handleJobProgress,
+  })
+
+  const handleRetryDocument = async (docId) => {
+    try {
+      await docsApi.startExtraction([docId])
+      addToast('Extraction re-queued for document.', 'info')
+      await fetchDocs()
+    } catch (err) {
+      addToast(err.message || 'Failed to retry extraction.', 'error')
+    }
+  }
 
   const autoTriggeredRef = useRef(false)
 
@@ -179,13 +215,12 @@ function DocumentsContent() {
     try {
       const res = await docsApi.startExtraction()
       setExtractionResults(res)
-      await fetchDocs()
-      // If all succeeded, auto-advance to step 2
-      if (res.failed === 0 && res.successful > 0) {
-        setTimeout(() => setCurrentStep(2), 1500)
-      } else if (res.failed > 0) {
-        addToast(`${res.failed} document(s) failed extraction. Check error messages on the cards.`, 'error')
+      if (res?.total_queued > 0) {
+        addToast(res.message || `Started extraction for ${res.total_queued} document(s).`, 'info')
+      } else {
+        addToast(res?.message || 'No pending documents to extract.', 'info')
       }
+      await fetchDocs()
     } catch (err) {
       addToast(err.message || 'Extraction failed.', 'error')
     } finally {
@@ -344,6 +379,8 @@ function DocumentsContent() {
               confirmClear={confirmClear}
               setConfirmClear={setConfirmClear}
               handleClearDocuments={handleClearDocuments}
+              jobProgress={jobProgress}
+              handleRetryDocument={handleRetryDocument}
             />
           </motion.div>
         )}
@@ -450,6 +487,7 @@ function UploadStep({
   allDocsUploaded, uploadedCount, handleUpload, handleStartExtraction,
   handleView, handleDelete, setChangeTypeModal, onNextStep, allDocsExtracted,
   confirmClear, setConfirmClear, handleClearDocuments,
+  jobProgress = {}, handleRetryDocument,
 }) {
   return (
     <div className="space-y-6">
@@ -485,8 +523,15 @@ function UploadStep({
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         {REQUIRED_DOCS.map((docDef) => {
           const uploadedDoc = getDocForType(docDef.key)
-          const status = getDocStatus(docDef.key)
-          const statusCfg = STATUS_CONFIG[status] || STATUS_CONFIG.waiting_for_upload
+          const docProg = uploadedDoc ? jobProgress[uploadedDoc.id] : null
+          const isProcessing = (uploadedDoc?.status === 'processing') || (docProg?.status === 'running') || (docProg?.status === 'pending')
+          const isFailed = (uploadedDoc?.status === 'failed') || (docProg?.status === 'failed')
+          const effectiveStatus = isProcessing
+            ? 'processing'
+            : isFailed
+              ? 'failed'
+              : (docProg?.status === 'completed' ? 'extraction_completed' : getDocStatus(docDef.key))
+          const statusCfg = STATUS_CONFIG[effectiveStatus] || STATUS_CONFIG.waiting_for_upload
           const StatusIcon = statusCfg.icon
           const isUploading = uploading === docDef.key
           const DocIcon = docDef.icon
@@ -556,11 +601,34 @@ function UploadStep({
                     ) : null}
                   </div>
 
+                  {/* Real-time Progress Bar & Stage Indicator */}
+                  {isProcessing && (
+                    <div className="space-y-1.5 p-2.5 rounded-lg bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/60 dark:border-indigo-800/40">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="font-medium text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
+                          <Loader2 className="w-3 h-3 animate-spin text-indigo-500" />
+                          {STAGE_LABELS[docProg?.stage] || 'Processing...'}
+                        </span>
+                        <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                          {docProg?.progress ?? 20}%
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 overflow-hidden">
+                        <motion.div
+                          className="h-full rounded-full bg-primary"
+                          initial={{ width: 0 }}
+                          animate={{ width: `${docProg?.progress ?? 20}%` }}
+                          transition={{ duration: 0.3 }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {/* Failure reason */}
-                  {uploadedDoc && (uploadedDoc.rejection_reason || (status === 'failed' && uploadedDoc.error)) && (
+                  {uploadedDoc && (uploadedDoc.rejection_reason || (isFailed && (uploadedDoc.error || docProg?.error))) && (
                     <div className="p-2 rounded bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-800/50">
                       <p className="text-[10px] text-red-600 dark:text-red-400">
-                        {uploadedDoc.rejection_reason || uploadedDoc.error}
+                        {uploadedDoc.rejection_reason || uploadedDoc.error || docProg?.error || 'Extraction failed.'}
                       </p>
                     </div>
                   )}
@@ -649,6 +717,18 @@ function UploadStep({
                           >
                             <RefreshCw className="w-3 h-3 mr-1" />
                             Change Type
+                          </Button>
+                        )}
+                        {/* Retry button if failed */}
+                        {isFailed && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="text-[10px] text-amber-600 border-amber-300 dark:border-amber-700 hover:bg-amber-50 dark:hover:bg-amber-950/20"
+                            onClick={() => handleRetryDocument?.(uploadedDoc.id)}
+                          >
+                            <RotateCcw className="w-3 h-3 mr-1" />
+                            Retry
                           </Button>
                         )}
                         {/* Re-upload */}
