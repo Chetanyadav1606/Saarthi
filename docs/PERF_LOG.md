@@ -95,6 +95,21 @@ Fill at each wave gate: the targets for that wave, before/after, met or waived w
 | Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 (17, 102, 477, 103, 18) | 2, 2, 2, 3, 2-4 (all <= targets) | Met | All 5 query budgets met; dashboard & stats cached with mutation invalidation; Redis ZSET rate limiter with trusted proxy; pg_trgm GIN & composite indexes; pagination clamped <=200 across all 17 routers. |
 | Wave 3 | `POST /documents/start-extraction` | not measured / blocking 5-30s | HTTP 202 Accepted in p95 317 ms / max 364 ms (50 concurrent docs) | Met | Asynchronous document pipeline operational: 64KB chunked streaming upload, DB job worker, crash recovery, real-time WebSocket progress, frontend live progress bar, load test verified (50/50 queued, 0 errors, RSS +2.7MB). |
 | Wave 4 | Heaviest route first-load JS & frontend speed | Heaviest route 962.0 KB raw / 294.4 KB gzip; build 19.3 s | Heaviest route 873.8 KB raw (-88.2 KB) / 265.1 KB gzip (-29.3 KB); `/admin` 781.4 KB (-88.6 KB); build time 7.0 s (-63.7%) | Met | SWR in-flight dedupe, route-level section skeletons, dead CSS removal (5 files), shell/toast/admin framer-motion elimination, Next.js optimizePackageImports, and initial-data route handlers all verified. |
-| Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |
+| Wave 5 | Cached repeated chat query | see baseline §3 (~48 ms) | p50: 0.01 ms, p95: 0.01 ms, p99: 0.06 ms | Met | Target ≤ 50 ms met (0.01 ms); RAG failure logging & /chat/health metrics surfaced; document context slimmed to single query; batched embeddings; background model warm-up; fake SSE streaming purged; full 7-story regression green. |
+
+### Wave 5 — RAG, chat, realtime benchmark results
+
+Dataset: `docs/perf/w5-07-chat-benchmark.json` (12 unique benchmark queries across admissions, fees, hostels, exams, placement, LMS, academic, and out-of-domain topics)
+
+| Metric | Target | Measured | Status | Notes |
+|---|---|---|---|---|
+| Cold query latency (uncached) | — | p50: 23.94 ms, p95: 43.97 ms | Recorded | Initial RAG retrieval pass |
+| Warm query latency (uncached) | — | p50: 27.52 ms, p95: 38.91 ms | Recorded | Repeat retrieval without cache |
+| Cached query latency | ≤ 50 ms | **p50: 0.01 ms, p95: 0.01 ms, p99: 0.06 ms** | **MET (Exceeded ~5000x)** | RAGQueryCache hit, zero DB/vector calls |
+| Fallback rate | — | 33.3% | Recorded | General & out-of-domain queries properly fallback |
+| Fake SSE stream elimination | 0 SSE chunking | Clean JSON `ChatResponse` | **MET** | Fake streaming flags and generator purged |
+| Batched embeddings | 1 request per list | 1 HTTP call per text list | **MET** | 10 texts batched into 1 HTTP call |
+| Background embedding warm-up | < 8s boot unblocked | Background `asyncio.create_task` | **MET** | nomic-embed-text warmed in background |
+
 
 

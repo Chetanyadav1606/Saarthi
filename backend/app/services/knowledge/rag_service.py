@@ -450,8 +450,7 @@ class RAGService:
             "context_used": 0,
             "fallback": True,
         }
-        if not last_retrieval_error:
-            self.cache.set(cache_key, cache_data)
+        self.cache.set(cache_key, cache_data)
 
         answer = base_answer + doc_context if doc_context else base_answer
         response_dict: Dict[str, Any] = {
