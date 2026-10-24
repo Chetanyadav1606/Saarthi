@@ -3,6 +3,7 @@ Coordinator router — Department-specific admissions management.
 All endpoints require department_coordinator privileges.
 """
 
+import re
 import uuid
 from typing import Literal, Optional
 from pydantic import BaseModel, field_validator
@@ -56,6 +57,36 @@ class InterviewCreate(BaseModel):
         if not isinstance(v, str) or not v.strip():
             raise ValueError(f"{info.field_name} must be a non-empty string")
         return v.strip()
+
+    @field_validator("date")
+    @classmethod
+    def _validate_date(cls, v: str) -> str:
+        v = v.strip()
+        m = re.match(r"^\d{4}-\d{2}-\d{2}$", v)
+        if not m:
+            raise ValueError("date must be in YYYY-MM-DD format")
+        try:
+            datetime.strptime(v, "%Y-%m-%d").date()
+        except ValueError:
+            raise ValueError("date is not a valid calendar date")
+        return v
+
+    @field_validator("time")
+    @classmethod
+    def _validate_time(cls, v: str) -> str:
+        v = v.strip()
+        m12 = re.match(r"^(0?[1-9]|1[0-2]):[0-5][0-9]\s*(AM|PM|am|pm)$", v)
+        m24 = re.match(r"^([01]?[0-9]|2[0-3]):[0-5][0-9]$", v)
+        if not m12 and not m24:
+            raise ValueError("time must be in valid format (e.g. '10:00 AM' or '14:30')")
+        if m12:
+            parts = v.split()
+            time_part = parts[0]
+            ampm = parts[1].upper()
+            if len(time_part.split(":")[0]) == 1:
+                time_part = f"0{time_part}"
+            return f"{time_part} {ampm}"
+        return v
 
 # Guardrail: restrict interview transitions to known states only.
 InterviewStatus = Literal["scheduled", "pending", "completed", "cancelled"]
@@ -259,6 +290,34 @@ async def create_interview(
     ):
         raise HTTPException(status_code=404, detail="Student not found in your department")
 
+    # Conflict check 1: Student slot clash
+    stmt_student = select(Interview).where(
+        Interview.student_id == payload.student_id,
+        Interview.date == payload.date,
+        Interview.time == payload.time,
+        Interview.status != "cancelled",
+    )
+    student_clash = (await session.execute(stmt_student)).scalars().first()
+    if student_clash:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Student already has an interview scheduled on {payload.date} at {payload.time}",
+        )
+
+    # Conflict check 2: Panel slot clash
+    stmt_panel = select(Interview).where(
+        Interview.panel == payload.panel,
+        Interview.date == payload.date,
+        Interview.time == payload.time,
+        Interview.status != "cancelled",
+    )
+    panel_clash = (await session.execute(stmt_panel)).scalars().first()
+    if panel_clash:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Panel '{payload.panel}' already has an interview scheduled on {payload.date} at {payload.time}",
+        )
+
     interview = Interview(
         student_id=payload.student_id,
         date=payload.date,
@@ -284,8 +343,29 @@ async def create_interview(
             "department": _coordinator.department,
         },
     )
+
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=_coordinator.id,
+        n_type="system_alert",
+        title="Interview Scheduled",
+        body=f"Your admission interview for {interview.program} has been scheduled on {interview.date} at {interview.time} with {interview.panel}.",
+        payload={
+            "route": "/dashboard",
+            "interview_id": str(interview.id),
+            "date": interview.date,
+            "time": interview.time,
+            "panel": interview.panel,
+        },
+    )
+
     await session.commit()
     await session.refresh(interview)
+    await emit_notification(str(student.id), _serialize_notification(notice))
     return interview
 
 
@@ -326,5 +406,24 @@ async def update_interview_status(
             "department": _coordinator.department,
         },
     )
+
+    from app.services.notification.notification_service import notification_service
+    from app.socket.manager import emit_notification, _serialize_notification
+
+    notice = await notification_service.create(
+        session,
+        recipient_id=student.id,
+        sender_id=_coordinator.id,
+        n_type="system_alert",
+        title=f"Interview {payload.status.capitalize()}",
+        body=f"Your admission interview scheduled on {interview.date} at {interview.time} is now marked as {payload.status}.",
+        payload={
+            "route": "/dashboard",
+            "interview_id": str(interview.id),
+            "status": payload.status,
+        },
+    )
+
     await session.commit()
+    await emit_notification(str(student.id), _serialize_notification(notice))
     return {"message": f"Interview status updated to {payload.status}", "interview_id": str(interview_id)}
