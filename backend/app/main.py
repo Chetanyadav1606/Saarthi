@@ -80,8 +80,18 @@ async def lifespan(app: FastAPI):
             print(f"Knowledge base seeding skipped: {e}")
     except Exception as e:
         print(f"Database initialization skipped: {e}")
+    try:
+        from app.services.extraction.document_job_worker import document_job_worker
+        await document_job_worker.start()
+    except Exception as e:
+        print(f"Document job worker start skipped: {e}")
     yield
     print(f"Shutting down {settings.APP_NAME} Backend...")
+    try:
+        from app.services.extraction.document_job_worker import document_job_worker
+        await document_job_worker.stop()
+    except Exception:
+        pass
     try:
         await close_db()
     except Exception:
