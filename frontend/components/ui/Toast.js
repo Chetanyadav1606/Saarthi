@@ -1,7 +1,6 @@
 'use client'
 
 import { createContext, useContext, useState, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { X, CheckCircle, AlertCircle, Info } from 'lucide-react'
 
 const ToastContext = createContext(null)
@@ -29,11 +28,9 @@ export function ToastProvider({ children }) {
     <ToastContext.Provider value={{ addToast }}>
       {children}
       <div className="fixed top-4 right-4 z-[9999] flex flex-col gap-3 max-w-sm w-full pointer-events-none">
-        <AnimatePresence>
-          {toasts.map((toast) => (
-            <ToastItem key={toast.id} toast={toast} onDismiss={() => removeToast(toast.id)} />
-          ))}
-        </AnimatePresence>
+        {toasts.map((toast) => (
+          <ToastItem key={toast.id} toast={toast} onDismiss={() => removeToast(toast.id)} />
+        ))}
       </div>
     </ToastContext.Provider>
   )
@@ -61,13 +58,9 @@ function ToastItem({ toast, onDismiss }) {
   const hasAction = typeof toast.onClick === 'function'
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: 80, scale: 0.95 }}
-      animate={{ opacity: 1, x: 0, scale: 1 }}
-      exit={{ opacity: 0, x: 80, scale: 0.95 }}
-      transition={{ type: 'spring', stiffness: 300, damping: 25 }}
+    <div
       onClick={hasAction ? () => toast.onClick() : undefined}
-      className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border ${borders[toast.type]} ${bg[toast.type]} backdrop-blur-xl shadow-lg ${hasAction ? 'cursor-pointer' : ''}`}
+      className={`pointer-events-auto flex items-start gap-3 p-4 rounded-xl border ${borders[toast.type]} ${bg[toast.type]} backdrop-blur-xl shadow-lg transition-all duration-200 animate-in fade-in slide-in-from-right-8 zoom-in-95 ${hasAction ? 'cursor-pointer' : ''}`}
     >
       <span className="mt-0.5">{icons[toast.type]}</span>
       <div className="flex-1 min-w-0">
@@ -85,7 +78,7 @@ function ToastItem({ toast, onDismiss }) {
       >
         <X size={16} />
       </button>
-    </motion.div>
+    </div>
   )
 }
 

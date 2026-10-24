@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { api, useApi, CACHE_KEYS } from '@/lib/api';
-import { motion } from 'framer-motion';
 import {
   Users,
   FileText,
@@ -40,19 +39,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { MetricCard } from '@/components/MetricCard';
-
-const container = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.05 }
-  }
-};
-
-const fadeUp = {
-  hidden: { opacity: 0, y: 16 },
-  show: { opacity: 1, y: 0 }
-};
 
 export default function AdminDashboardClient({ initialData = null }) {
   return <AdminDashboardContent initialData={initialData} />;
@@ -111,9 +97,9 @@ function AdminDashboardContent({ initialData = null }) {
   };
 
   return (
-    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
+    <div className="space-y-8 animate-in fade-in duration-300">
       {/* Header */}
-      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div>
             <div className="flex items-center gap-2.5 mb-1">
@@ -133,7 +119,7 @@ function AdminDashboardContent({ initialData = null }) {
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
           </Button>
         </div>
-      </motion.div>
+      </div>
 
       {/* Key Metrics */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -145,7 +131,7 @@ function AdminDashboardContent({ initialData = null }) {
 
       {/* Verification Queue + Pipeline */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <motion.div variants={fadeUp} className="lg:col-span-2">
+        <div className="lg:col-span-2">
           <div className="flex items-center justify-between mb-3">
             <div>
               <h2 className="section-title">Admission Pipeline</h2>
@@ -175,9 +161,9 @@ function AdminDashboardContent({ initialData = null }) {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
+        </div>
 
-        <motion.div variants={fadeUp}>
+        <div>
           <Card className="h-full">
             <CardHeader className="pb-3">
               <div className="flex items-center justify-between">
@@ -211,12 +197,12 @@ function AdminDashboardContent({ initialData = null }) {
               )}
             </CardContent>
           </Card>
-        </motion.div>
+        </div>
       </div>
 
       {/* Quick Actions + Recent Activity */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <motion.div variants={fadeUp}>
+        <div>
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>Quick Actions</CardTitle>
@@ -250,9 +236,9 @@ function AdminDashboardContent({ initialData = null }) {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
+        </div>
 
-        <motion.div variants={fadeUp}>
+        <div>
           <Card>
             <CardHeader className="pb-3">
               <CardTitle>Recent Activity</CardTitle>
@@ -282,11 +268,11 @@ function AdminDashboardContent({ initialData = null }) {
               </div>
             </CardContent>
           </Card>
-        </motion.div>
+        </div>
       </div>
 
       {/* AI Verification Summary */}
-      <motion.div variants={fadeUp}>
+      <div>
         <Card className="bg-card border-blue-200/50 dark:border-blue-800/50">
           <CardContent className="p-5">
             <div className="flex items-start gap-4">
@@ -316,7 +302,7 @@ function AdminDashboardContent({ initialData = null }) {
             </div>
           </CardContent>
         </Card>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 }

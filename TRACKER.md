@@ -183,9 +183,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W3-08 evidence:** `pytest test_document_load.py -v` → 1 passed; full combined test suite across all 9 test files (`test_admin_router.py`, `test_sysadmin_router.py`, `test_stream_upload.py`, `test_document_job_worker.py`, `test_start_extraction_202.py`, `test_document_job_progress_events.py`, `test_worker_crash_recovery.py`, `test_sync_debug_ocr.py`, `test_document_load.py`) → 32 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; `python test_agents.py -v` → all passed; `npm run lint` → 0 errors; `npm run build` → 43/43 routes successfully generated; `ruff check` on modified backend files → 0 errors. Document pipeline load test script `backend/scripts/load_docs.py` ran against concurrent virtual users (10 users, 5 documents each = 50 total documents): 0 failed uploads, 0 failed extractions (50/50 succeeded), peak extraction trigger latency p95 317.06 ms / max 363.63 ms (meeting the ≤500 ms SLA), queue depth verified (50 jobs submitted), and memory delta 2.7 MB (well below the 100 MB budget). Added fast Redis timeout (0.2s) in `RateLimitMiddleware` to prevent socket stalls when Redis is stopped. Raw run logged to `docs/perf/w3-08-load-run.json`. Wave 3 exit gate verified and complete.
 
-### Wave 4 — Frontend speed (6/7)
+### Wave 4 — Frontend speed (7/7)
 - [x] W4-01 SWR data layer · [x] W4-02 Loading/shell · [x] W4-03 Motion→CSS · [x] W4-04 Bundle config
-- [x] W4-05 RSC pilot · [x] W4-06 Dead CSS · [ ] W4-07 Bundle budget
+- [x] W4-05 RSC pilot · [x] W4-06 Dead CSS · [x] W4-07 Bundle budget
 
 > **W4-01 evidence:** `node scripts/test-swr-api.mjs` → 3 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK. Added `swr` (^2.5.1) to `frontend/package.json`. Updated `frontend/lib/api.js` to provide in-flight GET request deduplication (`inFlightGets` map), export `useSWR`, `mutate`, `fetcher`, `useApi` hook (with `dedupingInterval: 2000` and error handling), and `CACHE_KEYS` registry across all primary domain endpoints. Single-flight token refresh (B-F11) verified preserved under concurrent 401s.
 >
@@ -198,6 +198,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W4-05 evidence:** `node scripts/test-initial-data-routes.mjs` → 3 passed; `node scripts/test-swr-api.mjs` → 3 passed; `npm run check:routes` → OK; `npm run lint` → 0 errors; `npm run build` → compiled in 9.5s, 45 routes generated (including dynamic `/api/initial-data/admin` and `/api/initial-data/dashboard`). Implemented Next.js route handlers for server-side initial data proxying. Upgraded `AdminDashboardClient` to utilize SWR `useApi` caching with `CACHE_KEYS.adminDashboard` and `initialData` support, eliminating client-side data waterfalls while preserving RBAC route guards (`withAdminRoute`, `withStudentRoute`) and auth safety under the documented compromise.
 >
 > **W4-06 evidence:** Audited repository with `grep_search` and `Get-ChildItem -Filter "*module.css"`. Confirmed 0 active imports across all components (migrated entirely to Tailwind CSS). Deleted all 5 dead CSS module files (`frontend/components/Sidebar.module.css`, `frontend/app/dashboard/page.module.css`, `frontend/app/tasks/page.module.css`, `frontend/app/chat/page.module.css`, and `frontend/app/page.module.css`). `npm run check:routes` → OK; `npm run lint` → 0 errors; `npm run build` → clean compilation in 8.5s with all 45 routes generated in 1110ms. Updated `frontend/AGENTS.md` record.
+>
+> **W4-07 evidence:** Measured route JS chunks across all 41 prerendered routes with `frontend/scripts/measure_route_js.py` and compared against baseline (`docs/perf/baseline-route-js.json`). Recorded post-Wave 4 dataset in `docs/perf/w4-07-route-js.json` and committed comparison table to `docs/PERF_LOG.md`. Heaviest route (`/tickets`) decreased from 962.0 KB to 873.8 KB raw (-88.2 KB) and from 294.4 KB to 265.1 KB gzip (-29.3 KB); `/admin` dropped to 781.4 KB raw (-88.6 KB); `/admin/knowledge` and `/mentor/schedule` dropped by -108 KB raw (-35.4 KB gzip); compilation time plummeted from 19.3s to 7.0s (-63.7%); static page generation completed in 756ms (-70%). Full regression suites passed: backend pytest (32 passed across 9 suites), PyMuPDF Tier-0 (6/6 passed), legacy agent tests (all passed), frontend route guard check (`check:routes` passed), and frontend unit tests (6/6 passed). Wave 4 exit gate verified and complete.
 
 ### Wave 5 — RAG, chat, realtime (0/7)
 - [ ] W5-01 RAG cache · [ ] W5-02 Surface failures · [ ] W5-03 Slim document context
@@ -219,7 +221,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **W4-07**: Per-route bundle budget table & verify Wave 4 exit gate.
+1. **Wave 5 Gate**: Solicit approval to advance to Wave 5 (RAG, chat, realtime).
+2. **W5-01**: In-memory RAG query cache + SHA256 keying.
 
 
 

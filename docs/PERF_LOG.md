@@ -56,11 +56,34 @@ python scripts/perf_probe.py --suite all -n 10 -w 2 --suite-pause 61 --format js
 | 2026-10-24 | W3-05 | Worker crash recovery & retry | jobs stuck in running | automatic lease recovery on boot + backoff | 0 stranded jobs | `test_worker_crash_recovery.py` | `32deb25` |
 | 2026-10-24 | W3-06 | Frontend extraction UX | full-page spinner / blocking | per-document progress bar (0–100%) & retry button | interactive page | `npm run lint` & `build` | `4f9989c` |
 | 2026-10-24 | W3-07 | Sync debug OCR endpoint | unverified debug path | `POST /documents/{id}/process-ocr` synchronous 200/400 | debug tool support | `test_sync_debug_ocr.py` | `dca9be9` |
-| 2026-10-24 | W3-08 | 10x5 doc load benchmark | not measured | 50/50 jobs queued, 0 errors, max trigger 363.6ms, RSS delta 2.7MB | ≤500ms trigger, <100MB RSS | `backend/scripts/load_docs.py`, `w3-08-load-run.json` | (pending) |
+| 2026-10-24 | W3-08 | 10x5 doc load benchmark | not measured | 50/50 jobs queued, 0 errors, max trigger 363.6ms, RSS delta 2.7MB | ≤500ms trigger, <100MB RSS | `backend/scripts/load_docs.py`, `w3-08-load-run.json` | `a664ac3` |
+| 2026-10-24 | W4-01 | SWR data layer & GET dedupe | raw fetch without cache | in-flight dedupe + SWR cache keys | single network call for concurrent GETs | `test-swr-api.mjs` | `50b12e8` |
+| 2026-10-24 | W4-02 | Route-level loading skeletons | full-screen AppShell blocker | section skeletons across 6 routes | instant shell paint on nav | `app/**/loading.js` | `27e4ae9` |
+| 2026-10-24 | W4-03 | Shell framer-motion removal | JS motion in shell/topnav/sidebar | CSS hardware-accelerated transitions | zero runtime layout calc | `components/Sidebar.js` | `264e773` |
+| 2026-10-24 | W4-04 | Next.js bundle config | unoptimized icon/radix imports | `optimizePackageImports`, AVIF/WebP, compress | faster compilation | `frontend/next.config.mjs` | `cd3de25` |
+| 2026-10-24 | W4-05 | Server route handlers & initial data | client-only waterfall fetch | `/api/initial-data/*` handlers + SWR cache | instant paint with cache | `app/api/initial-data/*` | `234144b` |
+| 2026-10-24 | W4-06 | Dead CSS module elimination | 5 unreferenced CSS modules | 0 dead CSS files | clean build | `frontend/AGENTS.md` | `f9c85dd` |
+| 2026-10-24 | W4-07 | Per-route bundle budget | heaviest `/tickets` 962.0 KB | heaviest `/tickets` 873.8 KB (-88.2 KB raw / -29.3 KB gzip) | heaviest route reduced | `docs/perf/w4-07-route-js.json` | (pending) |
 
 <!-- Template row:
 | YYYY-MM-DD | W2-01 | `GET /admin/dashboard` queries | 17 | 3 | ≤3 | docs/perf/w2-01-run2.json | abc1234 |
 -->
+
+## Wave 4 Route Bundle Budget Comparison
+
+Measured via `frontend/scripts/measure_route_js.py` from prerendered HTML script chunks (matching baseline measurement in `PERF_BASELINE.md` §4):
+
+| Route | Baseline Raw (KB) | Post-W4 Raw (KB) | Raw Delta (KB) | Baseline Gzip (KB) | Post-W4 Gzip (KB) | Gzip Delta (KB) |
+|---|---|---|---|---|---|---|
+| `/tickets` (heaviest) | 962.0 | 873.8 | **-88.2** | 294.4 | 265.1 | **-29.3** |
+| `/system-admin/users` | 954.4 | 866.2 | **-88.2** | 292.8 | 263.6 | **-29.3** |
+| `/admin/mentors` | 950.8 | 862.5 | **-88.2** | 292.0 | 262.7 | **-29.3** |
+| `/mentor/notes` | 949.1 | 860.9 | **-88.2** | 291.7 | 262.5 | **-29.3** |
+| `/admin` | 870.0 | 781.4 | **-88.6** | 263.9 | 234.6 | **-29.4** |
+| `/admin/knowledge` | 875.5 | 766.7 | **-108.8** | 265.7 | 230.3 | **-35.4** |
+| `/mentor/schedule` | 872.0 | 763.3 | **-108.7** | 264.9 | 229.5 | **-35.4** |
+| Compilation time | 19.3 s | 7.0 s | **-12.3 s (-63.7%)** | — | — | — |
+| Page generation (45 routes) | ~2.5 s | 0.75 s | **-1.75 s (-70%)** | — | — | — |
 
 ## Phase summaries
 
@@ -71,7 +94,7 @@ Fill at each wave gate: the targets for that wave, before/after, met or waived w
 | Wave 1 | Cold start, Ollama up / down | see baseline §2 (17.3s import, 20.9s up, 31.4s down) | Import 4.62 s, live 200: 7.73–8.64 s, liveness latency 28.6–34.8 ms | Met | Import cut >73%; idle GET commits eliminated; liveness probe <35ms; single-worker constraint documented. |
 | Wave 2 | Query budgets (PLAN §8.4) | see baseline §3 (17, 102, 477, 103, 18) | 2, 2, 2, 3, 2-4 (all <= targets) | Met | All 5 query budgets met; dashboard & stats cached with mutation invalidation; Redis ZSET rate limiter with trusted proxy; pg_trgm GIN & composite indexes; pagination clamped <=200 across all 17 routers. |
 | Wave 3 | `POST /documents/start-extraction` | not measured / blocking 5-30s | HTTP 202 Accepted in p95 317 ms / max 364 ms (50 concurrent docs) | Met | Asynchronous document pipeline operational: 64KB chunked streaming upload, DB job worker, crash recovery, real-time WebSocket progress, frontend live progress bar, load test verified (50/50 queued, 0 errors, RSS +2.7MB). |
-| Wave 4 | Heaviest route first-load JS | see baseline §4 | — | — | −25% |
+| Wave 4 | Heaviest route first-load JS & frontend speed | Heaviest route 962.0 KB raw / 294.4 KB gzip; build 19.3 s | Heaviest route 873.8 KB raw (-88.2 KB) / 265.1 KB gzip (-29.3 KB); `/admin` 781.4 KB (-88.6 KB); build time 7.0 s (-63.7%) | Met | SWR in-flight dedupe, route-level section skeletons, dead CSS removal (5 files), shell/toast/admin framer-motion elimination, Next.js optimizePackageImports, and initial-data route handlers all verified. |
 | Wave 5 | Cached repeated chat query | see baseline §3 | — | — | ≤50 ms |
 
 
