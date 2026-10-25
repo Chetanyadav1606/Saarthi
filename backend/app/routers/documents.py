@@ -38,6 +38,7 @@ from app.services.extraction.extraction_pipeline import extraction_pipeline
 from app.services.extraction.extraction_schemas import is_compatible_type
 from app.services.extraction.document_job_worker import document_job_worker
 from app.services.core.audit_service import audit_service
+from app.services.duplicate_detector import find_duplicate_document
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,19 @@ def _check_image_file_quality(file_path: str) -> Dict[str, Any]:
     from PIL import Image as PILImage
     with PILImage.open(file_path) as img:
         return check_image_quality(img)
+
+
+def _compute_phash_safe(file_path: str, file_type: Optional[str]) -> Optional[str]:
+    """Compute perceptual hash off the event loop."""
+    try:
+        from app.services.duplicate_detector import compute_perceptual_hash
+        with open(file_path, "rb") as f:
+            content = f.read()
+        return compute_perceptual_hash(content, file_type or "")
+    except Exception as e:
+        logger.warning(f"Failed to compute perceptual hash for {file_path}: {e}")
+        return None
+
 
 
 @router.post("/upload", response_model=DocumentRead, status_code=201)
@@ -192,9 +206,6 @@ async def upload_document(
             detail="Duplicate document detected. This exact file has already been uploaded."
         )
 
-    # Move temp file to final location
-    os.replace(temp_path, final_path)
-
     # Classify by filename only — NO OCR
     classified_type = document_type  # User-provided type takes priority
     display_name = None
@@ -210,6 +221,34 @@ async def upload_document(
     else:
         display_name = TYPE_DISPLAY_NAMES.get(classified_type, classified_type)
         class_confidence = 1.0  # User explicitly set the type
+
+    # Perceptual hash computation & cross-type duplicate detection
+    phash = await asyncio.to_thread(_compute_phash_safe, temp_path, file.content_type)
+    if phash:
+        perceptual_dup = await find_duplicate_document(
+            session=session,
+            user_id=current_user.id,
+            perceptual_hash=phash,
+            different_type_from=classified_type,
+        )
+        if perceptual_dup:
+            matching_doc, distance = perceptual_dup
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+            doc_label = matching_doc.document_type_display or matching_doc.document_type or "another document"
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Perceptual duplicate detected. This image visually matches your uploaded "
+                    f"{doc_label} (Hamming distance {distance}). Please upload the correct document."
+                ),
+            )
+
+    # Move temp file to final location
+    os.replace(temp_path, final_path)
 
     # Update user's admission status if not already set
     if current_user.admission_status == AdmissionStatus.NOT_APPLIED:
@@ -245,6 +284,7 @@ async def upload_document(
         file_type=file.content_type or "application/octet-stream",
         file_size_bytes=total_size,
         file_hash=file_hash,
+        perceptual_hash=phash,
         status=DocumentStatus.UPLOADED,
         document_type=classified_type,
         document_type_display=display_name,
