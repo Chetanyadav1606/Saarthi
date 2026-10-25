@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 import logging
 import socketio
@@ -177,6 +178,21 @@ async def emit_to_role(role: str, event: str, payload: dict):
 
 async def emit_notification(user_id, notification: dict):
     await emit_to_user(user_id, "notification:new", notification)
+
+
+async def emit_notifications_chunked(
+    notifications: list[dict],
+    chunk_size: int = 50,
+) -> None:
+    """Emit serialized notifications in concurrent chunks to avoid event-loop blocking."""
+    if not notifications:
+        return
+    for i in range(0, len(notifications), chunk_size):
+        chunk = notifications[i : i + chunk_size]
+        await asyncio.gather(
+            *(emit_notification(n["recipient_id"], n) for n in chunk),
+            return_exceptions=True,
+        )
 
 
 async def emit_unread_count(user_id):

@@ -8,7 +8,7 @@ optimizations, never the source of truth.
 import uuid
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
@@ -22,7 +22,7 @@ from app.schemas.notification import (
 )
 from app.services.notification.notification_service import notification_service
 from app.socket.manager import (
-    emit_notification,
+    emit_notifications_chunked,
     emit_notification_read,
     emit_unread_count,
     _serialize_notification,
@@ -85,22 +85,23 @@ async def mark_all_notifications_read(
 @router.post("/announce", status_code=201)
 async def announce(
     request: AnnounceRequest,
+    background_tasks: BackgroundTasks,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(require_permission("announcements.send")),
 ):
     """Broadcast an announcement to a set of roles and/or individual users.
 
-    Creates one Notification row per recipient (write-time fan-out), commits,
-    then emits `notification:new` to each online recipient's user room.
+    Creates Notification rows via a single bulk insert (write-time fan-out), commits once,
+    then emits `notification:new` in chunks via background tasks.
     """
-    role_ids: list[uuid.UUID] = []
+    valid_roles: list[UserRole] = []
     for role_str in request.roles or []:
         try:
-            role = UserRole(role_str)
+            valid_roles.append(UserRole(role_str))
         except ValueError:
             raise HTTPException(status_code=400, detail=f"Invalid role: {role_str}")
-        role_ids.extend(await notification_service.get_user_ids_for_role(session, role))
 
+    role_ids = await notification_service.get_user_ids_for_roles(session, valid_roles)
     direct_ids = request.recipient_ids or []
     recipient_ids = list(dict.fromkeys(role_ids + direct_ids))
 
@@ -119,8 +120,8 @@ async def announce(
 
     await session.commit()
     if notifications:
-        for n in notifications:
-            await emit_notification(str(n.recipient_id), _serialize_notification(n))
+        serialized = [_serialize_notification(n) for n in notifications]
+        background_tasks.add_task(emit_notifications_chunked, serialized)
 
     return {
         "status": "ok",
