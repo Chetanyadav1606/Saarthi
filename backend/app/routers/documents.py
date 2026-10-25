@@ -433,64 +433,61 @@ async def update_document_fields(
     return DocumentRead.model_validate(document)
 
 
-def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
-    """Extract a string value from nested fields by key name.
+_FIELD_KEY_ALIASES: Dict[str, List[str]] = {
+    "candidateName": ["candidateName", "candidate_name", "studentName", "student_name", "name", "full_name"],
+    "studentName": ["studentName", "student_name", "candidateName", "candidate_name", "name", "full_name"],
+    "name": ["name", "studentName", "student_name", "candidateName", "candidate_name", "full_name"],
+    "dateOfBirth": ["dateOfBirth", "date_of_birth", "dob", "birth_date"],
+    "aadhaarNumber": ["aadhaarNumber", "aadhaar_number", "masked_aadhaar", "aadhaar_masked", "aadhaar"],
+    "seatNumber": ["seatNumber", "seat_number", "seat_no", "seatNo", "roll_number", "roll_no"],
+    "examYear": ["examYear", "exam_year", "passing_year", "year"],
+    "totalMarks": ["totalMarks", "total_marks", "marks_obtained", "marks"],
+    "percentage": ["percentage", "percent", "pct"],
+    "lastSchoolAttended": ["lastSchoolAttended", "last_school_attended", "school_name", "college_name", "institution_name"],
+    "motherName": ["motherName", "mother_name", "guardian_name"],
+    "caste": ["caste", "category"],
+    "nationality": ["nationality"],
+    "dateOfLeaving": ["dateOfLeaving", "date_of_leaving", "leaving_date"],
+    "stream": ["stream"],
+    "board": ["board", "board_name", "boardName"],
+    "result": ["result", "status"],
+    "address": ["address", "address_line1"],
+}
 
-    Tries:
-    1. Direct key lookup (percentage, result)
-    2. Nested lookup for simple objects (studentName.firstName)
-    3. Dict-to-string for complex objects (address → "street, city, pincode")
-    """
+
+def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
+    """Extract a string value from nested/flat fields by key name with camelCase & snake_case alias resolution."""
     if not fields or not isinstance(fields, dict):
         return None
 
-    # Direct lookup
-    val = fields.get(field_key)
-    if isinstance(val, dict) and "value" in val:
-        val = val["value"]
-    if val is not None and not isinstance(val, (dict, list)):
-        s = str(val).strip()
-        return s if s else None
+    candidate_keys = _FIELD_KEY_ALIASES.get(field_key, [field_key])
+    if field_key not in candidate_keys:
+        candidate_keys.append(field_key)
 
-    # Try nested: match field_key to a parent key, take first child
-    if field_key == "studentName":
-        sn = fields.get("studentName")
-        if isinstance(sn, dict):
-            if "value" in sn:
-                return sn["value"]
-            parts = [sn.get("firstName"), sn.get("middleName"), sn.get("surname")]
-            parts = [p for p in parts if p]
-            return " ".join(parts) if parts else None
-        if isinstance(sn, str):
-            return sn or None
-
-    if field_key == "address":
-        addr = fields.get("address")
-        if isinstance(addr, dict):
-            if "value" in addr:
-                return addr["value"]
-            if addr.get("raw"):
-                return addr["raw"]
-            parts = [v for v in [
-                addr.get("houseNumber"), addr.get("street"), addr.get("locality"),
-                addr.get("villageOrCity"), addr.get("district"),
-                addr.get("state"), addr.get("pincode"),
-            ] if v]
-            return ", ".join(parts) if parts else None
-        if isinstance(addr, str):
-            return addr or None
-
-    if field_key == "name":
-        for nested_key in ["name", "studentName", "candidateName"]:
-            v = fields.get(nested_key)
-            if isinstance(v, dict):
-                if "value" in v:
-                    return v["value"]
-                parts = [v.get("firstName"), v.get("middleName"), v.get("surname")]
+    for k in candidate_keys:
+        val = fields.get(k)
+        if isinstance(val, dict):
+            if "value" in val:
+                val = val["value"]
+            elif k in ("name", "studentName", "student_name", "candidateName", "candidate_name"):
+                parts = [val.get("firstName"), val.get("middleName"), val.get("surname")]
                 parts = [p for p in parts if p]
-                return " ".join(parts) if parts else None
-            if isinstance(v, str) and v.strip():
-                return v.strip()
+                if parts:
+                    return " ".join(str(p).strip() for p in parts)
+            elif k in ("address", "address_line1"):
+                if val.get("raw"):
+                    return str(val["raw"]).strip()
+                parts = [v for v in [
+                    val.get("houseNumber"), val.get("street"), val.get("locality"),
+                    val.get("villageOrCity"), val.get("district"),
+                    val.get("state"), val.get("pincode"),
+                ] if v]
+                if parts:
+                    return ", ".join(str(p).strip() for p in parts)
+        if val is not None and not isinstance(val, (dict, list)):
+            s = str(val).strip()
+            if s:
+                return s
 
     return None
 

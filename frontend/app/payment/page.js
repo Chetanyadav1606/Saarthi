@@ -131,6 +131,23 @@ function PaymentPage() {
     window.open(url, '_blank')
   }
 
+  const handleDownloadPdf = async (paymentId, receiptNumber) => {
+    try {
+      const blob = await paymentApi.downloadReceiptPdf(paymentId)
+      const blobUrl = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = blobUrl
+      link.download = `Fee_Receipt_${receiptNumber || paymentId}.pdf`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      window.URL.revokeObjectURL(blobUrl)
+    } catch {
+      const pdfUrl = paymentApi.getReceiptPdfUrl(paymentId)
+      window.open(pdfUrl, '_blank')
+    }
+  }
+
   if (loading) {
     return (
       <AppShell>
@@ -217,12 +234,23 @@ function PaymentPage() {
               </div>
             </div>
             {latestPayment && (
-              <Button
-                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
-                onClick={() => handleDownloadReceipt(latestPayment.id)}
-              >
-                <Download className="w-4 h-4" /> Download Official Receipt
-              </Button>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 border-emerald-400 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                  onClick={() => handleDownloadReceipt(latestPayment.id)}
+                >
+                  <Receipt className="w-4 h-4" /> View HTML
+                </Button>
+                <Button
+                  size="sm"
+                  className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
+                  onClick={() => handleDownloadPdf(latestPayment.id, latestPayment.receipt_number)}
+                >
+                  <Download className="w-4 h-4" /> Download PDF Receipt
+                </Button>
+              </div>
             )}
           </div>
         )}
@@ -275,37 +303,71 @@ function PaymentPage() {
                   </div>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2.5">
-                    {summary.payment_history.map((record) => (
-                      <div
-                        key={record.id}
-                        className="p-3 rounded-xl border border-border bg-accent/20 flex items-center justify-between"
-                      >
-                        <div className="space-y-0.5">
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm font-semibold text-foreground">
-                              ₹{record.amount?.toLocaleString()}
-                            </span>
-                            <Badge variant={record.status === 'captured' ? 'default' : 'secondary'} className="text-[10px]">
-                              {record.status}
-                            </Badge>
+                  <div className="space-y-3">
+                    {summary.payment_history.map((record) => {
+                      const formattedDate = record.created_at
+                        ? new Date(record.created_at).toLocaleDateString('en-IN', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })
+                        : null
+
+                      const feeLabel = record.fee_type
+                        ? record.fee_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
+                        : 'Admission Fee'
+
+                      return (
+                        <div
+                          key={record.id}
+                          className="p-3.5 rounded-xl border border-border bg-accent/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-bold text-foreground">
+                                ₹{record.amount?.toLocaleString()}
+                              </span>
+                              <Badge variant={record.status === 'captured' ? 'default' : 'secondary'} className="text-[10px]">
+                                {record.status}
+                              </Badge>
+                              <Badge variant="outline" className="text-[10px] text-muted-foreground">
+                                {feeLabel}
+                              </Badge>
+                            </div>
+                            <p className="text-xs text-muted-foreground">
+                              Receipt: <span className="font-mono font-medium text-foreground">{record.receipt_number}</span> · Ref: {record.payment_id || record.order_id}
+                            </p>
+                            {formattedDate && (
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Paid on {formattedDate}
+                              </p>
+                            )}
                           </div>
-                          <p className="text-xs text-muted-foreground">
-                            Receipt: {record.receipt_number} · Ref: {record.payment_id || record.order_id}
-                          </p>
+                          {record.status === 'captured' && (
+                            <div className="flex items-center gap-1.5 flex-shrink-0">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-xs h-8 px-2.5 gap-1.5"
+                                onClick={() => handleDownloadReceipt(record.id)}
+                              >
+                                <Receipt className="w-3.5 h-3.5" /> HTML
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="text-xs h-8 px-2.5 gap-1.5 border-primary/30 text-primary hover:bg-primary/5"
+                                onClick={() => handleDownloadPdf(record.id, record.receipt_number)}
+                              >
+                                <Download className="w-3.5 h-3.5" /> PDF
+                              </Button>
+                            </div>
+                          )}
                         </div>
-                        {record.status === 'captured' && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="text-xs gap-1.5"
-                            onClick={() => handleDownloadReceipt(record.id)}
-                          >
-                            <Download className="w-3.5 h-3.5" /> E-Receipt
-                          </Button>
-                        )}
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </CardContent>
               </Card>

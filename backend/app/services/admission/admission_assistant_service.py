@@ -226,14 +226,25 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
 
 
 def _parse_dob(val: str) -> Optional[date]:
+    if not val or not str(val).strip():
+        return None
     try:
-        val_clean = val.strip()[:10].replace("/", "-")
-        parts = val_clean.split("-")
-        if len(parts) == 3:
-            if len(parts[0]) == 4:
-                y, mo, d = int(parts[0]), int(parts[1]), int(parts[2])
+        parts = [p for p in re.split(r"[\s./\\-]+", str(val).strip()) if p]
+        if len(parts) >= 3:
+            p0, p1, p2 = parts[0], parts[1], parts[2]
+            months = {
+                "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+                "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+            }
+            if not p1.isdigit() and p1[:3].lower() in months:
+                mo = months[p1[:3].lower()]
             else:
-                d, mo, y = int(parts[0]), int(parts[1]), int(parts[2])
+                mo = int(p1)
+
+            if len(p0) == 4:
+                y, d = int(p0), int(p2)
+            else:
+                d, y = int(p0), int(p2)
             return date(y, mo, d)
     except (ValueError, IndexError):
         return None
@@ -392,28 +403,46 @@ async def apply_profile_to_application(
             school.get("studentName"),
             ssc.get("candidateName"),
             hsc.get("candidateName"),
+            p.get("name"),
+            p.get("full_name"),
+            p.get("candidateName"),
         ],
-        "gender": [aad.get("gender")],
-        "date_of_birth": [aad.get("dateOfBirth"), school.get("dateOfBirth"), college.get("dateOfBirth")],
-        "address_line1": [aad.get("address")],
-        "aadhaar_masked": [aad.get("aadhaarNumber")],
-        "nationality": [school.get("nationality"), college.get("nationality")],
-        "category": [school.get("caste"), college.get("caste")],
-        "guardian_name": [school.get("motherName"), college.get("motherName")],
-        "board_10": [ssc.get("board"), school.get("board")],
-        "percentage_10": [ssc.get("percentage")],
-        "passing_year_10": [ssc.get("examYear")],
-        "seat_no_10": [ssc.get("seatNumber")],
-        "board_12": [hsc.get("board"), college.get("board")],
-        "percentage_12": [hsc.get("percentage")],
-        "passing_year_12": [hsc.get("examYear")],
-        "seat_no_12": [hsc.get("seatNumber")],
-        "stream": [hsc.get("stream")],
+        "gender": [aad.get("gender"), p.get("gender")],
+        "date_of_birth": [
+            aad.get("dateOfBirth"), school.get("dateOfBirth"), college.get("dateOfBirth"),
+            p.get("dateOfBirth"), p.get("date_of_birth"), p.get("dob"),
+        ],
+        "address_line1": [aad.get("address"), aad.get("address_line1"), p.get("address"), p.get("address_line1")],
+        "city": [aad.get("city"), school.get("city"), college.get("city"), p.get("city")],
+        "state": [aad.get("state"), school.get("state"), college.get("state"), p.get("state")],
+        "postal_code": [aad.get("postal_code"), aad.get("pincode"), p.get("postal_code"), p.get("pincode")],
+        "aadhaar_masked": [aad.get("aadhaarNumber"), p.get("aadhaarNumber"), p.get("aadhaar_number"), p.get("masked_aadhaar")],
+        "nationality": [school.get("nationality"), college.get("nationality"), p.get("nationality")],
+        "category": [school.get("caste"), college.get("caste"), p.get("caste"), p.get("category")],
+        "guardian_name": [school.get("motherName"), college.get("motherName"), p.get("motherName"), p.get("guardian_name")],
+        "board_10": [ssc.get("board"), school.get("board"), p.get("board_10"), p.get("board")],
+        "percentage_10": [ssc.get("percentage"), p.get("percentage_10"), p.get("percentage")],
+        "passing_year_10": [ssc.get("examYear"), p.get("passing_year_10"), p.get("examYear"), p.get("exam_year")],
+        "seat_no_10": [ssc.get("seatNumber"), p.get("seat_no_10"), p.get("seatNumber"), p.get("seat_no")],
+        "board_12": [hsc.get("board"), college.get("board"), p.get("board_12")],
+        "percentage_12": [hsc.get("percentage"), p.get("percentage_12")],
+        "passing_year_12": [hsc.get("examYear"), p.get("passing_year_12")],
+        "seat_no_12": [hsc.get("seatNumber"), p.get("seat_no_12")],
+        "stream": [hsc.get("stream"), p.get("stream")],
         "previous_institution": [
             college.get("lastSchoolAttended"),
             school.get("lastSchoolAttended"),
+            p.get("lastSchoolAttended"),
+            p.get("previous_institution"),
         ],
     }
+
+    # Extract 6-digit postal code from address string if postal_code candidate is empty
+    addr_str = aad.get("address") or p.get("address") or p.get("address_line1")
+    if not _first_non_empty(candidates["postal_code"]) and addr_str:
+        m_pin = re.search(r"\b(\d{6})\b", str(addr_str))
+        if m_pin:
+            candidates["postal_code"] = [m_pin.group(1)]
 
     filled: List[str] = []
     for key, cands in candidates.items():
@@ -457,6 +486,7 @@ async def apply_profile_to_application(
     return {
         "application": application_to_dict(app),
         "auto_filled_fields": filled,
+        "fields_applied": filled,
         "still_missing_fields": still_missing,
         "documents_used": [],
     }
@@ -575,47 +605,47 @@ def _generate_assistant_reply(
             )
         elif "mechanical" in prog:
             reply += (
-                f"\n\n💡 **Tip:** Mechanical Engineering offers great opportunities in "
-                f"automotive, aerospace, and manufacturing sectors."
+                "\n\n💡 **Tip:** Mechanical Engineering offers great opportunities in "
+                "automotive, aerospace, and manufacturing sectors."
             )
         elif "civil" in prog:
             reply += (
-                f"\n\n💡 **Tip:** Civil Engineering is foundational for infrastructure "
-                f"development with growing government investment."
+                "\n\n💡 **Tip:** Civil Engineering is foundational for infrastructure "
+                "development with growing government investment."
             )
 
     if "percentage_12" in changed and application.percentage_12:
         pct = float(application.percentage_12)
         if pct >= 90:
             reply += (
-                f"\n\n🏆 **Excellent 12th score!** You're eligible for merit scholarships "
-                f"and top engineering colleges. Consider applying for JEE Main as well."
+                "\n\n🏆 **Excellent 12th score!** You're eligible for merit scholarships "
+                "and top engineering colleges. Consider applying for JEE Main as well."
             )
         elif pct >= 75:
             reply += (
-                f"\n\n👍 **Good 12th score!** You have a strong foundation. "
-                f"With a good CET/JEE score, you can get into quality engineering programs."
+                "\n\n👍 **Good 12th score!** You have a strong foundation. "
+                "With a good CET/JEE score, you can get into quality engineering programs."
             )
         elif pct >= 60:
             reply += (
-                f"\n\n📚 **Decent 12th score.** Focus on performing well in CET/JEE "
-                f"to improve your chances at preferred colleges."
+                "\n\n📚 **Decent 12th score.** Focus on performing well in CET/JEE "
+                "to improve your chances at preferred colleges."
             )
 
     if "full_name" in changed:
-        reply += f"\n\nNext, could you tell me which engineering program you're interested in?"
+        reply += "\n\nNext, could you tell me which engineering program you're interested in?"
 
     elif "program_choice" in changed:
-        reply += f"\n\nDo you have your 10th and 12th percentage marks handy? That helps me check your eligibility."
+        reply += "\n\nDo you have your 10th and 12th percentage marks handy? That helps me check your eligibility."
 
     elif "percentage_12" in changed or "percentage_10" in changed:
         if not application.city:
-            reply += f"\n\nWhich city and state are you from?"
+            reply += "\n\nWhich city and state are you from?"
 
     if application.pipeline_percent >= 80:
         reply += (
-            f"\n\n🎉 **You're almost done!** Just a few more details to complete your application. "
-            f"After that, you can submit and we'll guide you through the next steps."
+            "\n\n🎉 **You're almost done!** Just a few more details to complete your application. "
+            "After that, you can submit and we'll guide you through the next steps."
         )
 
     return reply
@@ -722,123 +752,162 @@ async def auto_fill_from_documents(
     
     documents = sorted(documents, key=lambda d: priority.get(d.document_type, 0), reverse=True)
     
-    def _get_val(extracted_dict, field):
-        v = extracted_dict.get(field)
-        if isinstance(v, dict):
-            return v.get("value")
-        return v
-    
+    def _get_val(extracted_dict, *field_candidates):
+        if not extracted_dict or not isinstance(extracted_dict, dict):
+            return None
+        # Check both root level and nested "fields" dict
+        containers = [extracted_dict]
+        if isinstance(extracted_dict.get("fields"), dict):
+            containers.insert(0, extracted_dict["fields"])
+
+        for container in containers:
+            for field in field_candidates:
+                v = container.get(field)
+                if v is None:
+                    continue
+                if isinstance(v, dict):
+                    if "value" in v and v["value"] is not None:
+                        return str(v["value"]).strip()
+                    if field in ("name", "candidateName", "studentName", "candidate_name", "student_name", "full_name"):
+                        parts = [v.get("firstName"), v.get("middleName"), v.get("surname")]
+                        parts = [str(p).strip() for p in parts if p]
+                        if parts:
+                            return " ".join(parts)
+                    if field in ("address", "address_line1"):
+                        if v.get("raw"):
+                            return str(v["raw"]).strip()
+                        parts = [str(x).strip() for x in [
+                            v.get("houseNumber"), v.get("street"), v.get("locality"),
+                            v.get("villageOrCity"), v.get("district"),
+                            v.get("state"), v.get("pincode"),
+                        ] if x]
+                        if parts:
+                            return ", ".join(parts)
+                    continue
+                if not isinstance(v, (dict, list)):
+                    s = str(v).strip()
+                    if s:
+                        return s
+        return None
+
     for doc in documents:
         doc_type = doc.document_type
-        ocr_text = doc.ocr_text
-        
-        if not doc_type or not ocr_text:
+        if not doc_type:
             continue
-            
+
         if doc_type not in ("aadhaar", "ssc_leaving_certificate", "hsc_leaving_certificate", "leaving_certificate", "ssc_marksheet", "hsc_marksheet"):
             continue
-            
-        # Run extractor
-        extracted = document_extractor.extract(doc_type, ocr_text)
+
+        # Extract structured fields: prioritize doc.extracted_fields (e.g. from Tier 1 GLM-OCR or user edits in Step 2)
+        extracted = {}
+        if doc.extracted_fields and isinstance(doc.extracted_fields, dict):
+            if isinstance(doc.extracted_fields.get("fields"), dict):
+                extracted.update(doc.extracted_fields["fields"])
+            extracted.update({k: v for k, v in doc.extracted_fields.items() if k != "fields"})
+
+        # Augment with regex extractor if OCR text is available
+        if doc.ocr_text:
+            try:
+                regex_extracted = document_extractor.extract(doc_type, doc.ocr_text) or {}
+                for k, v in regex_extracted.items():
+                    if k not in extracted or not extracted[k]:
+                        extracted[k] = v
+            except Exception:
+                pass
+
         if not extracted:
             continue
-            
+
         doc_used = False
-        
+
         if doc_type == "aadhaar":
-            # Map fields
-            mappings = {
-                "name": "full_name",
-                "gender": "gender",
-                "address": "address_line1",
-                "city": "city",
-                "state": "state",
-                "pincode": "postal_code",
-                "masked_aadhaar": "aadhaar_masked",
-            }
-            
-            # Map DOB separately
-            dob_val = _get_val(extracted, "dob")
-            if dob_val:
+            # Map DOB
+            dob_val = _get_val(extracted, "dob", "dateOfBirth", "date_of_birth", "birth_date")
+            if dob_val and app.date_of_birth is None:
                 parsed_dob = _parse_dob(str(dob_val))
-                if parsed_dob and app.date_of_birth is None:
+                if parsed_dob:
                     app.date_of_birth = parsed_dob
                     auto_filled_fields.append("date_of_birth")
                     doc_used = True
-                    
-            for ext_f, app_f in mappings.items():
-                val = _get_val(extracted, ext_f)
-                if val:
-                    val_str = str(val).strip()
-                    cur_val = getattr(app, app_f, None)
-                    if not cur_val or not str(cur_val).strip():
-                        setattr(app, app_f, val_str)
-                        auto_filled_fields.append(app_f)
-                        doc_used = True
-                        
-        elif doc_type in ("ssc_leaving_certificate", "ssc_marksheet"):
-            mappings = {
-                "board": "board_10",
-                "exam_year": "passing_year_10",
-                "seat_no": "seat_no_10",
-                "percentage": "percentage_10",
-                "nationality": "nationality",
-                "caste": "category",
-            }
-            for ext_f, app_f in mappings.items():
-                val = _get_val(extracted, ext_f)
-                if val:
-                    val_str = str(val).strip()
-                    cur_val = getattr(app, app_f, None)
-                    if not cur_val or not str(cur_val).strip():
-                        setattr(app, app_f, val_str)
-                        auto_filled_fields.append(app_f)
-                        doc_used = True
-                        
-        elif doc_type in ("hsc_leaving_certificate", "hsc_marksheet"):
-            mappings = {
-                "board": "board_12",
-                "exam_year": "passing_year_12",
-                "seat_no": "seat_no_12",
-                "percentage": "percentage_12",
-                "stream": "stream",
-                "last_school_attended": "previous_institution",
-            }
-            for ext_f, app_f in mappings.items():
-                val = _get_val(extracted, ext_f)
-                if val:
-                    val_str = str(val).strip()
-                    cur_val = getattr(app, app_f, None)
-                    if not cur_val or not str(cur_val).strip():
-                        setattr(app, app_f, val_str)
-                        auto_filled_fields.append(app_f)
-                        doc_used = True
-            
-            # Map last_school_attended to previous_institution only if empty
-            college_val = _get_val(extracted, "last_school_attended")
-            if college_val:
-                val = str(college_val).strip()
-                cur_val = getattr(app, "previous_institution", None)
+
+            aadhaar_mappings = [
+                ("full_name", ("name", "candidateName", "studentName", "candidate_name", "student_name", "full_name")),
+                ("gender", ("gender", "sex")),
+                ("address_line1", ("address", "address_line1")),
+                ("city", ("city", "villageOrCity", "district", "place_of_birth")),
+                ("state", ("state",)),
+                ("postal_code", ("pincode", "postal_code", "postalCode", "pin")),
+                ("aadhaar_masked", ("masked_aadhaar", "aadhaar_masked", "aadhaarNumber", "aadhaar_number", "aadhaar")),
+            ]
+            for app_f, candidates in aadhaar_mappings:
+                cur_val = getattr(app, app_f, None)
                 if not cur_val or not str(cur_val).strip():
-                    app.previous_institution = val
-                    auto_filled_fields.append("previous_institution")
-                    doc_used = True
+                    val = _get_val(extracted, *candidates)
+                    if val:
+                        setattr(app, app_f, str(val).strip())
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+
+            # If address_line1 exists but postal_code/city/state are missing, extract from address_line1
+            if app.address_line1:
+                if not app.postal_code or not str(app.postal_code).strip():
+                    pin_m = re.search(r"\b(\d{6})\b", app.address_line1)
+                    if pin_m:
+                        app.postal_code = pin_m.group(1)
+                        auto_filled_fields.append("postal_code")
+                        doc_used = True
+
+        elif doc_type in ("ssc_leaving_certificate", "ssc_marksheet"):
+            ssc_mappings = [
+                ("board_10", ("board", "boardName", "board_name", "board_10")),
+                ("passing_year_10", ("exam_year", "examYear", "passing_year", "year", "passing_year_10")),
+                ("seat_no_10", ("seat_no", "seatNumber", "seat_number", "roll_number", "roll_no", "seat_no_10")),
+                ("percentage_10", ("percentage", "percent", "pct", "totalMarks", "total_marks", "percentage_10")),
+                ("nationality", ("nationality",)),
+                ("category", ("caste", "category")),
+            ]
+            for app_f, candidates in ssc_mappings:
+                cur_val = getattr(app, app_f, None)
+                if not cur_val or not str(cur_val).strip():
+                    val = _get_val(extracted, *candidates)
+                    if val:
+                        setattr(app, app_f, str(val).strip())
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
+
+        elif doc_type in ("hsc_leaving_certificate", "hsc_marksheet"):
+            hsc_mappings = [
+                ("board_12", ("board", "boardName", "board_name", "board_12")),
+                ("passing_year_12", ("exam_year", "examYear", "passing_year", "year", "passing_year_12")),
+                ("seat_no_12", ("seat_no", "seatNumber", "seat_number", "roll_number", "roll_no", "seat_no_12")),
+                ("percentage_12", ("percentage", "percent", "pct", "totalMarks", "total_marks", "percentage_12")),
+                ("stream", ("stream",)),
+                ("previous_institution", ("last_school_attended", "lastSchoolAttended", "school_name", "college_name", "institution_name")),
+            ]
+            for app_f, candidates in hsc_mappings:
+                cur_val = getattr(app, app_f, None)
+                if not cur_val or not str(cur_val).strip():
+                    val = _get_val(extracted, *candidates)
+                    if val:
+                        setattr(app, app_f, str(val).strip())
+                        auto_filled_fields.append(app_f)
+                        doc_used = True
 
         elif doc_type == "leaving_certificate":
-            mappings = {
-                "board": "board_10",
-                "exam_year": "passing_year_10",
-                "seat_no": "seat_no_10",
-                "nationality": "nationality",
-                "caste": "category",
-            }
-            for ext_f, app_f in mappings.items():
-                val = _get_val(extracted, ext_f)
-                if val:
-                    val_str = str(val).strip()
-                    cur_val = getattr(app, app_f, None)
-                    if not cur_val or not str(cur_val).strip():
-                        setattr(app, app_f, val_str)
+            lc_mappings = [
+                ("board_10", ("board", "boardName", "board_name", "board_10")),
+                ("passing_year_10", ("exam_year", "examYear", "passing_year", "year", "passing_year_10")),
+                ("seat_no_10", ("seat_no", "seatNumber", "seat_number", "roll_number", "roll_no", "seat_no_10")),
+                ("nationality", ("nationality",)),
+                ("category", ("caste", "category")),
+                ("previous_institution", ("last_school_attended", "lastSchoolAttended", "school_name", "college_name", "institution_name")),
+            ]
+            for app_f, candidates in lc_mappings:
+                cur_val = getattr(app, app_f, None)
+                if not cur_val or not str(cur_val).strip():
+                    val = _get_val(extracted, *candidates)
+                    if val:
+                        setattr(app, app_f, str(val).strip())
                         auto_filled_fields.append(app_f)
                         doc_used = True
                         

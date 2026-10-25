@@ -42,10 +42,16 @@ def get_fee_amount(fee_type: str, fee_quota: Optional[str] = None, hostel_room_t
 def get_fee_label(fee_type: str) -> str:
     labels = {
         "admission": "Admission Fee",
-        "hostel": "Hostel Fee",
-        "mess": "Mess Fee",
+        "admission_full": "Admission Fee (Full Payment)",
+        "admission_installment_1": "Admission Fee (Installment 1)",
+        "admission_installment_2": "Admission Fee (Installment 2)",
+        "hostel": "Hostel Accommodation Fee",
+        "hostel_fee": "Hostel Accommodation Fee",
+        "mess": "Mess & Dining Fee",
+        "mess_fee": "Mess & Dining Fee",
+        "exam_fee": "Examination Fee",
     }
-    return labels.get(fee_type, fee_type.title())
+    return labels.get(fee_type, fee_type.replace("_", " ").title())
 
 
 def is_semester_based(fee_type: str) -> bool:

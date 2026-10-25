@@ -17,10 +17,9 @@ from reportlab.platypus import (
 from app.services.fees.fee_catalog import get_fee_label
 
 
-def _fmt_inr(paise: int) -> str:
-    """Format paise as an INR string like ₹1,21,000.00"""
-    value = paise / 100.0
-    return f"₹{value:,.2f}"
+def _fmt_inr(amount_in_rupees: int) -> str:
+    """Format amount in rupees as an INR string like INR 1,21,000.00"""
+    return f"INR {amount_in_rupees:,.2f}"
 
 
 def build_receipt_pdf(
@@ -31,6 +30,11 @@ def build_receipt_pdf(
     fee_type: str,
     semester: Optional[str],
     amount: int,
+    department: Optional[str] = None,
+    quota: Optional[str] = None,
+    order_id: Optional[str] = None,
+    payment_id: Optional[str] = None,
+    payment_method: Optional[str] = None,
 ) -> bytes:
     """Build a receipt PDF as bytes."""
     buf = io.BytesIO()
@@ -62,7 +66,7 @@ def build_receipt_pdf(
 
     elements = []
     elements.append(Paragraph("SAARTHI COLLEGE OF ENGINEERING & TECHNOLOGY", center))
-    elements.append(Paragraph("Admission & Accounts Office · saarthi.college", center_small))
+    elements.append(Paragraph("Admission & Accounts Office | saarthi.college", center_small))
     elements.append(Spacer(1, 6 * mm))
     elements.append(Paragraph("OFFICIAL FEE RECEIPT", title))
     elements.append(Spacer(1, 4 * mm))
@@ -74,13 +78,24 @@ def build_receipt_pdf(
         ["Student Name", student_name],
         ["Admission ID", admission_id or "—"],
     ]
+    if department:
+        meta.append(["Department", department])
+    if quota:
+        meta.append(["Quota Category", quota.title()])
+    if order_id:
+        meta.append(["Order ID", order_id])
+    if payment_id:
+        meta.append(["Payment Ref", payment_id])
+    if payment_method:
+        meta.append(["Payment Mode", payment_method.replace("_", " ").title()])
+
     meta_table = Table(meta, colWidths=[50 * mm, 105 * mm])
     meta_table.setStyle(TableStyle([
         ("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold"),
         ("FONTNAME", (1, 0), (1, -1), "Helvetica"),
-        ("FONTSIZE", (0, 0), (-1, -1), 10),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 5),
-        ("TOPPADDING", (0, 0), (-1, -1), 5),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+        ("TOPPADDING", (0, 0), (-1, -1), 4),
     ]))
     elements.append(meta_table)
     elements.append(Spacer(1, 5 * mm))
@@ -90,7 +105,7 @@ def build_receipt_pdf(
         [Paragraph("Fee Description", label), Paragraph("Amount", label)],
         [Paragraph(fee_desc, value), Paragraph(_fmt_inr(amount), bold)],
     ]
-    amt_table = Table(rows, colWidths=[120 * mm, 35 * mm])
+    amt_table = Table(rows, colWidths=[115 * mm, 40 * mm])
     amt_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#eef2f7")),
         ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#c9d2dc")),
@@ -109,7 +124,7 @@ def build_receipt_pdf(
         "amtval", fontName="Helvetica-Bold", fontSize=15, leading=18, alignment=TA_RIGHT,
         textColor=colors.HexColor("#1f3a5f"),
     )))
-    elements.append(Spacer(1, 12 * mm))
+    elements.append(Spacer(1, 10 * mm))
 
     elements.append(Paragraph("This is a computer-generated receipt issued by Saarthi College.", footer))
     elements.append(Paragraph("Please retain it for reference and future scholarship applications.", footer))

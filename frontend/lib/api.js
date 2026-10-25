@@ -448,6 +448,16 @@ export const payment = {
   createOrder: (amount, feeType = 'admission_full', notes = {}) =>
     api.post('/payment/create-order', { amount, fee_type: feeType, notes }),
   verifyPayment: (data) => api.post('/payment/verify', data),
-  getReceiptUrl: (paymentId) => `${API_BASE}/payment/receipt/${paymentId}`,
+  getReceiptUrl: (paymentId) => {
+    const t = typeof window !== 'undefined' ? localStorage.getItem('token') : ''
+    const qs = t ? `?token=${encodeURIComponent(t)}` : ''
+    return `${API_BASE}/payment/receipt/${paymentId}${qs}`
+  },
+  getReceiptPdfUrl: (paymentId) => {
+    const t = typeof window !== 'undefined' ? localStorage.getItem('token') : ''
+    const qs = t ? `?token=${encodeURIComponent(t)}` : ''
+    return `${API_BASE}/payment/receipt/${paymentId}/pdf${qs}`
+  },
+  downloadReceiptPdf: (paymentId) => getBlob(`/payment/receipt/${paymentId}/pdf`),
 }
 
