@@ -226,6 +226,7 @@ async def test_coordinator_interview_scoping(dept_setup_fixture):
         assert cross_resp.status_code in (403, 404)
 
         # Scheduling interview for student in own department -> 200
+        unique_panel = f"Panel CS {uuid.uuid4().hex[:6]}"
         own_resp = await client.post(
             "/api/v1/coordinator/interviews",
             headers=headers_cs,
@@ -233,7 +234,7 @@ async def test_coordinator_interview_scoping(dept_setup_fixture):
                 "student_id": str(cs_student_id),
                 "date": "2026-11-01",
                 "time": "10:00 AM",
-                "panel": "Panel CS",
+                "panel": unique_panel,
                 "program": "Computer Engineering",
             },
         )
