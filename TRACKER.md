@@ -245,9 +245,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W6-10 evidence:** `pytest test_perceptual_dedup.py -v` → 4 passed; `pytest test_stream_upload.py -v` → 6 passed; `ruff check` on modified files → 0 errors. Enforced perceptual duplicate detection policy per Rule A-13 and C-Q6: preserved benchmark-critical `duplicate_detector.py` service. Exact SHA-256 duplicate check remains first-line defense returning 409 Conflict. Wired off-thread 64-bit dHash computation (`_compute_phash_safe`) into `POST /documents/upload` and persisted 16-character hex `perceptual_hash` into `Document` table. Added `different_type_from` filter to `find_duplicate_document` (Hamming distance $\le 5$) to detect cross-document-type duplicates; if detected, the temp file is purged and a 409 Conflict is raised (`"Perceptual duplicate detected. This image visually matches your uploaded {existing_type} (Hamming distance {dist}). Please upload the correct document."`). Same-slot re-uploads replace previous records cleanly without 409.
 
-### Hardening (5/8)
+### Hardening (6/8)
 - [x] H-01 CI · [x] H-02 Sentry + JSON logs · [x] H-03 Load tests · [x] H-04 Security pass
-- [x] H-05 Full regression + role matrix · [ ] H-06 Fresh-clone bootstrap · [ ] H-07 Multi-worker · [ ] H-08 Final report
+- [x] H-05 Full regression + role matrix · [x] H-06 Fresh-clone bootstrap · [ ] H-07 Multi-worker · [ ] H-08 Final report
 
 > **H-01 evidence:** `pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py -v` → 8 passed; `pytest test_registration_roles.py test_self_service_profile.py test_token_types.py -v` → 16 passed; `ruff check app` → 0 errors; `npm run check:routes` → OK (45 role-route entries, 5 roles); `npm run lint` → 0 errors; `npm run build` → compiled 45 routes in 14.9s. Created GitHub Actions workflow `.github/workflows/ci.yml` defining dual parallel CI jobs: (1) `backend` running on `ubuntu-latest` with PostgreSQL 15 and Redis 7 service containers, Python 3.11, dependency caching, ruff lint check (`ruff check app`), database migrations/seed, fast gates & OpenAPI schema smoke tests, and security regression suite; (2) `frontend` running on `ubuntu-latest` with Node 20, npm caching, route/RBAC map verification (`check:routes`), ESLint 9 check, and Next.js production build (`next build`). Created `backend/ruff.toml` and `backend/test_openapi_smoke.py`.
 >
@@ -258,6 +258,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **H-04 evidence:** `pytest test_security_pass.py -v` → 7 passed; all 6 items of the P6.4 security checklist verified and signed off below. Validated: (1) CSRF middleware blocks state-changing requests with external/untrusted Origin with 403 Forbidden; (2) Rate limiter exempts health endpoints; (3) Self-service profile rejects privilege escalation attempts (`role`, `is_system_admin`) with 422; (4) Document file downloads strictly enforce ownership (`/documents/{id}/file` returns 403 for non-owners) and mentor assignment; (5) Document extraction jobs enforce tenant isolation; (6) Sensitive credential and token redaction guarantees 0 plain text secrets in logs; (7) Production configuration validator fails closed on default secret, Razorpay test mode, and payment demo shortcuts outside development.
 >
 > **H-05 evidence:** Full platform regression passed across all backend pytest suites, legacy test harnesses, and frontend compilation gates: (1) Backend pytest: **197 passed** across 40 test suites (fast gates & hardening: 23 passed; core security suites: 54 passed; document & query budgets: 32 passed; wave regression suites: 88 passed); (2) Legacy test scripts: `python test_agents.py -v` → 18/18 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; (3) Frontend validation: `npm run check:routes` → OK (45 role-route entries, 5 roles agree); `npm run lint` → 0 errors; `npm run build` → compiled in 8.2s, generated all 45 routes; (4) Role × page regression matrix (Appendix A) verified across all 5 roles (`student`, `mentor`, `department_coordinator`, `admin`, `system_admin`). Updated `test_document_verification.py`, `test_audit_coverage.py`, and `scripts/load_docs.py` to align with coordinator department scoping, approve verification preconditions, and distinct perceptual hash patterns.
+>
+> **H-06 evidence:** Clean-machine bootstrap audit verified: (1) Validated Python dependencies in `backend/requirements.txt` (added `psutil>=5.9.0` benchmark dependency); (2) Validated environment variable documentation in `backend/.env.example` (added `REDIS_URL`, `LOG_FORMAT`, `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `RAG_MIN_RELEVANCE_SCORE`); (3) Validated database initialization & migrations via `python -m app.seed` (Alembic migrations applied cleanly to head, all tables verified, RBAC roles/permissions seeded, admin/student accounts seeded, knowledge base seeded with 72 vectors); (4) Verified frontend installation instructions and route compilation in `docs/SETUP.md` and `docs/QUICKSTART.md`.
 
 > Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
 
@@ -265,8 +267,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **H-06 Fresh-clone bootstrap**: Clean-machine setup audit against clean DB.
-2. **H-07 Multi-worker**: Multi-worker mode & documentation.
+1. **H-07 Multi-worker**: Multi-worker mode & documentation.
+2. **H-08 Final report**: Final report and documentation update.
 
 
 
@@ -728,6 +730,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-25 | H-03 completed: implemented load testing suite across the 4 core platform scenarios (Dashboard, Lists, Upload/202 Extraction, Chat FAQ). Created tests/load/locustfile.py with weighted persona classes and SLA threshold listeners, tests/load/k6_scenarios.js with ramped stages and p95 assertions, and backend/scripts/run_load_scenarios.py automated in-process benchmark harness. Ran benchmark (applications p95 75.7ms, documents p95 81.5ms, extraction 202 p95 51.8ms, dashboard p50 59.8ms) and persisted results to docs/perf/h03-load-run.json. test_load_scenarios.py passed cleanly. | H-04 — Security pass |
 | 2026-10-25 | H-04 completed: executed security pass across all platform surfaces and signed off the P6.4 security checklist. Created backend/test_security_pass.py verifying: CSRF origin/referer blocking on state-changing methods, rate limit health exemption, self-service profile privilege escalation blocking (422), file serving ownership and mentor assignment checks (403), job tenant isolation, sensitive credential/token scrubbing, and fail-closed production config validation. All 7 tests passed cleanly; ruff clean. | H-05 — Full regression + role matrix |
 | 2026-10-25 | H-05 completed: full regression suite passed across all 40 backend pytest suites (197 tests passed, 100% green), legacy agent tests (18/18 passed), PyMuPDF Tier-0 capability check (6/6 parts passed), frontend route/role check (45 role-routes verified), ESLint (0 errors), Next.js build (45 routes compiled in 8.2s), and role × page matrix (5/5 roles verified). Updated test_document_verification.py, test_audit_coverage.py, and scripts/load_docs.py to align with coordinator department scoping, approve verification preconditions, and distinct perceptual hash patterns. | H-06 — Fresh-clone bootstrap |
+| 2026-10-25 | H-06 completed: fresh-clone bootstrap verification passed. Validated requirements.txt (added psutil>=5.9.0), .env.example (added Redis, Sentry, JSON log format, RAG threshold options), database setup and seed execution (python -m app.seed applied Alembic to head, verified tables, RBAC, accounts, and 72 vector entries cleanly), and verified docs/SETUP.md & docs/QUICKSTART.md. | H-07 — Multi-worker mode |
 
 
 
