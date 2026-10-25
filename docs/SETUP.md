@@ -102,20 +102,20 @@ Env vars defined in `backend/app/config.py` with defaults. Override via `.env`.
 - [ ] **DB password** changed from default
 - [ ] **JWT expiry** set to 60 min
 - [ ] **CORS** restricted in `main.py`
-- [ ] **Rate limiter** adjusted (default: 200 req/60s, in-memory)
+- [ ] **Rate limiter** adjusted (Redis sliding-window or in-memory fallback)
 - [ ] **Ollama** secured (not exposed publicly)
-- [ ] **Logging** configured for production output
-- [ ] **Single-worker deployment** enforced (`--workers 1`, see below)
+- [ ] **Logging** configured for production output (JSON formatter)
+- [ ] **Worker deployment model** selected (single-worker or clustered with Redis, see below)
 
-### Concurrency & Single-Worker Constraint (ADR / W1-10)
+### Concurrency & Multi-Worker Architecture (ADR / W1-10 / H-07)
 
-The backend must be deployed as a **single worker process** (`uvicorn app.main:app --workers 1`):
-1. **Rate limiting**: `RateLimitMiddleware` maintains in-process IP sliding windows in memory. Multi-worker deployments split rate-limit counters until Wave 2 (W2-07 Redis rate limiter).
-2. **Socket.IO**: Realtime events use an in-memory manager (`socketio.AsyncServer()`). Room broadcasts are confined to the single process until Redis pub/sub adapter is configured.
-3. **ChromaDB**: Chroma uses local filesystem SQLite at `./chroma_data`. Concurrent writes from multi-worker processes cause SQLite file lock contention.
-4. **Connection pooling**: Each Uvicorn worker allocates 20 pool connections + 10 overflow to PostgreSQL (F-F49). Multi-worker deployment without PgBouncer can exhaust database connections.
+The backend supports single-worker local development (`uvicorn app.main:app --workers 1`) and clustered multi-worker deployment when backed by Redis and shared PostgreSQL.
 
-Multi-worker support with Redis state sharing and external connection pooling is scheduled for **Hardening (H-07)**.
+Key subsystem readiness:
+1. **Rate limiting**: `RateLimitMiddleware` uses an atomic Redis sliding window (W2-07), sharing counters across workers.
+2. **Caching**: `CacheService` caches dashboard and query statistics in Redis with cluster-wide invalidation (W2-05/W2-06).
+3. **Document Jobs**: Database-level atomic leasing on `DocumentJob` ensures mutual exclusion across workers with crash recovery (W3-02/W3-05).
+4. **Clustered Guidelines**: See [docs/MULTI_WORKER.md](MULTI_WORKER.md) for Gunicorn multi-worker configuration, Nginx sticky WebSocket balancing, and connection pool sizing.
 
 ### SSL/TLS
 Place certs in `certs/` directory and set env:

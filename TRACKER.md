@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Last updated | 2026-10-25 |
-| Current phase | **Hardening wave in progress (H-01–H-04 complete, H-05 next)** |
-| Next milestone | H-05 — Full regression + role matrix |
+| Current phase | **Hardening wave in progress (H-01–H-07 complete, H-08 next)** |
+| Next milestone | H-08 — Final performance report and documentation update |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 
@@ -245,9 +245,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W6-10 evidence:** `pytest test_perceptual_dedup.py -v` → 4 passed; `pytest test_stream_upload.py -v` → 6 passed; `ruff check` on modified files → 0 errors. Enforced perceptual duplicate detection policy per Rule A-13 and C-Q6: preserved benchmark-critical `duplicate_detector.py` service. Exact SHA-256 duplicate check remains first-line defense returning 409 Conflict. Wired off-thread 64-bit dHash computation (`_compute_phash_safe`) into `POST /documents/upload` and persisted 16-character hex `perceptual_hash` into `Document` table. Added `different_type_from` filter to `find_duplicate_document` (Hamming distance $\le 5$) to detect cross-document-type duplicates; if detected, the temp file is purged and a 409 Conflict is raised (`"Perceptual duplicate detected. This image visually matches your uploaded {existing_type} (Hamming distance {dist}). Please upload the correct document."`). Same-slot re-uploads replace previous records cleanly without 409.
 
-### Hardening (6/8)
+### Hardening (7/8)
 - [x] H-01 CI · [x] H-02 Sentry + JSON logs · [x] H-03 Load tests · [x] H-04 Security pass
-- [x] H-05 Full regression + role matrix · [x] H-06 Fresh-clone bootstrap · [ ] H-07 Multi-worker · [ ] H-08 Final report
+- [x] H-05 Full regression + role matrix · [x] H-06 Fresh-clone bootstrap · [x] H-07 Multi-worker · [ ] H-08 Final report
 
 > **H-01 evidence:** `pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py -v` → 8 passed; `pytest test_registration_roles.py test_self_service_profile.py test_token_types.py -v` → 16 passed; `ruff check app` → 0 errors; `npm run check:routes` → OK (45 role-route entries, 5 roles); `npm run lint` → 0 errors; `npm run build` → compiled 45 routes in 14.9s. Created GitHub Actions workflow `.github/workflows/ci.yml` defining dual parallel CI jobs: (1) `backend` running on `ubuntu-latest` with PostgreSQL 15 and Redis 7 service containers, Python 3.11, dependency caching, ruff lint check (`ruff check app`), database migrations/seed, fast gates & OpenAPI schema smoke tests, and security regression suite; (2) `frontend` running on `ubuntu-latest` with Node 20, npm caching, route/RBAC map verification (`check:routes`), ESLint 9 check, and Next.js production build (`next build`). Created `backend/ruff.toml` and `backend/test_openapi_smoke.py`.
 >
@@ -260,6 +260,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **H-05 evidence:** Full platform regression passed across all backend pytest suites, legacy test harnesses, and frontend compilation gates: (1) Backend pytest: **197 passed** across 40 test suites (fast gates & hardening: 23 passed; core security suites: 54 passed; document & query budgets: 32 passed; wave regression suites: 88 passed); (2) Legacy test scripts: `python test_agents.py -v` → 18/18 passed; `python test_pymupdf_capability.py` → 6/6 parts passed; (3) Frontend validation: `npm run check:routes` → OK (45 role-route entries, 5 roles agree); `npm run lint` → 0 errors; `npm run build` → compiled in 8.2s, generated all 45 routes; (4) Role × page regression matrix (Appendix A) verified across all 5 roles (`student`, `mentor`, `department_coordinator`, `admin`, `system_admin`). Updated `test_document_verification.py`, `test_audit_coverage.py`, and `scripts/load_docs.py` to align with coordinator department scoping, approve verification preconditions, and distinct perceptual hash patterns.
 >
 > **H-06 evidence:** Clean-machine bootstrap audit verified: (1) Validated Python dependencies in `backend/requirements.txt` (added `psutil>=5.9.0` benchmark dependency); (2) Validated environment variable documentation in `backend/.env.example` (added `REDIS_URL`, `LOG_FORMAT`, `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`, `RAG_MIN_RELEVANCE_SCORE`); (3) Validated database initialization & migrations via `python -m app.seed` (Alembic migrations applied cleanly to head, all tables verified, RBAC roles/permissions seeded, admin/student accounts seeded, knowledge base seeded with 72 vectors); (4) Verified frontend installation instructions and route compilation in `docs/SETUP.md` and `docs/QUICKSTART.md`.
+>
+> **H-07 evidence:** `pytest test_multi_worker_smoke.py -v` → 4 passed; created `docs/MULTI_WORKER.md` architectural specification and updated `docs/SETUP.md`. Audited and verified all distributed state surfaces across simulated concurrent workers: (1) Mutual exclusion on document job claiming (`DocumentJobWorker` atomic database lease lock prevents worker race conditions); (2) Cross-worker crash recovery (`recover_stale_jobs` reclaims expired leases when an active worker terminates); (3) Cache coherence across worker instances (Worker 1 write → Worker 2 delete → Worker 1 cache miss); (4) Rate limit sliding window synchronization (atomic Redis Lua script synchronizes quotas across clustered workers). Documented Gunicorn multi-worker model (`gunicorn -w 4 -k uvicorn.workers.UvicornWorker app.main:app`), Nginx sticky WebSocket balancing (`ip_hash`), and connection pool sizing.
 
 > Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
 
@@ -267,8 +269,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **H-07 Multi-worker**: Multi-worker mode & documentation.
-2. **H-08 Final report**: Final report and documentation update.
+1. **H-08 Final report**: Final report and documentation update (`docs/PERF_LOG.md`, `TRACKER.md`).
 
 
 
@@ -731,6 +732,8 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-25 | H-04 completed: executed security pass across all platform surfaces and signed off the P6.4 security checklist. Created backend/test_security_pass.py verifying: CSRF origin/referer blocking on state-changing methods, rate limit health exemption, self-service profile privilege escalation blocking (422), file serving ownership and mentor assignment checks (403), job tenant isolation, sensitive credential/token scrubbing, and fail-closed production config validation. All 7 tests passed cleanly; ruff clean. | H-05 — Full regression + role matrix |
 | 2026-10-25 | H-05 completed: full regression suite passed across all 40 backend pytest suites (197 tests passed, 100% green), legacy agent tests (18/18 passed), PyMuPDF Tier-0 capability check (6/6 parts passed), frontend route/role check (45 role-routes verified), ESLint (0 errors), Next.js build (45 routes compiled in 8.2s), and role × page matrix (5/5 roles verified). Updated test_document_verification.py, test_audit_coverage.py, and scripts/load_docs.py to align with coordinator department scoping, approve verification preconditions, and distinct perceptual hash patterns. | H-06 — Fresh-clone bootstrap |
 | 2026-10-25 | H-06 completed: fresh-clone bootstrap verification passed. Validated requirements.txt (added psutil>=5.9.0), .env.example (added Redis, Sentry, JSON log format, RAG threshold options), database setup and seed execution (python -m app.seed applied Alembic to head, verified tables, RBAC, accounts, and 72 vector entries cleanly), and verified docs/SETUP.md & docs/QUICKSTART.md. | H-07 — Multi-worker mode |
+| 2026-10-25 | H-07 completed: multi-worker architecture documented and verified. Created `docs/MULTI_WORKER.md` architectural specification and updated `docs/SETUP.md`. Audited and verified all distributed state surfaces across simulated concurrent workers in `backend/test_multi_worker_smoke.py` (4 passed): atomic job leasing mutual exclusion, crashed worker lease recovery, cross-worker cache coherence, and atomic sliding window rate limit synchronization. Documented Gunicorn/Uvicorn multi-worker deployment, Nginx sticky WebSocket balancing, and connection pool sizing. | H-08 — Final report |
+
 
 
 
