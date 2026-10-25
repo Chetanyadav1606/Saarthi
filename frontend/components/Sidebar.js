@@ -87,7 +87,7 @@ const NAV_CONFIG = {
 }
 
 const roleColors = {
-  student: { text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
+  student: { text: 'text-primary dark:text-primary', activeBg: 'bg-primary/10 dark:bg-primary/15', activeBar: 'bg-primary' },
   admin: { text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
   department_coordinator: { text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
   mentor: { text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
@@ -205,7 +205,7 @@ export default function Sidebar() {
           <div className="min-w-0 overflow-hidden flex items-center gap-3 transition-opacity duration-200">
             <div className="min-w-0">
               <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
-              <p className="text-[10px] text-muted-foreground truncate">Agentic Onboarding</p>
+              <p className="text-[10px] text-muted-foreground truncate">DTE CAP Admissions</p>
             </div>
             <button
               onClick={toggleCollapsed}
