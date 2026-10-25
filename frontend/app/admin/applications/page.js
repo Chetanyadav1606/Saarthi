@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
+import { useState, useEffect, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { admin as adminApi } from '@/lib/api'
 import AppShell from '@/components/AppShell'
@@ -11,19 +11,17 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { motion } from 'framer-motion'
 import {
-  Search, Filter, Users, Eye, CheckCircle2, XCircle, Clock,
-  FileText, ChevronRight, GraduationCap, AlertCircle,
-  TrendingUp, Shield, RefreshCw
+  Search, Users, Eye, FileText, ChevronRight, GraduationCap, RefreshCw
 } from 'lucide-react'
 
 const STATUS_CONFIG = {
-  not_applied: { label: 'Not Applied', color: 'bg-accent text-muted-foreground', dot: 'bg-muted-foreground' },
-  applied: { label: 'Applied', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-700 dark:text-blue-400', dot: 'bg-blue-500' },
-  documents_uploaded: { label: 'Docs Uploaded', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400', dot: 'bg-amber-500' },
-  documents_verified: { label: 'Verified', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-700 dark:text-indigo-400', dot: 'bg-indigo-500' },
-  approved: { label: 'Approved', color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500' },
-  rejected: { label: 'Rejected', color: 'bg-accent text-destructive', dot: 'bg-destructive' },
-  enrolled: { label: 'Enrolled', color: 'bg-purple-100 dark:bg-purple-500/10 text-purple-700 dark:text-purple-400', dot: 'bg-purple-700' },
+  not_applied: { label: 'Not Applied', color: 'bg-muted text-muted-foreground border-border', dot: 'bg-muted-foreground' },
+  applied: { label: 'Applied', color: 'bg-primary/10 text-primary border-primary/20', dot: 'bg-primary' },
+  documents_uploaded: { label: 'Docs Uploaded', color: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border-amber-500/20', dot: 'bg-amber-500' },
+  documents_verified: { label: 'Verified', color: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/20', dot: 'bg-emerald-600' },
+  approved: { label: 'Approved', color: 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border-emerald-500/30', dot: 'bg-emerald-700' },
+  rejected: { label: 'Defect / Rejected', color: 'bg-destructive/10 text-destructive border-destructive/20', dot: 'bg-destructive' },
+  enrolled: { label: 'Officially Enrolled', color: 'bg-slate-900/10 dark:bg-slate-100/10 text-foreground border-border', dot: 'bg-foreground' },
 }
 
 const container = {
@@ -38,7 +36,7 @@ const fadeUp = {
 function AdminApplicationsPage() {
   return (
     <AppShell>
-      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading applications...</div>}>
+      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading applications ledger...</div>}>
         <AdminApplicationsContent />
       </Suspense>
     </AppShell>
@@ -56,24 +54,28 @@ function AdminApplicationsContent() {
   const initialStatus = searchParams.get('status') || ''
   const [statusFilter, setStatusFilter] = useState(initialStatus)
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true)
     try {
-      const data = await adminApi.applications({ status: statusFilter || undefined, search: search || undefined })
-      setApplications(data)
+      const data = await adminApi.applications({ status: statusFilter || undefined })
+      setApplications(data || [])
     } catch (e) {
       console.error('Failed to load applications', e)
     } finally {
       setLoading(false)
     }
-  }
+  }, [statusFilter])
 
-  useEffect(() => { load() }, [statusFilter]) // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => { 
+    load() // eslint-disable-line react-hooks/set-state-in-effect
+  }, [load])
 
   const filtered = search
     ? applications.filter(a =>
         (a.full_name || '').toLowerCase().includes(search.toLowerCase()) ||
-        (a.email || '').toLowerCase().includes(search.toLowerCase())
+        (a.email || '').toLowerCase().includes(search.toLowerCase()) ||
+        (a.program_choice || '').toLowerCase().includes(search.toLowerCase()) ||
+        (a.admission_id || '').toLowerCase().includes(search.toLowerCase())
       )
     : applications
 
@@ -85,18 +87,25 @@ function AdminApplicationsContent() {
   return (
     <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       {/* Header */}
-      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground">Applications</h1>
-            <p className="text-sm text-muted-foreground">Review and manage student admission applications</p>
+      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
+        <div>
+          <div className="flex items-center gap-2.5 mb-1">
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+              <GraduationCap className="w-4 h-4 text-primary-foreground" />
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
+              Candidate Admission Applications Ledger
+            </h1>
           </div>
+          <p className="text-sm text-muted-foreground font-sans">
+            Review, scrutinize, and track applicant dossier status across Centralized Admission Process (CAP) rounds
+          </p>
         </div>
         <div className="flex items-center gap-2">
-          <Badge variant="secondary" className="gap-1.5">
-            <Users className="w-3 h-3" /> {applications.length} total
+          <Badge variant="secondary" className="gap-1.5 px-3 py-1 font-mono text-xs">
+            <Users className="w-3 h-3 text-muted-foreground" /> {applications.length} Records
           </Badge>
-          <Button variant="ghost" size="sm" onClick={load}>
+          <Button variant="outline" size="sm" onClick={load} className="h-9">
             <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
           </Button>
         </div>
@@ -106,11 +115,11 @@ function AdminApplicationsContent() {
       <motion.div variants={fadeUp} className="flex flex-wrap gap-2">
         <button
           onClick={() => setStatusFilter('')}
-          className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all ${
-            !statusFilter ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-accent text-muted-foreground hover:text-foreground'
+          className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
+            !statusFilter ? 'bg-primary text-primary-foreground border-primary shadow-xs font-semibold' : 'bg-card border-border text-muted-foreground hover:bg-accent/40 hover:text-foreground'
           }`}
         >
-          All ({applications.length})
+          All Dossiers ({applications.length})
         </button>
         {Object.entries(STATUS_CONFIG).map(([key, cfg]) => {
           const count = statusCounts[key] || 0
@@ -119,8 +128,8 @@ function AdminApplicationsContent() {
             <button
               key={key}
               onClick={() => setStatusFilter(statusFilter === key ? '' : key)}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all flex items-center gap-1.5 ${
-                statusFilter === key ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-accent text-muted-foreground hover:text-foreground'
+              className={`px-3 py-1.5 rounded-full text-xs font-medium border transition-all flex items-center gap-1.5 ${
+                statusFilter === key ? 'bg-primary text-primary-foreground border-primary shadow-xs font-semibold' : 'bg-card border-border text-muted-foreground hover:bg-accent/40 hover:text-foreground'
               }`}
             >
               <span className={`w-1.5 h-1.5 rounded-full ${cfg.dot}`} />
@@ -134,10 +143,10 @@ function AdminApplicationsContent() {
       <motion.div variants={fadeUp} className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <input
-          placeholder="Search by name or email..."
+          placeholder="Search by candidate name, email, or program..."
           value={search}
           onChange={e => setSearch(e.target.value)}
-          className="w-full h-10 pl-9 pr-4 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring/30 transition-all"
+          className="w-full h-10 pl-9 pr-4 rounded-xl border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring/30 transition-all shadow-2xs"
         />
       </motion.div>
 
@@ -161,28 +170,29 @@ function AdminApplicationsContent() {
             {filtered.map((app) => {
               const status = STATUS_CONFIG[app.admission_status] || STATUS_CONFIG.not_applied
               return (
-                <Card key={app.id} className="cursor-pointer hover:bg-accent/30 transition-colors" onClick={() => router.push(`/admin/applications/${app.id}`)}>
+                <Card key={app.id} className="cursor-pointer hover:bg-accent/40 border-border shadow-xs transition-colors" onClick={() => router.push(`/admin/applications/${app.id}`)}>
                   <CardContent className="p-4">
                     <div className="flex items-center gap-3 mb-3">
-                      <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0">
+                      <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold font-mono flex-shrink-0">
                         {(app.full_name || '?')[0].toUpperCase()}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-foreground truncate">{app.full_name || 'Unknown'}</p>
-                        <p className="text-xs text-muted-foreground truncate">{app.email}</p>
+                        <p className="text-xs font-semibold text-foreground truncate">{app.full_name || 'Candidate'}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">{app.email}</p>
+                        {app.admission_id && <p className="text-[10px] text-muted-foreground font-mono mt-0.5">CAP ID: {app.admission_id}</p>}
                       </div>
                       <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                     </div>
                     <div className="flex items-center justify-between text-xs">
-                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full font-medium ${status.color}`}>
+                      <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${status.color}`}>
                         <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                         {status.label}
                       </span>
                       <div className="flex items-center gap-2">
-                        <div className="w-12 h-1.5 rounded-full bg-muted overflow-hidden">
+                        <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
                           <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${app.pipeline_percent || 0}%` }} />
                         </div>
-                        <span className="text-muted-foreground">{app.pipeline_percent || 0}%</span>
+                        <span className="text-[11px] font-mono text-muted-foreground">{app.pipeline_percent || 0}%</span>
                       </div>
                     </div>
                   </CardContent>
@@ -193,18 +203,18 @@ function AdminApplicationsContent() {
 
           {/* Desktop table */}
           <motion.div variants={fadeUp} className="hidden md:block">
-            <Card>
+            <Card className="border-border shadow-xs">
               <CardContent className="p-0">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
-                      <tr className="border-b border-border bg-accent/30">
-                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Student</th>
-                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Program</th>
-                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Status</th>
-                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Progress</th>
-                        <th className="text-left py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider hidden lg:table-cell">Docs</th>
-                        <th className="text-right py-3 px-4 font-medium text-muted-foreground text-xs uppercase tracking-wider">Action</th>
+                      <tr className="border-b border-border bg-muted/40">
+                        <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Candidate Dossier</th>
+                        <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hidden lg:table-cell">Program Choice</th>
+                        <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">CAP Status</th>
+                        <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Progression</th>
+                        <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hidden lg:table-cell">Dossier Files</th>
+                        <th className="text-right py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -215,26 +225,33 @@ function AdminApplicationsContent() {
                             key={app.id}
                             initial={{ opacity: 0 }}
                             animate={{ opacity: 1 }}
-                            transition={{ delay: idx * 0.03 }}
-                            className="border-b border-border/50 hover:bg-accent/30 transition-colors cursor-pointer"
+                            transition={{ delay: idx * 0.02 }}
+                            className="border-b border-border/40 hover:bg-accent/40 transition-colors cursor-pointer"
                             onClick={() => router.push(`/admin/applications/${app.id}`)}
                           >
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0">
+                                <div className="w-9 h-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary text-xs font-bold font-mono flex-shrink-0">
                                   {(app.full_name || '?')[0].toUpperCase()}
                                 </div>
                                 <div className="min-w-0">
-                                  <p className="text-sm font-medium text-foreground truncate">{app.full_name || 'Unknown'}</p>
-                                  <p className="text-xs text-muted-foreground truncate">{app.email}</p>
+                                  <p className="text-xs font-semibold text-foreground truncate">{app.full_name || 'Candidate'}</p>
+                                  <div className="flex items-center gap-2 mt-0.5">
+                                    <span className="text-[11px] text-muted-foreground truncate">{app.email}</span>
+                                    {app.admission_id && (
+                                      <span className="text-[10px] px-1 py-0.2 rounded bg-muted font-mono text-muted-foreground/80 flex-shrink-0">
+                                        {app.admission_id}
+                                      </span>
+                                    )}
+                                  </div>
                                 </div>
                               </div>
                             </td>
                             <td className="py-3 px-4 hidden lg:table-cell">
-                              <span className="text-sm text-foreground">{app.program_choice || '—'}</span>
+                              <span className="text-xs font-medium text-foreground">{app.program_choice || 'General B.Tech'}</span>
                             </td>
                             <td className="py-3 px-4">
-                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium ${status.color}`}>
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${status.color}`}>
                                 <span className={`w-1.5 h-1.5 rounded-full ${status.dot}`} />
                                 {status.label}
                               </span>
@@ -244,15 +261,15 @@ function AdminApplicationsContent() {
                                 <div className="w-16 h-1.5 rounded-full bg-muted overflow-hidden">
                                   <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${app.pipeline_percent || 0}%` }} />
                                 </div>
-                                <span className="text-xs text-muted-foreground">{app.pipeline_percent || 0}%</span>
+                                <span className="text-[11px] font-mono text-muted-foreground">{app.pipeline_percent || 0}%</span>
                               </div>
                             </td>
                             <td className="py-3 px-4 hidden lg:table-cell">
-                              <span className="text-sm text-muted-foreground">{app.document_count || 0}</span>
+                              <span className="text-xs font-mono text-muted-foreground">{app.document_count || 0} docs</span>
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <Button variant="ghost" size="sm" className="gap-1.5" onClick={(e) => { e.stopPropagation(); router.push(`/admin/applications/${app.id}`) }}>
-                                <Eye className="w-3.5 h-3.5" /> Review
+                              <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-xs font-semibold" onClick={(e) => { e.stopPropagation(); router.push(`/admin/applications/${app.id}`) }}>
+                                <Eye className="w-3.5 h-3.5" /> Scrutinize
                               </Button>
                             </td>
                           </motion.tr>

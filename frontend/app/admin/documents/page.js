@@ -13,7 +13,7 @@ import {
   FileText, CheckCircle2, XCircle, Eye, Download, User,
   RefreshCw, Loader2, Clock, Bot, AlertCircle, CheckCheck,
   Search, GraduationCap, AlertTriangle, FileCheck,
-  Users, X
+  Users, X, Shield
 } from 'lucide-react'
 
 import { admin as adminApi } from '@/lib/api'
@@ -23,59 +23,106 @@ const STATUS_BADGE = {
   rejected: 'destructive',
   uploaded: 'warning',
   processing: 'secondary',
+  extraction_completed: 'default',
 }
 
 function DocumentReviewCard({ doc, remarks, setRemarks, verifying, onVerify, onView, onDownload }) {
+  const mentorReview = doc.verification_details?.mentor_review;
+  const isMentorApproved = mentorReview?.status === 'accepted' || mentorReview?.status === 'verified';
+
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-4">
-      <Card>
-        <CardHeader className="pb-3">
+      <Card className="border-border shadow-sm">
+        <CardHeader className="pb-3 border-b border-border/50">
           <div className="flex items-center justify-between flex-wrap gap-2">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <User className="w-4 h-4" /> {doc.student?.full_name || 'Unknown Student'}
-            </CardTitle>
+            <div>
+              <CardTitle className="text-sm font-display font-bold flex items-center gap-2">
+                <User className="w-4 h-4 text-primary" /> {doc.student?.full_name || 'Candidate Document'}
+              </CardTitle>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                {doc.student?.email} {doc.student?.admission_id ? `· CAP ID: ${doc.student.admission_id}` : ''}
+              </p>
+            </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={() => onView(doc.id)}>
+              <Button variant="outline" size="sm" onClick={() => onView(doc.id)} className="h-8 text-xs">
                 <Eye className="w-3.5 h-3.5 mr-1.5" /> View
               </Button>
-              <Button variant="outline" size="sm" onClick={() => onDownload(doc.id, doc.original_filename)}>
+              <Button variant="outline" size="sm" onClick={() => onDownload(doc.id, doc.original_filename)} className="h-8 text-xs">
                 <Download className="w-3.5 h-3.5 mr-1.5" /> Download
               </Button>
             </div>
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
+          {/* Two-step verification banner: Mentor Recommendation */}
+          {mentorReview ? (
+            <div className={`p-3 rounded-xl border text-xs ${
+              isMentorApproved 
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-900 dark:text-emerald-300' 
+                : 'bg-destructive/10 border-destructive/20 text-destructive'
+            }`}>
+              <div className="flex items-center justify-between font-semibold">
+                <span className="flex items-center gap-1.5">
+                  <Shield className="w-3.5 h-3.5" /> Stage 1: Faculty Mentor Scrutiny
+                </span>
+                <Badge variant={isMentorApproved ? 'success' : 'destructive'} className="text-[10px] uppercase font-mono">
+                  {mentorReview.status || 'Reviewed'}
+                </Badge>
+              </div>
+              {mentorReview.notes && (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                  <span className="font-semibold text-foreground">Mentor Remarks:</span> {mentorReview.notes}
+                </p>
+              )}
+              {mentorReview.reviewed_at && (
+                <p className="mt-1 text-[10px] text-muted-foreground/70">
+                  Reviewed on {new Date(mentorReview.reviewed_at).toLocaleString()}
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="p-2.5 rounded-lg bg-muted/40 border border-border/40 text-[11px] text-muted-foreground flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-muted-foreground" /> Stage 1: Mentor Scrutiny Pending or Direct Submission
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground">Rule A-18 Admin Certifier</span>
+            </div>
+          )}
+
+          {/* Document & Engine Metadata */}
           <div className="grid gap-2 sm:grid-cols-2 text-xs">
             {[
-              ['Type', doc.document_type_display || doc.document_type?.replace(/_/g, '  ') || '—'],
-              ['File', doc.original_filename],
-              ['Student Email', doc.student?.email || '—'],
-              ['OCR Confidence', doc.ocr_confidence != null ? `${Math.round(doc.ocr_confidence * 100)}%` : '—'],
-              ['AI Confidence', doc.classification_confidence != null ? `${Math.round(doc.classification_confidence * 100)}%` : '—'],
-              ['Uploaded', doc.created_at ? new Date(doc.created_at).toLocaleDateString() : '—'],
+              ['Document Category', doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || '—'],
+              ['Source File', doc.original_filename],
+              ['Extraction Engine', doc.ocr_engine || 'Multi-Tier Pipeline (PyMuPDF / GLM-OCR)'],
+              ['OCR Confidence', doc.ocr_confidence != null ? `${Math.round(doc.ocr_confidence * 100)}%` : 'Direct Digital'],
+              ['Classification Score', doc.classification_confidence != null ? `${Math.round(doc.classification_confidence * 100)}%` : '—'],
+              ['Uploaded On', doc.created_at ? new Date(doc.created_at).toLocaleDateString() : '—'],
             ].map(([k, v]) => (
-              <div key={k} className="p-2 rounded-lg bg-accent/30">
-                <p className="text-muted-foreground">{k}</p>
-                <p className="font-medium text-foreground truncate">{v}</p>
+              <div key={k} className="p-2.5 rounded-lg bg-muted/40 border border-border/30">
+                <p className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">{k}</p>
+                <p className="font-medium text-foreground truncate mt-0.5">{v}</p>
               </div>
             ))}
           </div>
 
           <div>
-            <label className="text-xs font-medium text-muted-foreground mb-1.5 block">Rejection Reason (if rejecting)</label>
+            <label className="text-xs font-medium text-foreground mb-1.5 block">
+              Official Scrutiny Remarks (Required for Defect Notice / Rejection)
+            </label>
             <textarea value={remarks} onChange={e => setRemarks(e.target.value)}
-              placeholder="Optional reason for rejection..."
-              className="w-full h-16 px-3 py-2 text-sm rounded-lg border border-input bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring/30" />
+              placeholder="Enter institutional reason or discrepancy notes for the candidate..."
+              className="w-full h-20 px-3 py-2 text-xs rounded-lg border border-input bg-background resize-none focus:outline-none focus:ring-2 focus:ring-ring/30 transition-all" />
           </div>
 
-          <div className="flex gap-2">
-            <Button className="flex-1 gap-1.5" onClick={() => onVerify(doc.id, 'verified')} disabled={!!verifying}>
+          <div className="flex gap-2.5 pt-1">
+            <Button className="flex-1 gap-1.5 text-xs font-semibold h-10" onClick={() => onVerify(doc.id, 'verified')} disabled={!!verifying}>
               {verifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCheck className="w-4 h-4" />}
-              Approve & Verify
+              Certify & Approve Document
             </Button>
-            <Button variant="outline" className="flex-1 gap-1.5 text-rose-600 border-rose-200 hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-500/10"
+            <Button variant="outline" className="flex-1 gap-1.5 text-xs font-semibold h-10 text-destructive border-destructive/30 hover:bg-destructive/10"
               onClick={() => onVerify(doc.id, 'rejected')} disabled={!!verifying}>
-              <XCircle className="w-4 h-4" /> Reject
+              <XCircle className="w-4 h-4" /> Reject with Defect Notice
             </Button>
           </div>
         </CardContent>
@@ -87,16 +134,33 @@ function DocumentReviewCard({ doc, remarks, setRemarks, verifying, onVerify, onV
 function DocListItem({ doc, active, onClick }) {
   return (
     <button onClick={onClick}
-      className={`w-full text-left p-3 rounded-lg border transition-all ${active ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-500/5' : 'border-border hover:border-indigo-200 bg-card'}`}>
+      className={`w-full text-left p-3 rounded-xl border transition-all ${
+        active 
+          ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary/20 shadow-xs' 
+          : 'border-border hover:border-primary/30 bg-card hover:bg-accent/30'
+      }`}>
       <div className="flex items-center gap-3">
-        <div className="h-9 w-9 rounded-lg bg-indigo-100 dark:bg-indigo-500/10 flex items-center justify-center flex-shrink-0">
-          <FileText className="w-4 h-4 text-indigo-600" />
+        <div className={`h-9 w-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+          active ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground'
+        }`}>
+          <FileText className="w-4 h-4" />
         </div>
         <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-foreground truncate">{doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || 'Document'}</p>
-          <p className="text-[10px] text-muted-foreground truncate">{doc.original_filename}</p>
+          <p className="text-xs font-semibold text-foreground truncate">
+            {doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || 'Document'}
+          </p>
+          <div className="flex items-center gap-1.5 mt-0.5">
+            <span className="text-[10px] text-muted-foreground truncate font-mono">{doc.original_filename}</span>
+            {doc.ocr_engine && (
+              <span className="text-[9px] px-1 py-0.2 rounded bg-muted font-mono text-muted-foreground/80 flex-shrink-0">
+                {doc.ocr_engine.includes('PyMuPDF') ? 'PDF' : doc.ocr_engine.includes('GLM') ? 'GLM' : 'Paddle'}
+              </span>
+            )}
+          </div>
         </div>
-        <Badge variant={STATUS_BADGE[doc.status] || 'secondary'} className="text-[10px] capitalize flex-shrink-0">{doc.status}</Badge>
+        <Badge variant={STATUS_BADGE[doc.status] || 'secondary'} className="text-[10px] capitalize flex-shrink-0">
+          {doc.status?.replace(/_/g, ' ')}
+        </Badge>
       </div>
     </button>
   )
@@ -235,52 +299,56 @@ function AdminDocumentsContent() {
 
   return (
     <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Institutional Scrutiny Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
               <FileCheck className="w-4 h-4 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Document Verification</h1>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
+              Document Scrutiny & Verification Desk
+            </h1>
           </div>
-          <p className="text-muted-foreground">Review student documents — verify or reject per student</p>
+          <p className="text-sm text-muted-foreground font-sans">
+            Administrative scrutiny desk for candidate dossiers, multi-tier OCR validation, and board reconciliation
+          </p>
         </div>
-        <Button variant="outline" size="sm" onClick={handleRefresh}>
+        <Button variant="outline" size="sm" onClick={handleRefresh} className="h-9">
           <RefreshCw className="w-3.5 h-3.5 mr-1.5" /> Refresh
         </Button>
       </div>
 
-      {/* Stats */}
+      {/* Institutional Status Counters */}
       <div className="grid gap-4 sm:grid-cols-3">
         {[
-          { label: 'Pending Review', value: stats.pending, color: 'text-amber-600', bg: 'bg-amber-100 dark:bg-amber-500/10', Icon: Clock },
-          { label: 'Verified', value: stats.verified, color: 'text-emerald-600', bg: 'bg-emerald-100 dark:bg-emerald-500/10', Icon: CheckCircle2 },
-          { label: 'Rejected', value: stats.rejected, color: 'text-rose-600', bg: 'bg-rose-100 dark:bg-rose-500/10', Icon: XCircle },
+          { label: 'Pending Administrative Scrutiny', value: stats.pending, color: 'text-amber-600 dark:text-amber-400', bg: 'bg-amber-500/10', Icon: Clock },
+          { label: 'Officially Certified Verified', value: stats.verified, color: 'text-emerald-600 dark:text-emerald-400', bg: 'bg-emerald-500/10', Icon: CheckCircle2 },
+          { label: 'Defect Notices / Rejected', value: stats.rejected, color: 'text-destructive', bg: 'bg-destructive/10', Icon: XCircle },
         ].map(({ label, value, color, bg, Icon }) => (
-          <div key={label} className="rounded-xl border border-border bg-card p-4 flex items-center gap-3">
-            <div className={`h-10 w-10 rounded-xl ${bg} flex items-center justify-center`}>
+          <div key={label} className="rounded-xl border border-border bg-card p-4 flex items-center gap-3.5 shadow-xs">
+            <div className={`h-10 w-10 rounded-xl ${bg} flex items-center justify-center flex-shrink-0`}>
               <Icon className={`w-5 h-5 ${color}`} />
             </div>
             <div>
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className="text-xl font-bold text-foreground">{value}</p>
+              <p className="text-xs text-muted-foreground font-medium">{label}</p>
+              <p className="text-xl font-display font-bold text-foreground mt-0.5">{value}</p>
             </div>
           </div>
         ))}
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
-          <TabsTrigger value="students" className="gap-1.5">
-            <Users className="w-3.5 h-3.5" /> Students
+        <TabsList className="bg-muted/70 p-1 rounded-xl">
+          <TabsTrigger value="students" className="gap-1.5 text-xs font-medium">
+            <Users className="w-3.5 h-3.5" /> Candidates
           </TabsTrigger>
-          <TabsTrigger value="queue" className="gap-1.5">
-            <Clock className="w-3.5 h-3.5" /> Pending Queue
-            {pending.length > 0 && <Badge variant="warning" className="ml-1 text-[10px]">{pending.length}</Badge>}
+          <TabsTrigger value="queue" className="gap-1.5 text-xs font-medium">
+            <Clock className="w-3.5 h-3.5" /> Pending Scrutiny Queue
+            {pending.length > 0 && <Badge variant="warning" className="ml-1 text-[10px] px-1.5 py-0">{pending.length}</Badge>}
           </TabsTrigger>
-          <TabsTrigger value="board" className="gap-1.5">
-            <Search className="w-3.5 h-3.5" /> Board Result Lookup
+          <TabsTrigger value="board" className="gap-1.5 text-xs font-medium">
+            <Search className="w-3.5 h-3.5" /> Board Result Reconciliation
           </TabsTrigger>
         </TabsList>
 
@@ -446,17 +514,30 @@ function AdminDocumentsContent() {
                 </div>
               ) : pending.map(doc => (
                 <button key={doc.id} onClick={() => setSelectedDoc(doc)}
-                  className={`w-full text-left p-3 rounded-lg border transition-all ${selectedDoc?.id === doc.id ? 'border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-500/5' : 'border-border hover:border-indigo-200 bg-card'}`}>
+                  className={`w-full text-left p-3 rounded-xl border transition-all ${
+                    selectedDoc?.id === doc.id 
+                      ? 'border-primary bg-primary/5 text-primary ring-1 ring-primary/20 shadow-xs' 
+                      : 'border-border hover:border-primary/30 bg-card hover:bg-accent/30'
+                  }`}>
                   <div className="flex items-center gap-3">
-                    <div className="h-9 w-9 rounded-lg bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center flex-shrink-0">
-                      <FileText className="w-4 h-4 text-amber-600" />
+                    <div className={`h-9 w-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
+                      selectedDoc?.id === doc.id ? 'bg-primary text-primary-foreground' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+                    }`}>
+                      <FileText className="w-4 h-4" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium text-foreground truncate">{doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || 'Document'}</p>
-                      <p className="text-xs text-muted-foreground truncate">{doc.student?.full_name || 'Unknown'}</p>
-                      <p className="text-[10px] text-muted-foreground truncate">{doc.original_filename}</p>
+                      <p className="text-xs font-semibold text-foreground truncate">{doc.document_type_display || doc.document_type?.replace(/_/g, ' ') || 'Document'}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{doc.student?.full_name || 'Candidate'}</p>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className="text-[10px] text-muted-foreground truncate font-mono">{doc.original_filename}</span>
+                        {doc.ocr_engine && (
+                          <span className="text-[9px] px-1 py-0.2 rounded bg-muted font-mono text-muted-foreground/80 flex-shrink-0">
+                            {doc.ocr_engine.includes('PyMuPDF') ? 'PDF' : doc.ocr_engine.includes('GLM') ? 'GLM' : 'Paddle'}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <Badge variant="warning" className="text-[10px] flex-shrink-0">Pending</Badge>
+                    <Badge variant="warning" className="text-[10px] flex-shrink-0">Pending Scrutiny</Badge>
                   </div>
                 </button>
               ))}
@@ -477,7 +558,7 @@ function AdminDocumentsContent() {
                 <div className="h-64 flex items-center justify-center border border-dashed border-border rounded-xl">
                   <div className="text-center">
                     <Eye className="w-10 h-10 text-muted-foreground/30 mx-auto mb-2" />
-                    <p className="text-sm text-muted-foreground">Select a document to review</p>
+                    <p className="text-xs font-medium text-muted-foreground">Select a dossier from the queue to initiate scrutiny</p>
                   </div>
                 </div>
               )}
@@ -488,34 +569,34 @@ function AdminDocumentsContent() {
         {/* BOARD RESULT LOOKUP TAB */}
         <TabsContent value="board" className="mt-4">
           <div className="max-w-xl mx-auto space-y-6">
-            <Card className="bg-card border-indigo-200/50 dark:border-indigo-800/50">
+            <Card className="bg-card border-border shadow-sm">
               <CardHeader>
                 <div className="flex items-center gap-2">
-                  <GraduationCap className="w-5 h-5 text-indigo-500" />
-                  <CardTitle>Board Result Verification</CardTitle>
+                  <GraduationCap className="w-5 h-5 text-primary" />
+                  <CardTitle className="font-display">State Board Result Reconciliation</CardTitle>
                 </div>
-                <CardDescription>
-                  Enter a student&apos;s seat number and mother&apos;s name to automatically fetch and verify their board result from uploaded documents.
+                <CardDescription className="text-xs">
+                  Query OCR-extracted marksheet records and cross-verify Maharashtra State Board HSC/SSC ledger data.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="space-y-3">
                   <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Seat Number / Roll Number</label>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Candidate Seat / Roll Number</label>
                     <input value={seatNumber} onChange={e => setSeatNumber(e.target.value)}
-                      placeholder="e.g. A123456 or 12345678"
-                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring/30" />
+                      placeholder="e.g. M012845 or A123456"
+                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring/30" />
                   </div>
                   <div>
-                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Mother&apos;s Name</label>
+                    <label className="text-xs font-medium text-muted-foreground block mb-1.5">Mother&apos;s Name (As per Admit Card)</label>
                     <input value={motherName} onChange={e => setMotherName(e.target.value)}
-                      placeholder="e.g. Sunita Sharma"
+                      placeholder="e.g. Sunita"
                       onKeyDown={e => e.key === 'Enter' && handleBoardLookup()}
-                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring/30" />
+                      className="w-full h-10 px-3 rounded-lg border border-input bg-background text-xs focus:outline-none focus:ring-2 focus:ring-ring/30" />
                   </div>
-                  <Button className="w-full gap-2" onClick={handleBoardLookup} disabled={lookupLoading || !seatNumber.trim() || !motherName.trim()}>
+                  <Button className="w-full gap-2 text-xs font-semibold h-10" onClick={handleBoardLookup} disabled={lookupLoading || !seatNumber.trim() || !motherName.trim()}>
                     {lookupLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
-                    Lookup Board Result
+                    Reconcile Board Record
                   </Button>
                 </div>
 
@@ -523,53 +604,53 @@ function AdminDocumentsContent() {
                   <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
                     {lookupResult.found ? (
                       <div className="space-y-3">
-                        <div className={`flex items-center gap-3 p-3 rounded-lg ${lookupResult.verification_status === 'matched' ? 'bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200/50' : 'bg-amber-50 dark:bg-amber-500/10 border border-amber-200/50'}`}>
+                        <div className={`flex items-center gap-3 p-3 rounded-lg ${lookupResult.verification_status === 'matched' ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-900 dark:text-emerald-300' : 'bg-amber-500/10 border border-amber-500/20 text-amber-900 dark:text-amber-300'}`}>
                           {lookupResult.verification_status === 'matched'
-                            ? <CheckCircle2 className="w-5 h-5 text-emerald-500 flex-shrink-0" />
-                            : <AlertTriangle className="w-5 h-5 text-amber-500 flex-shrink-0" />}
+                            ? <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                            : <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />}
                           <div>
-                            <p className="text-sm font-semibold">{lookupResult.verification_status === 'matched' ? 'Matched via OCR' : 'Partial Match'}</p>
-                            {lookupResult.note && <p className="text-xs text-muted-foreground">{lookupResult.note}</p>}
+                            <p className="text-xs font-semibold">{lookupResult.verification_status === 'matched' ? 'OCR & Ledger Match Confirmed' : 'Partial Match — Manual Scrutiny Recommended'}</p>
+                            {lookupResult.note && <p className="text-[11px] text-muted-foreground">{lookupResult.note}</p>}
                           </div>
                         </div>
 
-                        <div className="grid gap-2">
-                          <p className="text-xs font-semibold text-foreground">Student Info</p>
+                        <div className="grid gap-2 p-3 rounded-lg bg-muted/40 border border-border/40">
+                          <p className="text-xs font-semibold text-foreground">Candidate Identity</p>
                           {[
-                            ['Name', lookupResult.student?.full_name],
+                            ['Full Name', lookupResult.student?.full_name],
                             ['Email', lookupResult.student?.email],
                             ['Admission Status', lookupResult.student?.admission_status],
                           ].map(([k, v]) => v ? (
-                            <div key={k} className="flex justify-between py-1.5 border-b border-border/50 text-xs">
+                            <div key={k} className="flex justify-between py-1 border-b border-border/40 text-xs">
                               <span className="text-muted-foreground">{k}</span>
                               <span className="font-medium text-foreground capitalize">{v?.replace(/_/g, ' ')}</span>
                             </div>
                           ) : null)}
 
-                          <p className="text-xs font-semibold text-foreground mt-2">Board Data</p>
+                          <p className="text-xs font-semibold text-foreground mt-2">Board Record Ledger</p>
                           {[
                             ['Seat Number', lookupResult.board_data?.seat_number],
                             ['Student Name', lookupResult.board_data?.student_name],
                             ['Mother Name', lookupResult.board_data?.mother_name],
-                            ['Board', lookupResult.board_data?.board],
-                            ['Percentage', lookupResult.board_data?.percentage],
-                            ['Marks', lookupResult.board_data?.marks],
-                            ['Year', lookupResult.board_data?.year],
-                            ['Result', lookupResult.board_data?.result],
+                            ['Board / Division', lookupResult.board_data?.board],
+                            ['Aggregate Percentage', lookupResult.board_data?.percentage],
+                            ['Total Marks', lookupResult.board_data?.marks],
+                            ['Passing Year', lookupResult.board_data?.year],
+                            ['Result Status', lookupResult.board_data?.result],
                           ].map(([k, v]) => v ? (
-                            <div key={k} className="flex justify-between py-1.5 border-b border-border/50 text-xs">
+                            <div key={k} className="flex justify-between py-1 border-b border-border/40 text-xs">
                               <span className="text-muted-foreground">{k}</span>
-                              <span className="font-medium text-foreground">{v}</span>
+                              <span className="font-mono font-medium text-foreground">{v}</span>
                             </div>
                           ) : null)}
                         </div>
                       </div>
                     ) : (
-                      <div className="p-4 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200/50 dark:border-rose-800/50 flex items-start gap-3">
-                        <XCircle className="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5" />
+                      <div className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 flex items-start gap-3">
+                        <XCircle className="w-5 h-5 text-destructive flex-shrink-0 mt-0.5" />
                         <div>
-                          <p className="text-sm font-semibold text-rose-700 dark:text-rose-300">Not Found</p>
-                          <p className="text-xs text-muted-foreground mt-1">{lookupResult.message}</p>
+                          <p className="text-xs font-semibold text-destructive">Record Reconciliation Not Found</p>
+                          <p className="text-[11px] text-muted-foreground mt-1">{lookupResult.message}</p>
                         </div>
                       </div>
                     )}
@@ -578,16 +659,15 @@ function AdminDocumentsContent() {
               </CardContent>
             </Card>
 
-            <div className="p-4 rounded-xl border border-border bg-card/50">
+            <div className="p-4 rounded-xl border border-border bg-card/60 shadow-xs">
               <div className="flex items-start gap-3">
-                <Bot className="w-5 h-5 text-indigo-500 flex-shrink-0 mt-0.5" />
+                <FileCheck className="w-5 h-5 text-primary flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-semibold text-foreground">How it works</p>
-                  <ul className="text-xs text-muted-foreground mt-1.5 space-y-1">
-                    <li>• Searches OCR-extracted data from uploaded marksheets</li>
-                    <li>• Fuzzy-matches mother&apos;s name for partial matches</li>
-                    <li>• Falls back to application guardian name if no OCR match</li>
-                    <li>• Students must have uploaded their marksheet for exact match</li>
+                  <p className="text-xs font-semibold text-foreground">Multi-Tier Reconciliation Logic</p>
+                  <ul className="text-[11px] text-muted-foreground mt-1.5 space-y-1">
+                    <li>• Searches structured OCR extractions from candidate-uploaded marksheets</li>
+                    <li>• Performs fuzzy-matching against guardian and mother names to tolerate transliteration drift</li>
+                    <li>• Cross-checks passing criteria and percentage totals before administrative sign-off</li>
                   </ul>
                 </div>
               </div>
