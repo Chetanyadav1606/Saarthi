@@ -142,9 +142,11 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOG_DIR: str = "./logs"
     LOG_FILE: str = "app.log"
+    LOG_FORMAT: str = "json"
 
     # --- Sentry ---
     SENTRY_DSN: Optional[str] = None
+    SENTRY_TRACES_SAMPLE_RATE: float = 0.1
 
     # --- Feature Flags ---
     ENABLE_ADMIN_DASHBOARD: bool = True

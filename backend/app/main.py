@@ -22,24 +22,21 @@ from app.config import get_settings
 from app.database import init_db, close_db
 from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications, payments, payment
 
+from app.services.core.logging_service import setup_logging
+from app.services.core.sentry_service import init_sentry
+
 settings = get_settings()
 
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.DEBUG if settings.DEBUG else logging.INFO),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-
-# Enable Uvicorn debug logging
-for _name in ("uvicorn", "uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
-    logging.getLogger(_name).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
-logging.getLogger("saarthi.access").setLevel(logging.DEBUG)
-logging.getLogger(__name__).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
+# Initialize structured logging with token/credential scrubbing
+setup_logging(settings)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize DB and seed knowledge base on startup."""
+    """Initialize DB, Sentry, and seed knowledge base on startup."""
     print(f"Starting {settings.APP_NAME} Backend...")
+    # Initialize Sentry if configured
+    init_sentry(settings)
     try:
         await init_db()
         print("Database tables created/verified")

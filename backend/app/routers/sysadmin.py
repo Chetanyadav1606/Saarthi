@@ -263,3 +263,12 @@ async def sysadmin_update_user(
     await session.commit()
     await session.refresh(user)
     return UserRead.model_validate(user)
+
+
+@router.post("/sentry-test")
+async def sysadmin_sentry_test(
+    _admin: User = Depends(require_system_admin),
+):
+    """Trigger a test event to verify Sentry integration (system admin only)."""
+    from app.services.core.sentry_service import capture_test_event
+    return capture_test_event(user_email=_admin.email)

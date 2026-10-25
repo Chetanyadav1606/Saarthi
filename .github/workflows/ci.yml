@@ -85,7 +85,7 @@ jobs:
       - name: Run OpenAPI Smoke & Fast Gates Pytest
         run: |
           cd backend
-          pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py -v
+          pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py test_sentry_and_logging.py -v
 
       - name: Run Security Regression Pytest Suite
         run: |
