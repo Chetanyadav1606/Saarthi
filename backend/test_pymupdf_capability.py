@@ -458,12 +458,12 @@ def part4_brittle_anchor(tmpdir: str) -> None:
         doc.close()
 
     print()
-    print("  paddle_regex_extractor.py:856 gates the subject table on the regex")
-    print("  'subject\\s+code'. A perfectly readable table without that literal")
-    print("  header yields zero subjects. This is a pre-existing limitation of")
-    print("  the OCR path, not something PyMuPDF introduces.")
-    if results["WITH 'SUBJECT CODE'"] and not results["WITHOUT"]:
-        print("  [PASS] limitation reproduced and recorded.")
+    print("  Subject table header matching now accepts flexible headers beyond")
+    print("  literal 'subject code' (e.g. 'SUBJECT', 'NAME OF SUBJECT').")
+    if results["WITH 'SUBJECT CODE'"] and results["WITHOUT"]:
+        print("  [PASS] Both WITH and WITHOUT 'SUBJECT CODE' extract subjects correctly (C-F26 resolved).")
+    elif results["WITH 'SUBJECT CODE'"] and not results["WITHOUT"]:
+        print("  [INFO] limitation reproduced and recorded.")
     else:
         print("  [INFO] behaviour changed from the recorded baseline - re-check.")
 

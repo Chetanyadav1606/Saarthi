@@ -17,8 +17,7 @@ Also supports extraction from legacy document types:
 
 import re
 import logging
-from typing import Any, Dict, List, Optional
-from datetime import datetime
+from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -321,16 +320,27 @@ class DocumentExtractor:
             if year:
                 result["exam_year"] = {"value": year, "confidence": 0.70}
 
+        # ---- Reason for Leaving ----
+        m_reason = re.search(
+            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9\s.,\-/]{2,60})",
+            text, re.I
+        )
+        if m_reason:
+            r_val = re.sub(r"\s+", " ", m_reason.group(1)).strip().strip(":-").strip()
+            if r_val and not re.match(r"^\d+\)", r_val):
+                result["reason_for_leaving"] = {"value": r_val, "confidence": 0.90}
+
         return result
 
     def _extract_college_lc_strict(self, text: str) -> Dict[str, Any]:
         """
         Strict College Leaving Certificate extraction.
-        Returns ONLY: last_school_attended, board
+        Returns: last_school_attended, board, reason_for_leaving
         """
         result = {
             "last_school_attended": {"value": None, "confidence": 0.0},
             "board": {"value": None, "confidence": 0.0},
+            "reason_for_leaving": {"value": None, "confidence": 0.0},
         }
 
         college_name = self._extract_institution_name(text, is_hsc=True)
@@ -341,6 +351,15 @@ class DocumentExtractor:
         if m_board:
             b_val = m_board.group(1).strip().upper()
             result["board"] = {"value": b_val, "confidence": _compute_confidence(b_val, "regex")}
+
+        m_reason = re.search(
+            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9\s.,\-/]{2,60})",
+            text, re.I
+        )
+        if m_reason:
+            r_val = re.sub(r"\s+", " ", m_reason.group(1)).strip().strip(":-").strip()
+            if r_val and not re.match(r"^\d+\)", r_val):
+                result["reason_for_leaving"] = {"value": r_val, "confidence": 0.90}
 
         return result
 

@@ -331,6 +331,23 @@ class OCRService:
                     continue
                 extracted_fields.setdefault(k, v)
 
+        if doc_type in ("ssc", "hsc", "ssc_marksheet", "hsc_marksheet"):
+            if not extracted_fields.get("subjects") or len(extracted_fields.get("subjects", [])) == 0:
+                try:
+                    tables = pdf_text_layer.find_tables(file_path)
+                    if tables:
+                        table_subs = pdf_text_layer.table_to_subjects(tables)
+                        if table_subs:
+                            extracted_fields["subjects"] = table_subs
+                            extracted_fields["total_subjects"] = len(table_subs)
+                            passed = all(
+                                s.get("marks_obtained", 0) >= (s.get("maximum_marks", 100) * 0.35)
+                                for s in table_subs if "marks_obtained" in s
+                            ) if table_subs else False
+                            extracted_fields["passed_all_subjects"] = passed
+                except Exception as table_err:
+                    logger.warning("[TEXT_LAYER] find_tables mapping error: %s", table_err)
+
         logger.info(
             "[TEXT_LAYER] %s digital: type=%s fields=%d quality=%.2f pages=%d",
             Path(file_path).name, doc_type, _count_filled(extracted_fields),

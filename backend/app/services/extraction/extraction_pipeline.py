@@ -364,6 +364,8 @@ class ExtractionPipeline:
         "last_school.standard": "studyingStandard",
         "leaving.date": "dateOfLeaving",
         "leaving.reason": "reasonForLeaving",
+        "reason_for_leaving": "reasonForLeaving",
+        "leaving_reason": "reasonForLeaving",
         "leaving.remarks": "remarks",
         "leaving.studying_standard": "studyingStandard",
         "leaving.studying_since_date": "dateOfLeaving",
