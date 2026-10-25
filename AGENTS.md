@@ -58,14 +58,16 @@ npx playwright test
 - **No LLM in agents** — all deterministic (keyword/regex/DB queries). Ollama used for embeddings (`nomic-embed-text`), document perception & extraction (`glm-ocr:q8_0` + `qwen2.5:1.5b`), and vision OCR fallback (`qwen3-vl:4b`).
 - **Socket.IO** (`/ws`, wired in `main.py` as `socketio.ASGIApp`): token-based auth, rooms per user (`user:{id}`). NOTE: `app` is wrapped — no `.routes` attr; use TestClient/openapi for route checks.
 - **Document states**: `UPLOADED` → `PROCESSING` → `EXTRACTION_COMPLETED` / `FAILED` → `VERIFIED` / `REJECTED`.
+- **Asynchronous Document Pipeline**: `POST /documents/start-extraction` returns 202 Accepted. Processing is dispatched to `DocumentJobWorker` with atomic database leasing (`status=RUNNING`, `lease_until`), crash recovery, and real-time Socket.IO progress. Synchronous debug path available at `POST /documents/{id}/process-ocr`.
 - **Two-step verification (do NOT regress)**: mentor "accept" records `verification_details.mentor_review` and leaves status untouched — only the admin verify endpoint sets `VERIFIED`. Mentor reject still sets `REJECTED`.
-- **Middlewares**: `RateLimitMiddleware` (200 req/60s), `CSRFMiddleware` (Origin/Referer check, fail-closed in production; no double-submit cookies per A-05).
-- **Audit logging** (`services/core/audit_service.py` + `audit_logs` table): wired into login success/failure, register, document verify/review, role changes, user deletes. `GET /sysadmin/audit` returns `{logs, total}`.
+- **Middlewares & Caching**: `RateLimitMiddleware` (atomic Redis sliding window with in-memory TTLCache fallback; exempts health endpoints), `CSRFMiddleware` (Origin/Referer check, fail-closed in production; no double-submit cookies per A-05), `CacheService` (Redis async caching for dashboards/stats with invalidation).
+- **Audit logging & Sentry**: `services/core/audit_service.py` + `audit_logs` table; `services/core/logging_service.py` provides `SaarthiJsonFormatter` with automated Bearer, JWT, password & Aadhaar redaction; `services/core/sentry_service.py` env-gated error reporting with PII scrubbing in `before_send`.
+- **Multi-Worker Readiness**: Clustered deployment supported with Gunicorn/Uvicorn, Redis rate limiting, shared cache, and DB leasing (`docs/MULTI_WORKER.md`).
 - **Auth rules**: public `/auth/register` allowlists `{student, mentor, department_coordinator}` only (403 otherwise) + 8–16 char passwords with uppercase, digit, and special char. Admin/system_admin accounts come from seed or `/sysadmin/users/{id}/role`.
 - **Global exception handler** (`main.py`): logs traceback, returns 500 with detail only when `APP_ENV=development`.
 - **Merge endpoint** `POST /api/v1/merge`: stateless, takes per-doc extraction JSONs, returns unified profile.
 - **Profile → application** `POST /api/v1/admission/apply-profile`: fills step-3 profile into `AdmissionApplication` **fill-if-empty only** (never clobbers manual edits); aadhaar masked `XXXX-XXXX-<last4>`.
-- **Startup** (`main.py` lifespan): seeds knowledge base, auto-resets/rebuilds vector store if empty.
+- **Startup** (`main.py` lifespan): seeds knowledge base, auto-resets/rebuilds vector store if empty, background warm-up of embedding model.
 
 ### Document Processing & OCR Architecture
 - **Three-tier extraction pipeline** (`extraction_pipeline.py`):
