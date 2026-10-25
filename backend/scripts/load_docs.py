@@ -10,6 +10,7 @@ records memory delta, and verifies:
 4. Memory RSS delta remains bounded (<50 MB delta).
 """
 
+import io
 import sys
 import time
 import uuid
@@ -43,20 +44,19 @@ DOC_TYPES = [
 ]
 
 
+from reportlab.pdfgen import canvas
+from reportlab.lib.pagesizes import letter
+
+
 def make_pdf_bytes(user_idx: int, doc_idx: int) -> bytes:
-    """Generate unique synthetically valid minimal PDF with randomized content."""
-    uid = uuid.uuid4().hex
-    content = (
-        f"%PDF-1.4\n"
-        f"% Saarthi Load Test Fixture user={user_idx} doc={doc_idx} id={uid}\n"
-        f"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
-        f"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
-        f"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n"
-        f"xref\n0 4\n0000000000 65535 f \n0000000010 00000 n \n0000000060 00000 n \n0000000117 00000 n \n"
-        f"trailer << /Size 4 /Root 1 0 R >>\n"
-        f"startxref\n185\n%%EOF\n"
-    )
-    return content.encode("utf-8")
+    """Generate unique synthetically valid minimal PDF with distinct visual pattern."""
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=letter)
+    c.drawString(100, 700 - (doc_idx * 40), f"Saarthi Load Doc user={user_idx} doc={doc_idx} id={uuid.uuid4().hex}")
+    c.rect(50 + (doc_idx * 80), 100 + (doc_idx * 100), 80, 80, fill=1)
+    c.showPage()
+    c.save()
+    return buf.getvalue()
 
 
 def percentile(data: List[float], p: float) -> float:

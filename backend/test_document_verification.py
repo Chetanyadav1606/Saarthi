@@ -72,12 +72,14 @@ async def accounts(tmp_path):
             role=UserRole.STUDENT,
             mentor_id=mentor.id,
             admission_status=AdmissionStatus.APPLIED,
+            department="Computer Science",
         )
         other_student = User(
             email=f"p0-08-other-student-{uuid.uuid4().hex}@example.com",
             full_name="P0-08 Other Student",
             google_id=f"p0-08-other-student-{uuid.uuid4().hex}",
             role=UserRole.STUDENT,
+            department="Computer Science",
         )
         admin = User(
             email=f"p0-08-admin-{uuid.uuid4().hex}@example.com",
@@ -90,6 +92,7 @@ async def accounts(tmp_path):
             full_name="P0-08 Coordinator",
             google_id=f"p0-08-coordinator-{uuid.uuid4().hex}",
             role=UserRole.DEPARTMENT_COORDINATOR,
+            department="Computer Science",
         )
         session.add(owner)
         session.add(other_student)
@@ -271,9 +274,8 @@ async def test_extraction_never_auto_verifies(client, accounts, monkeypatch):
     )
 
     response = await client.post(
-        "/api/v1/documents/start-extraction",
+        f"/api/v1/documents/{accounts['document_id']}/process-ocr",
         headers=_auth(accounts["owner"]),
-        json={"document_ids": [accounts["document_id"]]},
     )
 
     assert response.status_code == 200, response.text

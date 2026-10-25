@@ -74,6 +74,7 @@ async def accounts(tmp_path):
             full_name="P0-12 Coordinator",
             google_id=f"p0-12-coord-{uuid.uuid4().hex}",
             role=UserRole.DEPARTMENT_COORDINATOR,
+            department="Computer Science",
         )
         mentor = User(
             email=f"p0-12-mentor-{uuid.uuid4().hex}@example.com",
@@ -87,6 +88,7 @@ async def accounts(tmp_path):
             google_id=f"p0-12-student-{uuid.uuid4().hex}",
             role=UserRole.STUDENT,
             admission_status=AdmissionStatus.DOCUMENTS_UPLOADED,
+            department="Computer Science",
         )
         session.add(admin)
         session.add(coordinator)
@@ -118,7 +120,7 @@ async def accounts(tmp_path):
             file_size_bytes=source.stat().st_size,
             document_type="aadhaar",
             document_type_display="Aadhaar Card",
-            status=DocumentStatus.EXTRACTION_COMPLETED,
+            status=DocumentStatus.VERIFIED,
         )
         session.add(doc)
         await session.commit()
