@@ -1,23 +1,18 @@
-/* Design tokens – curated HSL palette */
+/**
+ * Saarthi Institutional Design Tokens
+ *
+ * Adheres to creative-design/frontend-design principles:
+ * 1. Deep Academic Navy (#0F1E36): Institutional authority, high contrast
+ * 2. Institutional Cobalt (#1D4ED8): Primary interaction and focus anchor
+ * 3. Crisp Slate Surface (#F8FAFC): High-legibility paper canvas
+ * 4. Verification Emerald (#059669): Certified/verified document state
+ * 5. Discrepancy Amber (#D97706): Audit warning and field mismatch flag
+ */
 :root {
-  /* Primary palette */
-  --color-primary-h: 220;   /* blue */
-  --color-primary-s: 70%;
-  --color-primary-l: 55%;
-  --color-primary: hsl(var(--color-primary-h), var(--color-primary-s), var(--color-primary-l));
-  --color-primary-foreground: hsl(var(--color-primary-h), 80%, 95%);
-
-  /* Accent palette */
-  --color-accent-h: 340;   /* pink/red */
-  --color-accent-s: 70%;
-  --color-accent-l: 55%;
-  --color-accent: hsl(var(--color-accent-h), var(--color-accent-s), var(--color-accent-l));
-  --color-accent-foreground: hsl(var(--color-accent-h), 80%, 95%);
-
-  /* Neutral palette */
-  --color-muted-h: 210;
-  --color-muted-s: 15%;
-  --color-muted-l: 20%;
-  --color-muted: hsl(var(--color-muted-h), var(--color-muted-s), var(--color-muted-l));
-  --color-muted-foreground: hsl(var(--color-muted-h), 10%, 70%);
+  --color-saarthi-navy: #0F1E36;
+  --color-saarthi-cobalt: #1D4ED8;
+  --color-saarthi-surface: #F8FAFC;
+  --color-saarthi-surface-elevated: #FFFFFF;
+  --color-saarthi-verified: #059669;
+  --color-saarthi-flag: #D97706;
 }
