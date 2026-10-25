@@ -219,10 +219,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W5-07 evidence:** `pytest test_chat_benchmark.py -v` → 1 passed; full combined Wave 5 pytest suite (10 test suites, 32 tests) → 32 passed; `python test_agents.py -v` → all passed; `python test_pymupdf_capability.py` → 6/6 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Executed chat performance benchmark script `backend/scripts/benchmark_chat.py` across 12 diverse queries: cold p50 23.94 ms / p95 43.97 ms, warm uncached p50 27.52 ms / p95 38.91 ms, and cached repeat query latency **p50 0.01 ms / p95 0.01 ms / p99 0.06 ms** (drastically exceeding the ≤50 ms target SLA). Uncached fallback response caching guarantees fast responses during outages and prevents server connection starvation. Raw benchmark logged to `docs/perf/w5-07-chat-benchmark.json` and documented in `docs/PERF_LOG.md`. Wave 5 exit gate verified and complete.
 
-### Wave 6 — Correctness and data integrity (7/10)
+### Wave 6 — Correctness and data integrity (8/10)
 - [x] W6-01 Coordinator department scope · [x] W6-02 Approval state machine · [x] W6-03 Per-document re-upload
 - [x] W6-04 Interview validation/notifications · [x] W6-05 Fee unit/surface consolidation · [x] W6-06 Task job + overdue
-- [x] W6-07 Notification fan-out · [ ] W6-08 RAG threshold/no-answer · [ ] W6-09 OCR defects
+- [x] W6-07 Notification fan-out · [x] W6-08 RAG threshold/no-answer · [ ] W6-09 OCR defects
 - [ ] W6-10 Perceptual dedup decision
 
 > **W6-01 evidence:** `pytest test_coordinator_department.py -v` → 5 passed; `ruff check` on modified files → 0 errors. Created Alembic migration `20261024_0015_users_department.py` adding nullable `department VARCHAR(100)` and index `ix_users_department` on `users`. Added `department` field to `User` model, schemas (`UserCreate`, `UserRead`, `UserUpdate`), and `dev_seed.py`. Scoped coordinator endpoints (`/coordinator/dashboard`, `/coordinator/students`, `/coordinator/interviews`) strictly by `User.department == _coordinator.department`. Replaced `asyncio.gather` in `/coordinator/dashboard` with a single session-safe conditional aggregate query. Added Department column to `frontend/app/coordinator/students/page.js`.
@@ -238,6 +238,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **W6-06 evidence:** `pytest test_task_periodic_update.py -v` → 3 passed; `pytest test_admin_router.py test_sysadmin_router.py -v` → 5 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Made `GET /tasks/my-tasks` and `GET /tasks/my-progress` strictly read-only by removing mutating `auto_update_user_tasks` calls. Implemented deadline sweep transitioning uncompleted past-deadline tasks to `TaskStatus.OVERDUE`. Implemented `sweep_all_user_tasks` and wired it into FastAPI lifespan in `app/main.py` as a periodic background task with graceful shutdown cancellation. Added `GET /mentor/students/{id}/tasks` endpoint with assignment validation, returning read-only `List[UserTaskWithDetails]`. Added read-only Tasks tab to `frontend/app/mentor/students/[id]/page.js`.
 >
 > **W6-07 evidence:** `pytest test_notification_fanout.py -v` → 3 passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `npm run lint` → 0 errors; `npm run check:routes` → OK; `ruff check` on modified backend files → 0 errors. Replaced sequential ORM `session.add()` per-recipient loop in `NotificationService.create_many` with bulk INSERT ... RETURNING statements chunked at batch_size=1000, creating 1,000 notifications in a single bulk insert statement with 0 per-row commits. Added `NotificationService.get_user_ids_for_roles` querying all requested roles in a single SQL query (`User.role.in_(roles)`). Implemented `emit_notifications_chunked` in `app/socket/manager.py` using `asyncio.gather` in concurrent batches of 50. Updated `POST /notifications/announce` to deduplicate recipients, bulk-insert notifications in one transaction, commit once, and dispatch chunked socket emits via FastAPI `BackgroundTasks`.
+>
+> **W6-08 evidence:** `pytest test_rag_threshold.py -v` → 4 passed; full RAG regression (`test_rag_cache.py`, `test_rag_failures.py`, `test_chat_clean_contract.py`) → 9 passed; `python test_agents.py` → all passed; fast gates (`test_admin_router.py`, `test_sysadmin_router.py`) → 5 passed; `npm run check:routes` → OK; `ruff check` on modified files → 0 errors. Configured `RAG_MIN_RELEVANCE_SCORE = 0.25` in `Settings`. Enforced relevance floor filtering in `RAGService.query`: documents with similarity score below 0.25 are discarded. When no candidates meet the floor, the service returns empty `sources: []`, `context_used: 0`, `fallback: True`, and an honest "not found" response (`"I could not find relevant information about this in the knowledge base..."`), eliminating hallucinated/bad citations. Documented `POST /api/v1/chat/direct` in OpenAPI metadata with explicit debug-only summary and description, confirming zero usage in frontend UI.
 
 ### Hardening (0/8)
 - [ ] H-01 CI · [ ] H-02 Sentry + JSON logs · [ ] H-03 Load tests · [ ] H-04 Security pass
@@ -249,7 +251,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Wave 6 — Correctness and data integrity**: W6-08 RAG threshold/no-answer, W6-09 OCR defects, W6-10 Perceptual dedup decision.
+1. **Wave 6 — Correctness and data integrity**: W6-09 OCR defects, W6-10 Perceptual dedup decision.
 
 
 

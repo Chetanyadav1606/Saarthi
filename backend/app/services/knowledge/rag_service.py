@@ -22,9 +22,11 @@ from app.services.knowledge.vector_store import vector_store
 from app.database import async_session
 from app.models.document import Document
 from sqlmodel import select
+from app.config import get_settings
 from app.services.extraction.document_classifier import document_checklist
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 
 class RAGQueryCache:
@@ -343,7 +345,12 @@ class RAGService:
         if category and category.lower() in FALLBACK_RESPONSES:
             return FALLBACK_RESPONSES[category.lower()]
 
-        return FALLBACK_RESPONSES["general"]
+        # Rule A-25: For queries with low relevance or absent from the knowledge base,
+        # return a clear "not found" response instead of a low-score citation or generic blurb.
+        return (
+            "I could not find relevant information about this in the knowledge base. "
+            "Please browse the Knowledge Base section, contact the admission office, or raise a support ticket."
+        )
 
     async def query(
         self,
@@ -403,24 +410,25 @@ class RAGService:
                 category_filter=category,
             )
 
+            min_floor = getattr(settings, "RAG_MIN_RELEVANCE_SCORE", 0.25)
             if results and results.get("documents"):
-                for i, (doc, metadata, distance) in enumerate(
-                    zip(
-                        results["documents"][0],
-                        results["metadatas"][0],
-                        results["distances"][0],
-                    )
+                for doc, metadata, distance in zip(
+                    results["documents"][0],
+                    results["metadatas"][0],
+                    results["distances"][0],
                 ):
-                    context_parts.append(
-                        f"[Source {i + 1}] (Category: {metadata.get('category', 'N/A')})\n"
-                        f"Q: {metadata.get('question', 'N/A')}\n"
-                        f"A: {doc}"
-                    )
-                    sources.append({
-                        "question": metadata.get("question", ""),
-                        "category": metadata.get("category", ""),
-                        "relevance_score": round(1 - distance, 3) if distance else 0,
-                    })
+                    score = round(1 - distance, 3) if distance is not None else 0
+                    if score >= min_floor:
+                        context_parts.append(
+                            f"[Source {len(sources) + 1}] (Category: {metadata.get('category', 'N/A')})\n"
+                            f"Q: {metadata.get('question', 'N/A')}\n"
+                            f"A: {doc}"
+                        )
+                        sources.append({
+                            "question": metadata.get("question", ""),
+                            "category": metadata.get("category", ""),
+                            "relevance_score": score,
+                        })
         except Exception as exc:
             self.retrieval_failures_count += 1
             self.last_failure_reason = str(exc)
@@ -441,6 +449,7 @@ class RAGService:
                 "answer": answer,
                 "sources": sources,
                 "context_used": len(sources),
+                "fallback": False,
             }
 
         base_answer = self._build_fallback_answer(question, category)

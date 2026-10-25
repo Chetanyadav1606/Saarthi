@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL_NAME: str = "nomic-embed-text"
     VECTOR_CHUNK_SIZE: int = 1000
     VECTOR_CHUNK_OVERLAP: int = 200
+    # Minimum relevance score floor for RAG retrieval (Rule A-25).
+    # Results below this threshold return a fallback "not found" response instead of low-score citations.
+    RAG_MIN_RELEVANCE_SCORE: float = 0.25
 
     # --- OCR & Extraction (Two-Stage Pipeline) ---
     TESSERACT_PATH: Optional[str] = None

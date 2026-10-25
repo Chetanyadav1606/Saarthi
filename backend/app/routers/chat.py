@@ -202,15 +202,23 @@ def _get_suggested_next_steps(user: User) -> list:
     ])
 
 
-@router.post("/direct", response_model=ChatResponse)
+@router.post(
+    "/direct",
+    response_model=ChatResponse,
+    summary="Direct RAG (Debug Only)",
+    description=(
+        "Debug-only endpoint excluded from the product contract and frontend (Rule A-26). "
+        "Directly queries the RAG pipeline bypassing the multi-agent supervisor."
+    ),
+)
 async def chat_direct_rag(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Bypass the multi-agent system and chat directly with the RAG pipeline.
-    Useful for testing or when you only need FAQ-style answers.
+    Debug-only endpoint: Bypass the multi-agent system and chat directly with the RAG pipeline.
+    Excluded from the product contract and the frontend.
     """
     result = await rag_service.query(
         question=request.message,
