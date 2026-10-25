@@ -59,23 +59,36 @@ function CoordinatorStudentsContent() {
   }
 
   return (
-      <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Department Students</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Students assigned to your department</p>
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
+            Department Candidate Registry
+          </h1>
+          <p className="text-sm text-muted-foreground font-sans">
+            Allocated candidate cohort, Centralized Admission Process (CAP) status, and lifecycle progression
+          </p>
+        </div>
+        <Badge variant="secondary" className="font-mono text-xs px-3 py-1 self-start sm:self-auto">
+          {students.length} Candidates Enlisted
+        </Badge>
       </div>
-      <Card>
-        <CardHeader><CardTitle>All Students</CardTitle></CardHeader>
+
+      <Card className="border-border shadow-xs">
+        <CardHeader className="pb-3 border-b border-border/50">
+          <CardTitle className="text-base font-display font-semibold">Cohort Roster</CardTitle>
+        </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b bg-slate-50 dark:bg-slate-800/50">
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Name</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Email</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Department</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Status</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Stage</th>
+                <tr className="border-b border-border bg-muted/40">
+                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Candidate Identity</th>
+                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Email Contact</th>
+                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Department Branch</th>
+                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">CAP Status</th>
+                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Progression Stage</th>
                 </tr>
               </thead>
               <tbody>
@@ -92,24 +105,35 @@ function CoordinatorStudentsContent() {
                 )}
                 {error && (
                   <tr>
-                    <td colSpan={5} className="py-8 text-center text-red-500">{error}</td>
+                    <td colSpan={5} className="py-8 text-center text-xs text-destructive">{error}</td>
                   </tr>
                 )}
                 {!loading && !error && students.map((s) => {
                   const st = getAdmissionStatus(s)
                   return (
-                  <tr key={s.id} className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-3 px-4 text-slate-900 dark:text-white font-medium">{s.full_name || s.email}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{s.email}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400 font-medium">{s.department || 'Unassigned'}</td>
+                  <tr key={s.id} className="border-b border-border/40 hover:bg-accent/40 transition-colors">
                     <td className="py-3 px-4">
-                      <Badge variant={statusMap[st] || 'secondary'}>{st ? st.replace(/_/g, ' ') : '-'}</Badge>
+                      <div className="flex items-center gap-3">
+                        <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold font-mono text-xs">
+                          {(s.full_name || s.email || '?')[0].toUpperCase()}
+                        </div>
+                        <span className="text-xs font-semibold text-foreground">{s.full_name || s.email}</span>
+                      </div>
                     </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400 capitalize">{s.stage || '-'}</td>
+                    <td className="py-3 px-4 text-xs font-mono text-muted-foreground">{s.email}</td>
+                    <td className="py-3 px-4 text-xs font-medium text-foreground">{s.department || 'General Technology'}</td>
+                    <td className="py-3 px-4">
+                      <Badge variant={statusMap[st] || 'secondary'} className="text-[10px] capitalize">{st ? st.replace(/_/g, ' ').toLowerCase() : '-'}</Badge>
+                    </td>
+                    <td className="py-3 px-4 text-xs text-muted-foreground capitalize">{s.stage || 'Dossier Review'}</td>
                   </tr>
                   )
                 })}
-                {!loading && !error && students.length === 0 && <tr><td colSpan={5} className="py-8 text-center text-slate-500">No students found</td></tr>}
+                {!loading && !error && students.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-12 text-center text-xs text-muted-foreground">No candidate records found for this department filter</td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
