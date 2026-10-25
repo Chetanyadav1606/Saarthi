@@ -74,15 +74,15 @@ const REQUIRED_DOCS = [
 ]
 
 const STATUS_CONFIG = {
-  waiting_for_upload: { label: 'Waiting For Upload', color: 'text-slate-500 bg-slate-100 dark:bg-slate-500/10', icon: Clock, pulse: false },
-  uploaded: { label: 'Uploaded', color: 'text-blue-600 bg-blue-100 dark:bg-blue-500/10', icon: Upload, pulse: false },
-  ready: { label: 'Ready', color: 'text-cyan-600 bg-cyan-100 dark:bg-cyan-500/10', icon: CheckCircle, pulse: false },
-  processing: { label: 'Processing', color: 'text-amber-600 bg-amber-100 dark:bg-amber-500/10', icon: Loader2, pulse: true },
-  ocr_completed: { label: 'OCR Completed', color: 'text-indigo-600 bg-indigo-100 dark:bg-indigo-500/10', icon: FileText, pulse: false },
-  extraction_completed: { label: 'Extraction Completed', color: 'text-emerald-600 bg-emerald-100 dark:bg-emerald-500/10', icon: Sparkles, pulse: false },
-  failed: { label: 'Failed', color: 'text-red-600 bg-red-100 dark:bg-red-500/10', icon: XCircle, pulse: false },
-  verified: { label: 'Verified', color: 'text-emerald-600 bg-emerald-100 dark:bg-emerald-500/10', icon: CheckCircle, pulse: false },
-  rejected: { label: 'Rejected', color: 'text-red-600 bg-red-100 dark:bg-red-500/10', icon: XCircle, pulse: false },
+  waiting_for_upload: { label: 'Awaiting Upload', color: 'text-muted-foreground bg-muted border border-border', icon: Clock, pulse: false },
+  uploaded: { label: 'Uploaded (Pending Scrutiny)', color: 'text-primary bg-primary/10 border border-primary/20', icon: Upload, pulse: false },
+  ready: { label: 'Scrutiny Ready', color: 'text-cyan-700 dark:text-cyan-300 bg-cyan-500/10 border border-cyan-500/20', icon: CheckCircle, pulse: false },
+  processing: { label: 'OCR Processing', color: 'text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/20', icon: Loader2, pulse: true },
+  ocr_completed: { label: 'OCR Completed', color: 'text-primary bg-primary/10 border border-primary/20', icon: FileText, pulse: false },
+  extraction_completed: { label: 'Extraction Completed', color: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20', icon: Sparkles, pulse: false },
+  failed: { label: 'Extraction Failed', color: 'text-destructive bg-destructive/10 border border-destructive/20', icon: XCircle, pulse: false },
+  verified: { label: 'Officially Verified', color: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 font-semibold', icon: CheckCircle, pulse: false },
+  rejected: { label: 'Action Required / Rejected', color: 'text-destructive bg-destructive/10 border border-destructive/20 font-semibold', icon: XCircle, pulse: false },
 }
 
 const DOC_TYPE_OPTIONS = [
@@ -492,18 +492,18 @@ function UploadStep({
   return (
     <div className="space-y-6">
       {/* Progress Bar */}
-      <Card className="border-dashed border-2 border-indigo-200 dark:border-indigo-800/50 bg-card">
+      <Card className="border border-border bg-card shadow-sm">
         <CardContent className="p-5">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-indigo-500" />
-              <span className="text-sm font-semibold text-foreground">Upload Progress</span>
+              <Sparkles className="w-4 h-4 text-primary" />
+              <span className="text-sm font-semibold text-foreground">Scrutiny Intake Progress</span>
             </div>
-            <span className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
-              {uploadedCount} / {REQUIRED_DOCS.length}
+            <span className="text-sm font-bold font-display text-foreground">
+              {uploadedCount} / {REQUIRED_DOCS.length} Uploaded
             </span>
           </div>
-          <div className="w-full h-3 rounded-full bg-indigo-100 dark:bg-indigo-900/30 overflow-hidden">
+          <div className="w-full h-2.5 rounded-full bg-muted overflow-hidden">
             <motion.div
               className="h-full rounded-full bg-primary"
               initial={{ width: 0 }}
@@ -543,12 +543,12 @@ function UploadStep({
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: REQUIRED_DOCS.indexOf(docDef) * 0.05 }}
             >
-              <Card className={`relative overflow-hidden transition-all duration-300 hover:shadow-lg hover:shadow-indigo-500/5 group ${
-                uploadedDoc ? 'border-emerald-200 dark:border-emerald-800/50' : 'border-border hover:border-indigo-300 dark:hover:border-indigo-700'
+              <Card className={`relative overflow-hidden transition-colors duration-150 group ${
+                uploadedDoc ? 'border-emerald-500/30' : 'border-border hover:border-primary/40'
               }`}>
                 {/* Gradient accent at top */}
                 <div className={`h-1 ${uploadedDoc
-                  ? 'bg-primary'
+                  ? 'bg-emerald-500'
                   : 'bg-muted'
                 }`} />
 
@@ -556,12 +556,12 @@ function UploadStep({
                   {/* Header */}
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-3">
-                      <div className={`h-10 w-10 rounded-xl flex items-center justify-center ${
+                      <div className={`h-10 w-10 rounded-xl flex items-center justify-center border ${
                         uploadedDoc
-                          ? 'bg-emerald-100 dark:bg-emerald-900/30'
-                          : 'bg-accent'
+                          ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                          : 'bg-muted text-muted-foreground border-border'
                       }`}>
-                        <DocIcon className={`w-5 h-5 ${uploadedDoc ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground'}`} />
+                        <DocIcon className="w-5 h-5" />
                       </div>
                       <div>
                         <h3 className="text-sm font-semibold text-foreground">{docDef.label}</h3>
@@ -603,17 +603,17 @@ function UploadStep({
 
                   {/* Real-time Progress Bar & Stage Indicator */}
                   {isProcessing && (
-                    <div className="space-y-1.5 p-2.5 rounded-lg bg-indigo-50/60 dark:bg-indigo-950/20 border border-indigo-200/60 dark:border-indigo-800/40">
+                    <div className="space-y-1.5 p-2.5 rounded-lg bg-primary/5 border border-primary/20">
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-medium text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5">
-                          <Loader2 className="w-3 h-3 animate-spin text-indigo-500" />
+                        <span className="font-medium text-primary flex items-center gap-1.5">
+                          <Loader2 className="w-3 h-3 animate-spin text-primary" />
                           {STAGE_LABELS[docProg?.stage] || 'Processing...'}
                         </span>
-                        <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+                        <span className="font-mono font-semibold text-primary">
                           {docProg?.progress ?? 20}%
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                         <motion.div
                           className="h-full rounded-full bg-primary"
                           initial={{ width: 0 }}
@@ -768,9 +768,9 @@ function UploadStep({
       </div>
 
       {/* Start Extraction Button */}
-      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-2xl bg-card border border-border">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-5 rounded-xl bg-card border border-border shadow-sm">
         <div className="flex items-center gap-3">
-          <Zap className={`w-5 h-5 ${uploadedCount > 0 ? 'text-indigo-500' : 'text-muted-foreground'}`} />
+          <Zap className={`w-5 h-5 ${uploadedCount > 0 ? 'text-primary' : 'text-muted-foreground'}`} />
           <div>
             <p className="text-sm font-semibold text-foreground">
               {allDocsExtracted ? 'Extraction Complete!' : uploadedCount > 0 ? 'Ready to Extract' : 'No Documents Uploaded'}
@@ -791,13 +791,13 @@ function UploadStep({
           <Button
             onClick={handleStartExtraction}
             disabled={uploadedCount === 0 || extracting}
-            className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 shadow-lg shadow-primary/20"
+            className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 font-medium shadow-sm"
           >
             {extracting ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <Zap className="w-4 h-4 mr-2" />}
             {extracting ? 'Processing...' : 'Start Extraction'}
           </Button>
-          <Button onClick={onNextStep} disabled={!allDocsExtracted} className="bg-primary text-primary-foreground px-6">
-            <ArrowRight className="w-4 h-4 mr-2" />
+          <Button onClick={onNextStep} disabled={!allDocsExtracted} className="bg-emerald-600 hover:bg-emerald-700 text-white px-6 font-medium">
+            <FileCheck className="w-4 h-4 mr-2" />
             Review & Verify
           </Button>
         </div>
@@ -824,10 +824,10 @@ function UploadStep({
 
       {/* Extraction Results */}
       {extractionResults && (
-        <Card className="border-indigo-200 dark:border-indigo-800/50">
+        <Card className="border border-border">
           <CardContent className="p-4">
             <div className="flex items-center gap-2 mb-3">
-              <Sparkles className="w-4 h-4 text-indigo-500" />
+              <Sparkles className="w-4 h-4 text-primary" />
               <span className="text-sm font-semibold">Extraction Results</span>
             </div>
             <div className="grid grid-cols-3 gap-3 text-center">
@@ -913,10 +913,10 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
 
   return (
     <div className="space-y-6">
-      <Card className="bg-card border-indigo-200/50 dark:border-indigo-800/50">
+      <Card className="bg-card border border-border">
         <CardContent className="p-5">
           <div className="flex items-center gap-3">
-            <FileCheck className="w-5 h-5 text-indigo-500" />
+            <FileCheck className="w-5 h-5 text-primary" />
             <div>
               <h3 className="text-sm font-semibold text-foreground">Review Extracted Information</h3>
               <p className="text-xs text-muted-foreground mt-0.5">
@@ -987,7 +987,7 @@ function ReviewStep({ docs, editedFields, handleFieldChange, onNextStep }) {
                 <CardHeader className="pb-3">
                   <div className="flex items-center gap-3">
                     <div className="h-9 w-9 rounded-xl bg-accent flex items-center justify-center">
-                      <DocIcon className="w-4.5 h-4.5 text-indigo-600 dark:text-indigo-400" />
+                      <DocIcon className="w-4.5 h-4.5 text-primary" />
                     </div>
                     <div>
                       <CardTitle className="text-base">{docDef?.label || doc.document_type_display || doc.document_type}</CardTitle>
@@ -1174,7 +1174,7 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
       {profileLoading ? (
         <Card>
           <CardContent className="py-16 text-center">
-            <Loader2 className="w-8 h-8 animate-spin text-indigo-500 mx-auto mb-3" />
+            <Loader2 className="w-8 h-8 animate-spin text-primary mx-auto mb-3" />
             <p className="text-sm font-medium text-foreground">Generating profile...</p>
           </CardContent>
         </Card>
@@ -1276,7 +1276,7 @@ function SubmitStep({ profile, profileLoading, onRegenerate }) {
                 className="mt-2 inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
                 onClick={() => router.push('/admission')}
               >
-                Open application form <ArrowRight className="w-3 h-3" />
+                Open Application Dossier
               </button>
             </div>
           )}
