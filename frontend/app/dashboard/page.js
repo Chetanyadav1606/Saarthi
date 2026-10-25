@@ -114,7 +114,12 @@ function StudentDashboardContent({ initialData = null }) {
     setMessages((prev) => [...prev, { role: 'user', content: query }])
 
     try {
-      const result = await admissionApi.assistantChat(query)
+      const activeField = FIELD_ORDER[currentFieldIndex]
+      const result = await admissionApi.assistantChat(
+        query,
+        activeField?.question,
+        activeField?.key
+      )
       const updated = result.application
 
       if (result.fields_updated?.length) {

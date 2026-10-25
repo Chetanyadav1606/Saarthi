@@ -1,21 +1,29 @@
 """
 Agentic co-filling of the structured admission application.
-Uses heuristic/regex extraction only — no LLM/Ollama dependency.
+Hybrid Two-Tier Extraction:
+- Tier 1: Local AI parsing via Ollama (qwen2.5:1.5b) with schema guardrails.
+- Tier 2: Enhanced deterministic regex & domain taxonomy fallback.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import re
 from datetime import date, datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.config import get_settings
 from app.models.admission_application import AdmissionApplication
 from app.models.user import User
 from app.models.document import Document, DocumentStatus
 from app.services.extraction.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
+
+logger = logging.getLogger("saarthi.admission_assistant")
 
 APPLICATION_STRING_FIELDS: Tuple[str, ...] = (
     "full_name",
@@ -48,11 +56,192 @@ APPLICATION_STRING_FIELDS: Tuple[str, ...] = (
 )
 
 
-def _heuristic_fields(message: str) -> Dict[str, str]:
-    """Extract structured fields from natural language using enhanced regex patterns."""
+BRANCH_PATTERNS = [
+    (r"\b(?:computer(?:\s+engineering|\s+science)?|cse|it|information\s+technology)\b", "Computer Engineering"),
+    (r"\b(?:artificial\s+intelligence(?:\s+and\s+machine\s+learning)?|ai\s*(?:&|and)\s*ml|aiml|machine\s+learning)\b", "Artificial Intelligence & Machine Learning"),
+    (r"\b(?:mechanical(?:\s+engineering)?|mech)\b", "Mechanical Engineering"),
+    (r"\b(?:civil(?:\s+engineering)?)\b", "Civil Engineering"),
+    (r"\b(?:electrical(?:\s+engineering)?|ee)\b", "Electrical Engineering"),
+    (r"\b(?:electronics(?:\s+and\s+telecommunication)?|entc|extc|ece)\b", "Electronics & Telecommunication"),
+    (r"\b(?:data\s+science)\b", "Data Science"),
+    (r"\b(?:robotics|automation)\b", "Robotics & Automation"),
+]
+
+
+def _validate_and_sanitize_fields(raw: Dict[str, Any]) -> Dict[str, str]:
+    """Strict guardrail validator ensuring AI never saves invalid formats or hallucinated fields."""
     out: Dict[str, str] = {}
 
-    # Name extraction - multiple patterns
+    # String fields with null/noise protection
+    for key in ("full_name", "program_choice", "previous_institution", "state", "guardian_name", "board_10", "board_12"):
+        val = raw.get(key)
+        if val and isinstance(val, str) and val.strip().lower() not in ("null", "none", "", "n/a", "undefined"):
+            out[key] = val.strip()
+
+    # City: strict blacklist check to kill hallucinated phrases (e.g. "e in branch")
+    city = raw.get("city")
+    if city and isinstance(city, str):
+        c_clean = city.strip()
+        noise_words = {"null", "none", "n/a", "undefined", "branch", "update", "college", "school", "home", "e in branch", "in branch"}
+        if c_clean.lower() not in noise_words and len(c_clean) >= 2:
+            out["city"] = c_clean.title()
+
+    # Percentages: strict float range 35.0 - 100.0
+    for key in ("percentage_10", "percentage_12"):
+        val = raw.get(key)
+        if val is not None:
+            val_str = str(val).replace("%", "").strip()
+            try:
+                num = float(val_str)
+                if 35.0 <= num <= 100.0:
+                    out[key] = f"{num:.2f}".rstrip("0").rstrip(".") if num.is_integer() else f"{num:.2f}"
+            except ValueError:
+                pass
+
+    # Phone numbers: must have 8-15 digits
+    for key in ("phone", "guardian_phone"):
+        val = raw.get(key)
+        if val and isinstance(val, str):
+            digits = re.sub(r"[^\d+]", "", val.strip())
+            if len(re.sub(r"\D", "", digits)) >= 8:
+                out[key] = digits
+
+    # Email
+    email = raw.get("email")
+    if email and isinstance(email, str) and "@" in email and "." in email:
+        out["email"] = email.strip().lower()
+
+    # Postal code: 5-6 digits
+    pin = raw.get("postal_code")
+    if pin and isinstance(pin, str):
+        p_digits = re.sub(r"\D", "", pin.strip())
+        if 5 <= len(p_digits) <= 6:
+            out["postal_code"] = p_digits
+
+    return out
+
+
+async def _ai_extract_fields(
+    user_message: str,
+    last_question: Optional[str] = None,
+    active_slot: Optional[str] = None,
+) -> Dict[str, str]:
+    """
+    Tier 1: Extract candidate admission form fields using local Qwen 2.5 (qwen2.5:1.5b) via Ollama.
+    Returns dictionary of validated fields, or empty dict if Ollama fails or times out.
+    """
+    settings = get_settings()
+    model = getattr(settings, "EXTRACTOR_LLM", "qwen2.5:1.5b")
+    ollama_url = getattr(settings, "OLLAMA_BASE_URL", "http://localhost:11434")
+
+    prompt = f"""You are an accurate college admission form parser for engineering colleges in India.
+Extract information from the student's message into a valid JSON object matching this schema:
+{{
+  "full_name": string or null,
+  "email": string or null,
+  "phone": string or null,
+  "date_of_birth": string or null,
+  "program_choice": string or null,
+  "city": string or null,
+  "state": string or null,
+  "postal_code": string or null,
+  "previous_institution": string or null,
+  "board_10": string or null,
+  "percentage_10": string or null,
+  "board_12": string or null,
+  "percentage_12": string or null,
+  "guardian_name": string or null,
+  "guardian_phone": string or null
+}}
+
+Context:
+Previous question asked by assistant: "{last_question or 'None'}"
+Target field expected: "{active_slot or 'None'}"
+Student answer: "{user_message}"
+
+Rules:
+1. Return ONLY valid JSON starting with {{ and ending with }}. No markdown backticks, no comments, no explanation.
+2. If the student specifies an engineering branch (e.g. 'Computer Engineering', 'Mechanical', 'AI & ML'), set program_choice.
+3. If the student specifies a school or junior college (e.g. 'Fergusson College', 'Divine providence junior college'), set previous_institution.
+4. If a board name is mentioned: 10th/SSC boards go to board_10; 12th/HSC/Diploma boards go to board_12.
+5. If a percentage number is provided: use the context question or active slot to assign to percentage_10 or percentage_12.
+6. Do NOT extract words from the prompt like 'in branch' or 'update' as a city name.
+7. Any field not mentioned MUST be null. Never invent or hallucinate data.
+"""
+
+    payload = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "options": {
+            "temperature": 0.0,
+            "num_predict": 180,
+        },
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=4.0) as client:
+            resp = await client.post(f"{ollama_url}/api/generate", json=payload)
+            if resp.status_code != 200:
+                logger.warning(f"Ollama form extraction returned status {resp.status_code}")
+                return {}
+
+            raw_text = resp.json().get("response", "").strip()
+            clean_json = raw_text
+            if "```" in clean_json:
+                clean_json = re.sub(r"^```(?:json)?\s*", "", clean_json, flags=re.MULTILINE)
+                clean_json = re.sub(r"```\s*$", "", clean_json, flags=re.MULTILINE)
+            clean_json = clean_json.strip()
+
+            start_idx = clean_json.find("{")
+            end_idx = clean_json.rfind("}")
+            if start_idx != -1 and end_idx != -1 and end_idx > start_idx:
+                clean_json = clean_json[start_idx : end_idx + 1]
+
+            parsed = json.loads(clean_json)
+            if isinstance(parsed, dict):
+                return _validate_and_sanitize_fields(parsed)
+    except Exception as e:
+        logger.info(f"Ollama form extraction unavailable or timed out ({e}). Falling back to Tier 2 regex.")
+
+    return {}
+
+
+def _heuristic_fields(
+    message: str,
+    last_question: Optional[str] = None,
+    active_slot: Optional[str] = None,
+    app: Optional[AdmissionApplication] = None,
+) -> Dict[str, str]:
+    """
+    Tier 2 Fallback: Extract structured fields using enhanced regex and domain taxonomies.
+    Guarantees reliable extraction when AI/Ollama is offline or times out.
+    """
+    out: Dict[str, str] = {}
+    msg_clean = message.strip()
+    msg_lower = msg_clean.lower()
+
+    # 1. Direct engineering branch matching (Domain Taxonomy)
+    for pattern, canonical in BRANCH_PATTERNS:
+        if re.search(pattern, message, re.I):
+            out["program_choice"] = canonical
+            break
+
+    # Secondary branch regex
+    if "program_choice" not in out:
+        m = re.search(
+            r"(?:(?:program|course|branch|want to study|interested in|prefer|want|e\.g\.)\s*(?:is|:)?\s*)?((?:B\.Tech|B\.E\.|BTech|BSc|MTech|B\.A\.|BBA|MBA)\s*[A-Za-z0-9\s,&\-]{0,50})",
+            message, re.I,
+        )
+        if not m:
+            m = re.search(
+                r"(?:program|course|branch|want to study|interested in|prefer|want)\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s,&\-]{2,120})",
+                message, re.I,
+            )
+        if m:
+            out["program_choice"] = m.group(1).strip()
+
+    # 2. Name extraction
     m = re.search(
         r"(?:my name is|i am|i'm|this is|call me|name)\s+([A-Za-z][A-Za-z\s'.\-]{1,80})",
         message, re.I,
@@ -60,15 +249,12 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
     if m:
         out["full_name"] = m.group(1).strip().title()
 
-    # Email extraction
-    m = re.search(
-        r"([\w.+-]+@[\w.-]+\.\w+)",
-        message, re.I,
-    )
+    # 3. Email extraction
+    m = re.search(r"([\w.+-]+@[\w.-]+\.\w+)", message, re.I)
     if m:
         out["email"] = m.group(1).lower()
 
-    # Phone extraction - supports Indian and international formats
+    # 4. Phone extraction
     m = re.search(
         r"(?:(?:phone|mobile|whatsapp|call me at|contact|phone no|number|e\.g\.)\s*(?:is|:)?\s*)?(\+?\d[\d\s\-]{8,14}\d)",
         message, re.I,
@@ -76,22 +262,9 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
     if m:
         out["phone"] = re.sub(r"[\s\-]", "", m.group(1))
 
-    # Program/course/branch preference
+    # 5. Address extraction
     m = re.search(
-        r"(?:(?:program|course|branch|want to study|interested in|prefer|want|e\.g\.)\s*(?:is|:)?\s*)?((?:B\.Tech|B\.E\.|BTech|BSc|MTech|B\.A\.|BBA|MBA)\s*[A-Za-z0-9\s,&\-]{0,50})",
-        message, re.I,
-    )
-    if not m:
-        m = re.search(
-            r"(?:program|course|branch|want to study|interested in|prefer|want)\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s,&\-]{2,120})",
-            message, re.I,
-        )
-    if m:
-        out["program_choice"] = m.group(1).strip()
-
-    # Address extraction
-    m = re.search(
-        r"(?:address|residence|live at)\s*(?:is|:)?\s*([A-Za-z0-9][A-Za-z0-9\s,\-./#]{5,120})",
+        r"\b(?:address|residence|live at|residing at)\b\s*(?:is|:)?\s*([A-Za-z0-9][A-Za-z0-9\s,\-./#]{5,120})",
         message, re.I,
     )
     if m:
@@ -99,122 +272,107 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
         if len(addr) > 10:
             out["address_line1"] = addr
 
-    # City detection
+    # 6. City detection with strict word boundary to prevent "e in branch" bug
     m = re.search(
-        r"(?:city|live in|from|at)\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})",
+        r"\b(?:city|residing in|live in|located at)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})",
         message, re.I,
     )
-    if m and m.group(1).strip().lower() not in ("home", "college", "school", "work"):
-        out["city"] = m.group(1).strip().title()
+    if m:
+        candidate_city = m.group(1).strip().title()
+        if candidate_city.lower() not in ("home", "college", "school", "work", "branch", "update"):
+            out["city"] = candidate_city
 
-    # State detection
-    m = re.search(
-        r"(?:state)\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})",
-        message, re.I,
-    )
+    # Check for direct city mentions (e.g., "Pune Division" or "Mumbai")
+    if "city" not in out:
+        m_city = re.search(r"\b(pune|mumbai|nagpur|nashik|aurangabad|thane|kolhapur|solapur|amravati|nanded|delhi|bangalore|hyderabad)\b(?:\s+division)?", message, re.I)
+        if m_city:
+            out["city"] = m_city.group(1).title()
+
+    # 7. State detection
+    m = re.search(r"\b(?:state)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})", message, re.I)
     if m:
         out["state"] = m.group(1).strip().title()
 
-    # Postal code / pincode
-    m = re.search(
-        r"(?:pincode|pin code|postal|zip)\s*(?:is|:)?\s*(\d{5,6})",
-        message, re.I,
-    )
+    # 8. Postal code / pincode
+    m = re.search(r"\b(?:pincode|pin code|postal|zip)\b\s*(?:is|:)?\s*(\d{5,6})", message, re.I)
     if m:
         out["postal_code"] = m.group(1)
 
-    # Guardian/parent name
+    # 9. Guardian name & phone
     m = re.search(
-        r"(?:guardian|father|mother|parent)\s*(?:name|is|:)?\s*([A-Za-z][A-Za-z\s'.\-]{2,60})",
+        r"\b(?:guardian|father|mother|parent)\b\s*(?:name|is|:)?\s*([A-Za-z][A-Za-z\s'.\-]{2,60})",
         message, re.I,
     )
     if m:
         out["guardian_name"] = m.group(1).strip().title()
 
-    # Guardian phone
     m = re.search(
-        r"(?:father|mother|parent|guardian)\s*(?:phone|mobile|contact)\s*(?:is|:)?\s*(\+?\d[\d\s\-]{8,18}\d)",
+        r"\b(?:father|mother|parent|guardian)\b\s*(?:phone|mobile|contact)\b\s*(?:is|:)?\s*(\+?\d[\d\s\-]{8,18}\d)",
         message, re.I,
     )
     if m:
         out["guardian_phone"] = re.sub(r"[\s\-]", "", m.group(1))
 
-    # 10th board
-    m = re.search(
-        r"(?:10th|10|ssc|matric)\s*(?:board)\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})",
+    # 10. Previous Institution (Prefix + Suffix matching)
+    # Suffix match: e.g. "Divine providence junior college", "Fergusson College", "St. Xavier's High School"
+    m_inst = re.search(
+        r"\b([A-Za-z0-9\s'.\-]{3,60}\s+(?:junior\s+college|college|high\s+school|school|polytechnic|vidyalaya|academy))\b",
         message, re.I,
     )
-    if m:
-        out["board_10"] = m.group(1).strip().upper()
+    if m_inst:
+        out["previous_institution"] = m_inst.group(1).strip().title()
+    else:
+        m = re.search(
+            r"\b(?:school|college|institution|studied at|from)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s'.\-]{3,80})",
+            message, re.I,
+        )
+        if m:
+            val = m.group(1).strip()
+            if val.lower() not in ("home", "school", "college", "city", "branch") and len(val) > 5:
+                out["previous_institution"] = val.title()
 
-    # 12th board
-    m = re.search(
-        r"(?:12th|12|hsc|intermediate)\s*(?:board)\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})",
-        message, re.I,
-    )
-    if m:
+    # 11. Boards (Standalone and labeled)
+    # 12th Board
+    if re.search(r"\b(?:hsc(?:\s+board)?|12th\s+board|intermediate|state\s+board\s+12)\b", message, re.I):
+        out["board_12"] = "Maharashtra State Board (HSC)" if "state" in msg_lower or "hsc" in msg_lower else "HSC"
+    elif re.search(r"\b(?:12th|12|hsc|intermediate)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I):
+        m = re.search(r"\b(?:12th|12|hsc|intermediate)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I)
         out["board_12"] = m.group(1).strip().upper()
 
-    # CET/JEE score/percentile
-    m = re.search(
-        r"(?:cet|jee|percentile)\s*(?:score|rank|percentile)?\s*(?:is|:)?\s*(\d{2}(?:\.\d+)?)",
-        message, re.I,
-    )
-    if m:
-        out.setdefault("extracurriculars", "")
-        score_info = f"CET/JEE Score: {m.group(1)}"
-        if out["extracurriculars"]:
-            out["extracurriculars"] += f"; {score_info}"
+    # 10th Board
+    if re.search(r"\b(?:ssc(?:\s+board)?|10th\s+board|matric|state\s+board\s+10)\b", message, re.I):
+        out["board_10"] = "Maharashtra State Board (SSC)" if "state" in msg_lower or "ssc" in msg_lower else "SSC"
+    elif re.search(r"\b(?:10th|10|ssc|matric)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I):
+        m = re.search(r"\b(?:10th|10|ssc|matric)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I)
+        out["board_10"] = m.group(1).strip().upper()
+
+    # CBSE / ICSE board attribution based on active slot
+    if re.search(r"\b(?:cbse)\b", message, re.I):
+        if active_slot == "board_10" or "10" in message:
+            out["board_10"] = "CBSE"
         else:
-            out["extracurriculars"] = score_info
+            out["board_12"] = "CBSE"
 
-    # 10th percentage - supports "I scored 85% in 10th" pattern
-    m = re.search(
-        r"(?:10th|10|ssc|matric|class x)\s*(?:percentage|marks|score|%)\s*(?:is|:)?\s*(\d{2}(?:\.\d+)?)",
-        message, re.I,
-    )
-    if not m:
-        m = re.search(
-            r"(?:scored|got|secured)\s*(\d{2}(?:\.\d+)?)\s*(?:%|per cent|percent)\s*(?:in\s+)?(?:10th|10|ssc|matric)",
-            message, re.I,
-        )
-    if not m:
-        m = re.search(r"(?:e\.g\.\s*)?(\d{2}(?:\.\d+)?)\s*(?:%|percent)", message, re.I)
-        if m and "12" not in message and "12th" not in message: # only if it doesn't clearly say 12th
-            # Will be overwritten by 12th if 10th was already extracted or if it's explicitly 12th below
-            out["percentage_10"] = m.group(1)
+    # 12. Percentages (Standalone decimals like "77.80" or "85%")
+    pct_m = re.search(r"\b([3-9]\d(?:\.\d{1,2})?|100(?:\.0{1,2})?)\s*%?\b", message)
+    if pct_m:
+        raw_num = pct_m.group(1)
+        # Check explicit label first
+        if re.search(r"\b(?:12th|12|hsc|intermediate)\b", message, re.I):
+            out["percentage_12"] = raw_num
+        elif re.search(r"\b(?:10th|10|ssc|matric)\b", message, re.I):
+            out["percentage_10"] = raw_num
+        elif active_slot == "percentage_12":
+            out["percentage_12"] = raw_num
+        elif active_slot == "percentage_10":
+            out["percentage_10"] = raw_num
+        elif app and getattr(app, "percentage_10", None) and not getattr(app, "percentage_12", None):
+            out["percentage_12"] = raw_num
+        else:
+            # Default to 10th unless 10th is already present
+            out["percentage_10"] = raw_num
 
-    if m and "percentage_10" not in out:
-        out["percentage_10"] = m.group(1)
-
-    # 12th percentage
-    m = re.search(
-        r"(?:12th|12|hsc|intermediate|class xii)\s*(?:percentage|marks|score|%)\s*(?:is|:)?\s*(\d{2}(?:\.\d+)?)",
-        message, re.I,
-    )
-    if not m:
-        m = re.search(
-            r"(?:scored|got|secured)\s*(\d{2}(?:\.\d+)?)\s*(?:%|per cent|percent)\s*(?:in\s+)?(?:12th|12|hsc|intermediate)",
-            message, re.I,
-        )
-    if m:
-        out["percentage_12"] = m.group(1)
-        if "percentage_10" in out and out["percentage_10"] == out["percentage_12"]:
-            # If standalone percentage was caught by 10th but it's actually explicitly 12th, remove it from 10th
-            if "10" not in message and "10th" not in message:
-                del out["percentage_10"]
-
-    # Previous institution / school name
-    m = re.search(
-        r"(?:school|college|institution|studied at|from)\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s'.\-]{3,80})",
-        message, re.I,
-    )
-    if m:
-        val = m.group(1).strip()
-        if val.lower() not in ("home", "school", "college", "city") and len(val) > 5:
-            out["previous_institution"] = val
-
-    # Date of birth
+    # 13. Date of birth
     m = re.search(
         r"(?:(?:dob|date of birth|birth date|born|e\.g\.)\s*(?:is|:)?\s*)?(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})",
         message, re.I,
@@ -222,7 +380,7 @@ def _heuristic_fields(message: str) -> Dict[str, str]:
     if m:
         out["date_of_birth"] = m.group(1).strip()
 
-    return out
+    return _validate_and_sanitize_fields(out)
 
 
 def _parse_dob(val: str) -> Optional[date]:
@@ -496,11 +654,26 @@ def _generate_assistant_reply(
     changed: List[str],
     application: AdmissionApplication,
     user_message: str,
+    last_question: Optional[str] = None,
+    active_slot: Optional[str] = None,
 ) -> str:
     """Generate a contextual reply with eligibility insights based on what fields were updated."""
     msg_lower = user_message.lower()
 
     if not changed:
+        if active_slot:
+            slot_prompts = {
+                "program_choice": "I'm not sure which engineering branch you prefer. Could you please specify (e.g. Computer Engineering, AI & Machine Learning, Mechanical, or Civil)?",
+                "percentage_10": "Could you please specify your 10th (SSC) aggregate percentage (e.g., 85.5% or 78)?",
+                "percentage_12": "Could you please specify your 12th (HSC) or Diploma percentage marks (e.g., 82.4% or 77.80)?",
+                "board_10": "Which board was your 10th standard from (e.g. Maharashtra State Board / SSC, CBSE, ICSE)?",
+                "board_12": "Which board was your 12th standard or Diploma from (e.g. Maharashtra State Board / HSC, CBSE, MSBTE)?",
+                "previous_institution": "Which school, junior college, or polytechnic did you attend previously?",
+                "city": "Which city or district do you currently reside in (e.g. Pune, Mumbai, Nagpur)?",
+            }
+            if active_slot in slot_prompts:
+                return slot_prompts[active_slot]
+
         missing = []
         for key in APPLICATION_STRING_FIELDS:
             v = getattr(application, key, None)
@@ -690,17 +863,42 @@ async def process_admission_turn(
     session: AsyncSession,
     user: User,
     user_message: str,
+    last_question: Optional[str] = None,
+    active_slot: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
-    Run one agentic turn: merge heuristics into DB, return payload for API/UI.
-    No LLM/Ollama used — pure regex extraction and template responses.
+    Run one agentic turn:
+    - Tier 1: Try AI extraction via local qwen2.5:1.5b with schema guardrails.
+    - Tier 2 Fallback: If AI fails or returns empty, use enhanced deterministic taxonomy & regex.
     """
     app = await get_or_create_application(session, user)
-    heuristic = _heuristic_fields(user_message)
-    changed = _apply_field_updates(app, heuristic)
+
+    # Tier 1: Local AI via qwen2.5:1.5b
+    extracted_fields = await _ai_extract_fields(
+        user_message,
+        last_question=last_question,
+        active_slot=active_slot,
+    )
+
+    # Tier 2: Enhanced deterministic regex & taxonomy fallback
+    if not extracted_fields:
+        extracted_fields = _heuristic_fields(
+            user_message,
+            last_question=last_question,
+            active_slot=active_slot,
+            app=app,
+        )
+
+    changed = _apply_field_updates(app, extracted_fields)
     session.add(app)
 
-    assistant_reply = _generate_assistant_reply(changed, app, user_message)
+    assistant_reply = _generate_assistant_reply(
+        changed,
+        app,
+        user_message,
+        last_question=last_question,
+        active_slot=active_slot,
+    )
 
     # Append document context if user is asking eligibility/admission questions
     msg_lower = user_message.lower()

@@ -293,7 +293,8 @@ export const documents = {
 export const admission = {
   getApplication: () => api.get('/admission/application'),
   patchApplication: (body) => api.patch('/admission/application', body),
-  assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
+  assistantChat: (message, last_question = null, active_slot = null) =>
+    api.post('/admission/assistant/chat', { message, last_question, active_slot }),
   autoFill: () => api.post('/admission/auto-fill'),
   applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
   verify: () => api.post('/admission/verify'),

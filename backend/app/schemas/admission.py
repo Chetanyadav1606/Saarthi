@@ -91,6 +91,8 @@ class AdmissionAssistantChatRequest(BaseModel):
     """Optional dedicated endpoint body (same as chat message)."""
 
     message: str = Field(..., min_length=1, max_length=8000)
+    last_question: Optional[str] = Field(default=None, max_length=1000)
+    active_slot: Optional[str] = Field(default=None, max_length=64)
 
 
 class AdmissionAssistantChatResponse(BaseModel):

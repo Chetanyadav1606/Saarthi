@@ -68,7 +68,13 @@ async def admission_assistant_chat(
     One conversational turn for the admission copilot (same engine as LangGraph admission node,
     callable directly for the split-pane UI without streaming).
     """
-    out = await process_admission_turn(session, current_user, body.message)
+    out = await process_admission_turn(
+        session,
+        current_user,
+        body.message,
+        last_question=body.last_question,
+        active_slot=body.active_slot,
+    )
     return AdmissionAssistantChatResponse(
         answer=out["message"],
         application=out["application"],

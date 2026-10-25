@@ -450,12 +450,14 @@ function AdmissionContent() {
     const query = chatInput.trim()
     if (!query || chatSending) return
 
+    const lastAssistantMsg = [...messages].reverse().find(m => m.role === 'assistant')?.content || null
+
     setChatInput('')
     setChatSending(true)
     setMessages(prev => [...prev, { role: 'user', content: query }])
 
     try {
-      const result = await admissionApi.assistantChat(query)
+      const result = await admissionApi.assistantChat(query, lastAssistantMsg)
       setFormData(result.application)
 
       if (result.fields_updated?.length) {
