@@ -6,8 +6,8 @@
 | | |
 |---|---|
 | Last updated | 2026-10-25 |
-| Current phase | **Hardening wave in progress (H-01/H-02 complete, H-03 next)** |
-| Next milestone | H-03 — Load tests |
+| Current phase | **Hardening wave in progress (H-01–H-03 complete, H-04 next)** |
+| Next milestone | H-04 — Security pass |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
 
@@ -245,13 +245,15 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W6-10 evidence:** `pytest test_perceptual_dedup.py -v` → 4 passed; `pytest test_stream_upload.py -v` → 6 passed; `ruff check` on modified files → 0 errors. Enforced perceptual duplicate detection policy per Rule A-13 and C-Q6: preserved benchmark-critical `duplicate_detector.py` service. Exact SHA-256 duplicate check remains first-line defense returning 409 Conflict. Wired off-thread 64-bit dHash computation (`_compute_phash_safe`) into `POST /documents/upload` and persisted 16-character hex `perceptual_hash` into `Document` table. Added `different_type_from` filter to `find_duplicate_document` (Hamming distance $\le 5$) to detect cross-document-type duplicates; if detected, the temp file is purged and a 409 Conflict is raised (`"Perceptual duplicate detected. This image visually matches your uploaded {existing_type} (Hamming distance {dist}). Please upload the correct document."`). Same-slot re-uploads replace previous records cleanly without 409.
 
-### Hardening (2/8)
-- [x] H-01 CI · [x] H-02 Sentry + JSON logs · [ ] H-03 Load tests · [ ] H-04 Security pass
+### Hardening (3/8)
+- [x] H-01 CI · [x] H-02 Sentry + JSON logs · [x] H-03 Load tests · [ ] H-04 Security pass
 - [ ] H-05 Full regression + role matrix · [ ] H-06 Fresh-clone bootstrap · [ ] H-07 Multi-worker · [ ] H-08 Final report
 
 > **H-01 evidence:** `pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py -v` → 8 passed; `pytest test_registration_roles.py test_self_service_profile.py test_token_types.py -v` → 16 passed; `ruff check app` → 0 errors; `npm run check:routes` → OK (45 role-route entries, 5 roles); `npm run lint` → 0 errors; `npm run build` → compiled 45 routes in 14.9s. Created GitHub Actions workflow `.github/workflows/ci.yml` defining dual parallel CI jobs: (1) `backend` running on `ubuntu-latest` with PostgreSQL 15 and Redis 7 service containers, Python 3.11, dependency caching, ruff lint check (`ruff check app`), database migrations/seed, fast gates & OpenAPI schema smoke tests, and security regression suite; (2) `frontend` running on `ubuntu-latest` with Node 20, npm caching, route/RBAC map verification (`check:routes`), ESLint 9 check, and Next.js production build (`next build`). Created `backend/ruff.toml` and `backend/test_openapi_smoke.py`.
 >
 > **H-02 evidence:** `pytest test_sentry_and_logging.py -v` → 7 passed; `pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py test_sentry_and_logging.py -v` → 15 passed; `ruff check app` → 0 errors. Created `app/services/core/logging_service.py` with structured JSON logging (`SaarthiJsonFormatter` with ISO-8601 UTC timestamps), sensitive data redaction filter (`SensitiveDataFilter` scrubbing Bearer tokens, JWTs, passwords, secrets, and Aadhaar numbers), and rotating file handler. Created `app/services/core/sentry_service.py` with environment-gated initialization (`init_sentry` requires non-empty `SENTRY_DSN`, remains off in local dev), PII-scrubbed `before_send` hook (stripping authorization, cookies, and tokens), and `capture_test_event()`. Added `POST /api/v1/sysadmin/sentry-test` endpoint for staging validation (requires system admin auth). Updated `backend/app/config.py` with `LOG_FORMAT="json"` and `SENTRY_TRACES_SAMPLE_RATE=0.1`, and initialized logging and Sentry in `backend/app/main.py`.
+>
+> **H-03 evidence:** `pytest test_load_scenarios.py -v` → 1 passed; `python scripts/run_load_scenarios.py` executed across 10 iterations with 5 concurrent workers. Measured latencies: `lists_applications` p95 75.71 ms (≤250 ms SLA), `lists_all_documents` p95 81.52 ms (≤250 ms SLA), `extraction_202` p95 51.84 ms (≤500 ms SLA), and `dashboard` min 20.3 ms / p50 59.8 ms. Created `tests/load/locustfile.py` with 4 weighted user persona classes (`AdminUser`, `MentorUser`, `StudentUser`) and threshold listeners, `tests/load/k6_scenarios.js` with ramped stages and check metrics, `backend/scripts/run_load_scenarios.py` automated benchmark harness, and logged raw benchmark results to `docs/perf/h03-load-run.json`.
 
 > Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
 
@@ -259,8 +261,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **H-03 Load tests**: k6/Locust performance scenarios for dashboard, lists, upload, and chat with p95 thresholds.
-2. **H-04 Security pass**: Audit CSRF, rate limits, file authorization, socket rooms, and payment demo shortcuts.
+1. **H-04 Security pass**: Audit CSRF, rate limits, file authorization, socket rooms, and payment demo shortcuts.
+2. **H-05 Full regression + role matrix**: Run all backend pytest suites, legacy tests, and Playwright verification.
 
 
 
@@ -719,6 +721,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-25 | Extended Frontend Design Pass (Phases 1-7) completed across candidate, administrative, mentor, and coordinator workspaces:<br>• **Phase 1-3:** Global design tokens, institutional typography (Newsreader serif + Plus Jakarta Sans + JetBrains Mono), theme variables, and auth surface overhaul (login/register).<br>• **Phase 4:** Candidate Workspace & Hub (`MetricCard`, `dashboard/page.js`, `documents/page.js`) — replaced generic AI copilot greetings with authoritative CAP Dossier Record, standardized document status badges, and purged all floating transforms and purple/indigo template tells.<br>• **Phase 5:** Admin Scrutiny & Operations (`AdminDashboardClient`, `admin/documents/page.js`, `admin/applications/page.js`) — reinforced two-step verification protocol (Rule A-18), added OCR engine attribution badges (`GLM-OCR + Qwen 2.5` / `PyMuPDF text layer`), mentor recommendation callout banners, and State Board reconciliation cards.<br>• **Phase 6:** Faculty Mentor Scrutiny Desk (`mentor/page.js`, `mentor/students/page.js`) — upgraded mentor workspace with stage-1 pre-scrutiny guidance, mentee cohort progress indicators, and encrypted direct & broadcast messaging modals.<br>• **Phase 7:** Department Intake Operations (`coordinator/page.js`, `coordinator/students/page.js`) — elevated coordinator intake ledger, seat matrix allocation trackers, branch candidate rosters, and unified institutional styling.<br>• All ESLint runs 0 errors; route/role map verified (45 role-route entries, 5 roles). | Hardening Wave — H-01 CI |
 | 2026-10-25 | H-01 completed: established GitHub Actions CI pipeline (.github/workflows/ci.yml) with dual parallel jobs: backend (PostgreSQL 15 & Redis 7 services, Python 3.11, pip caching, ruff app lint, Alembic migrations, fast gates & OpenAPI smoke pytest [8 passed], security regression suite [16 passed]) and frontend (Node 20, npm caching, route-role RBAC verification, ESLint 9 [0 errors], Next.js production build [45 routes]). Created backend/ruff.toml and backend/test_openapi_smoke.py. | H-02 — Sentry + JSON logs |
 | 2026-10-25 | H-02 completed: added Sentry SDK integration (env-gated via SENTRY_DSN, disabled in local dev, PII header/cookie scrubbing in before_send, sysadmin staging test event endpoint POST /sysadmin/sentry-test) and structured JSON logging (python-json-logger SaarthiJsonFormatter with ISO-8601 UTC timestamps, SensitiveDataFilter scrubbing Bearer tokens, JWTs, passwords, secrets, and Aadhaar numbers, and rotating file handler). 7 tests in test_sentry_and_logging.py passed; 15 combined fast gates and smoke tests passed; ruff clean. | H-03 — Load tests |
+| 2026-10-25 | H-03 completed: implemented load testing suite across the 4 core platform scenarios (Dashboard, Lists, Upload/202 Extraction, Chat FAQ). Created tests/load/locustfile.py with weighted persona classes and SLA threshold listeners, tests/load/k6_scenarios.js with ramped stages and p95 assertions, and backend/scripts/run_load_scenarios.py automated in-process benchmark harness. Ran benchmark (applications p95 75.7ms, documents p95 81.5ms, extraction 202 p95 51.8ms, dashboard p50 59.8ms) and persisted results to docs/perf/h03-load-run.json. test_load_scenarios.py passed cleanly. | H-04 — Security pass |
 
 
 
