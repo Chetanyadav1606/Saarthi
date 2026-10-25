@@ -149,9 +149,12 @@ def _build_document_status_response(doc_data: Dict[str, Any], user_message: str)
                     board = fields.get("board")
                     if name or pct:
                         details = []
-                        if name: details.append(f"Name: {name}")
-                        if board: details.append(f"Board: {board}")
-                        if pct: details.append(f"Percentage: {pct}%")
+                        if name:
+                            details.append(f"Name: {name}")
+                        if board:
+                            details.append(f"Board: {board}")
+                        if pct:
+                            details.append(f"Percentage: {pct}%")
                         if details:
                             lines.append(f"    📋 Extracted: {' | '.join(details)}")
 
