@@ -57,15 +57,108 @@ APPLICATION_STRING_FIELDS: Tuple[str, ...] = (
 
 
 BRANCH_PATTERNS = [
-    (r"\b(?:computer(?:\s+engineering|\s+science)?|cse|it|information\s+technology)\b", "Computer Engineering"),
+    # "IT"/"EE" only as upper-case acronyms or "it branch": the English word "it" is not a branch.
+    (r"\b(?:computer(?:\s+engineering|\s+science)?|cse|information\s+technology|it\s+(?:branch|engineering))\b|(?-i:\bIT\b)", "Computer Engineering"),
     (r"\b(?:artificial\s+intelligence(?:\s+and\s+machine\s+learning)?|ai\s*(?:&|and)\s*ml|aiml|machine\s+learning)\b", "Artificial Intelligence & Machine Learning"),
     (r"\b(?:mechanical(?:\s+engineering)?|mech)\b", "Mechanical Engineering"),
     (r"\b(?:civil(?:\s+engineering)?)\b", "Civil Engineering"),
-    (r"\b(?:electrical(?:\s+engineering)?|ee)\b", "Electrical Engineering"),
+    (r"\b(?:electrical(?:\s+engineering)?)\b|(?-i:\bEE\b)", "Electrical Engineering"),
     (r"\b(?:electronics(?:\s+and\s+telecommunication)?|entc|extc|ece)\b", "Electronics & Telecommunication"),
     (r"\b(?:data\s+science)\b", "Data Science"),
     (r"\b(?:robotics|automation)\b", "Robotics & Automation"),
 ]
+
+
+# Demonym -> country for the nationality slot; anything else is stored as typed.
+NATIONALITY_COUNTRIES = {
+    "indian": ("Indian", "India"),
+    "india": ("Indian", "India"),
+    "bharat": ("Indian", "India"),
+    "bharatiya": ("Indian", "India"),
+    "nepali": ("Nepali", "Nepal"),
+    "nepalese": ("Nepali", "Nepal"),
+    "nepal": ("Nepali", "Nepal"),
+    "bangladeshi": ("Bangladeshi", "Bangladesh"),
+    "bangladesh": ("Bangladeshi", "Bangladesh"),
+    "sri lankan": ("Sri Lankan", "Sri Lanka"),
+    "sri lanka": ("Sri Lankan", "Sri Lanka"),
+    "bhutanese": ("Bhutanese", "Bhutan"),
+    "bhutan": ("Bhutanese", "Bhutan"),
+}
+
+# Leading phrases stripped from a bare slot answer ("Nationality Indian", "my father's name is ...").
+SLOT_ANSWER_PREFIX = re.compile(
+    r"^\s*(?:(?:my|his|her)\s+)?"
+    r"(?:nationality|citizenship|country|i\s+am|i'm|i\s+am\s+an?|"
+    r"(?:father|mother|parent|guardian)(?:'s)?(?:\s+(?:full\s+)?name)?|name)"
+    r"\s*(?:is|:|-)?\s*",
+    re.I,
+)
+
+NATIONALITY_SLOTS = ("country", "nationality")
+
+
+def _resolve_active_slot(
+    extracted: Dict[str, str], message: str, active_slot: Optional[str]
+) -> Dict[str, str]:
+    """
+    Fill the slot the assistant just asked about from a bare answer, and keep that
+    answer from leaking into the student's own fields (e.g. "I am Indian" -> full_name,
+    a guardian's number -> phone).
+    """
+    if not active_slot:
+        return extracted
+    out = dict(extracted)
+    answer = SLOT_ANSWER_PREFIX.sub("", message.strip()).strip(" .,!")
+
+    if active_slot in NATIONALITY_SLOTS:
+        for key in ("full_name", "city", "state", "guardian_name", "previous_institution"):
+            out.pop(key, None)
+        if not (out.get("country") or out.get("nationality")):
+            words = answer.lower()
+            match = next(
+                (v for k, v in NATIONALITY_COUNTRIES.items() if re.search(rf"\b{k}\b", words)),
+                None,
+            )
+            if match:
+                out["nationality"], out["country"] = match
+            elif re.fullmatch(r"[A-Za-z][A-Za-z\s\-]{1,40}", answer) and len(answer.split()) <= 3:
+                out["nationality"] = out["country"] = answer.title()
+        return _validate_and_sanitize_fields(out)
+
+    if active_slot == "guardian_name":
+        out.pop("full_name", None)
+        if not out.get("guardian_name") and re.fullmatch(r"[A-Za-z][A-Za-z\s'.\-]{1,60}", answer):
+            out["guardian_name"] = answer.title()
+        return out
+
+    if active_slot == "guardian_phone":
+        if not out.get("guardian_phone") and out.get("phone"):
+            out["guardian_phone"] = out.pop("phone")
+        out.pop("phone", None)
+        return out
+
+    if out.get(active_slot):
+        return out
+
+    # Bare answers to the remaining free-text slots ("Rahul Ramesh Chavan", "Satara", "411005").
+    if active_slot in ("full_name", "city", "state"):
+        max_words = 5 if active_slot == "full_name" else 3
+        if re.fullmatch(r"[A-Za-z][A-Za-z\s'.\-]{1,60}", answer) and len(answer.split()) <= max_words \
+                and answer.split()[0].lower() not in _NOT_A_NAME:
+            out[active_slot] = answer.title()
+    elif active_slot == "address_line1":
+        if len(answer) >= 5 and re.search(r"[A-Za-z]", answer):
+            # The address is the answer; numbers inside it are not marks.
+            for key in ("percentage_10", "percentage_12", "phone", "full_name"):
+                out.pop(key, None)
+            out["address_line1"] = answer
+    elif active_slot == "postal_code":
+        m = re.fullmatch(r"\s*(\d{6})\s*", answer)
+        if m:
+            out["postal_code"] = m.group(1)
+
+    return out
 
 
 def _validate_and_sanitize_fields(raw: Dict[str, Any]) -> Dict[str, str]:
@@ -73,10 +166,26 @@ def _validate_and_sanitize_fields(raw: Dict[str, Any]) -> Dict[str, str]:
     out: Dict[str, str] = {}
 
     # String fields with null/noise protection
-    for key in ("full_name", "program_choice", "previous_institution", "state", "guardian_name", "board_10", "board_12"):
+    for key in ("full_name", "program_choice", "previous_institution", "state", "guardian_name", "board_10", "board_12", "country", "nationality"):
         val = raw.get(key)
         if val and isinstance(val, str) and val.strip().lower() not in ("null", "none", "", "n/a", "undefined"):
             out[key] = val.strip()
+
+    # Synchronize Country & Nationality
+    nat = out.get("nationality")
+    cntry = out.get("country")
+    if nat and not cntry:
+        if nat.lower() in ("indian", "india", "bharat"):
+            out["nationality"] = "Indian"
+            out["country"] = "India"
+    elif cntry and not nat:
+        if cntry.lower() in ("india", "indian", "bharat"):
+            out["country"] = "India"
+            out["nationality"] = "Indian"
+    elif nat and cntry:
+        if nat.lower() in ("indian", "india") or cntry.lower() in ("indian", "india"):
+            out["nationality"] = "Indian"
+            out["country"] = "India"
 
     # City: strict blacklist check to kill hallucinated phrases (e.g. "e in branch")
     city = raw.get("city")
@@ -118,6 +227,16 @@ def _validate_and_sanitize_fields(raw: Dict[str, Any]) -> Dict[str, str]:
         if 5 <= len(p_digits) <= 6:
             out["postal_code"] = p_digits
 
+    # Address: free text, but at least a few characters
+    addr = raw.get("address_line1")
+    if addr and isinstance(addr, str) and len(addr.strip()) >= 5 and addr.strip().lower() not in ("null", "none", "n/a"):
+        out["address_line1"] = addr.strip()
+
+    # Date of birth: only keep values that parse to a real date
+    dob = raw.get("date_of_birth")
+    if dob and isinstance(dob, str) and _parse_dob(dob):
+        out["date_of_birth"] = dob.strip()
+
     return out
 
 
@@ -151,7 +270,9 @@ Extract information from the student's message into a valid JSON object matching
   "board_12": string or null,
   "percentage_12": string or null,
   "guardian_name": string or null,
-  "guardian_phone": string or null
+  "guardian_phone": string or null,
+  "nationality": string or null,
+  "country": string or null
 }}
 
 Context:
@@ -166,7 +287,8 @@ Rules:
 4. If a board name is mentioned: 10th/SSC boards go to board_10; 12th/HSC/Diploma boards go to board_12.
 5. If a percentage number is provided: use the context question or active slot to assign to percentage_10 or percentage_12.
 6. Do NOT extract words from the prompt like 'in branch' or 'update' as a city name.
-7. Any field not mentioned MUST be null. Never invent or hallucinate data.
+7. If the student states a nationality or citizenship (e.g. 'Indian'), set nationality and the matching country.
+8. Any field not mentioned MUST be null. Never invent or hallucinate data.
 """
 
     payload = {
@@ -207,6 +329,35 @@ Rules:
     return {}
 
 
+# Words that end a captured phrase ("Pune and my state is ..." -> "Pune").
+_PHRASE_STOP = re.compile(
+    r"\s*(?:[,.;!?]|\band\b|\bbut\b|\bfrom\b|\bwith\b|\bmy\b|\bi\b|\bi'm\b|\bwho\b|\bwhere\b|"
+    r"\bstate\b|\bcity\b|\bpin(?:\s*code)?\b|\bpincode\b|\bphone\b|\bmobile\b|\bemail\b|\d).*$",
+    re.I | re.S,
+)
+# First words that mean "I am ..." is not followed by a name.
+_NOT_A_NAME = {
+    "a", "an", "the", "from", "in", "at", "interested", "looking", "studying", "applying", "not",
+    "currently", "also", "very", "here", "fine", "good", "ok", "okay", "student", "going", "planning",
+    "trying", "doing", "done", "sure", "indian", "living", "staying", "residing", "born", "is",
+    "phone", "mobile", "contact", "number", "no", "name", "years", "male", "female",
+}
+_DATE_RE = re.compile(r"\b(\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})\b")
+_GUARDIAN_RE = re.compile(r"\b(?:guardian|father|mother|parent)s?(?:'s)?\b", re.I)
+_LEVEL_10_RE = re.compile(r"\b(?:10th|10|x|ssc|matric|secondary)\b", re.I)
+_LEVEL_12_RE = re.compile(r"\b(?:12th|12|xii|hsc|intermediate|diploma|higher\s+secondary)\b", re.I)
+
+
+def _clip_phrase(value: str) -> str:
+    """Cut a greedy capture at the first connector, punctuation or digit."""
+    return _PHRASE_STOP.sub("", value).strip(" '-.")
+
+
+def _clauses(message: str) -> List[str]:
+    """Split a message into clauses so labels attach to the right value."""
+    return [c for c in re.split(r"[,;\n]|\band\b|\balso\b", message, flags=re.I) if c.strip()]
+
+
 def _heuristic_fields(
     message: str,
     last_question: Optional[str] = None,
@@ -219,7 +370,8 @@ def _heuristic_fields(
     """
     out: Dict[str, str] = {}
     msg_clean = message.strip()
-    msg_lower = msg_clean.lower()
+    guardian_m = _GUARDIAN_RE.search(message)
+    guardian_at = guardian_m.start() if guardian_m else None
 
     # 1. Direct engineering branch matching (Domain Taxonomy)
     for pattern, canonical in BRANCH_PATTERNS:
@@ -227,40 +379,48 @@ def _heuristic_fields(
             out["program_choice"] = canonical
             break
 
-    # Secondary branch regex
+    # Secondary branch regex: a degree name, or an explicit "branch/course is ..."
     if "program_choice" not in out:
         m = re.search(
-            r"(?:(?:program|course|branch|want to study|interested in|prefer|want|e\.g\.)\s*(?:is|:)?\s*)?((?:B\.Tech|B\.E\.|BTech|BSc|MTech|B\.A\.|BBA|MBA)\s*[A-Za-z0-9\s,&\-]{0,50})",
+            r"((?:B\.?\s?Tech|B\.E\.?|BSc|M\.?\s?Tech|BBA|MBA)\b\s*[A-Za-z\s&\-]{0,50})",
             message, re.I,
         )
         if not m:
             m = re.search(
-                r"(?:program|course|branch|want to study|interested in|prefer|want)\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s,&\-]{2,120})",
+                r"\b(?:program|course|branch|want\s+to\s+study|interested\s+in|prefer)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s&\-]{2,80})",
                 message, re.I,
             )
         if m:
-            out["program_choice"] = m.group(1).strip()
+            val = _clip_phrase(m.group(1))
+            if val and val.split()[0].lower() not in {"to", "my", "the", "a", "know", "check", "see", "ask", "status"}:
+                out["program_choice"] = val
 
-    # 2. Name extraction
+    # 2. Name extraction ("I am from Pune" / "father name is X" are not the student's name)
     m = re.search(
-        r"(?:my name is|i am|i'm|this is|call me|name)\s+([A-Za-z][A-Za-z\s'.\-]{1,80})",
+        r"\b(?:my\s+(?:full\s+)?name\s+is|name\s*(?:is|:)|i\s+am|i'm|this\s+is|call\s+me)\s+([A-Za-z][A-Za-z\s'.\-]{1,80})",
         message, re.I,
     )
-    if m:
-        out["full_name"] = m.group(1).strip().title()
+    if m and not (guardian_at is not None and guardian_at < m.start()):
+        val = _clip_phrase(m.group(1))
+        words = val.split()
+        if words and words[0].lower() not in _NOT_A_NAME and len(words) <= 5:
+            out["full_name"] = val.title()
 
     # 3. Email extraction
     m = re.search(r"([\w.+-]+@[\w.-]+\.\w+)", message, re.I)
     if m:
         out["email"] = m.group(1).lower()
 
-    # 4. Phone extraction
-    m = re.search(
-        r"(?:(?:phone|mobile|whatsapp|call me at|contact|phone no|number|e\.g\.)\s*(?:is|:)?\s*)?(\+?\d[\d\s\-]{8,14}\d)",
-        message, re.I,
-    )
+    # 4. Phone extraction (dates removed first so "2006-08-15" is not a phone)
+    no_dates = _DATE_RE.sub(" ", message)
+    m = re.search(r"(\+?\d[\d\s\-]{8,14}\d)", no_dates)
     if m:
-        out["phone"] = re.sub(r"[\s\-]", "", m.group(1))
+        number = re.sub(r"[\s\-]", "", m.group(1))
+        # A number that follows "father/mother/guardian" belongs to the guardian.
+        if guardian_at is not None and guardian_at < m.start():
+            out["guardian_phone"] = number
+        else:
+            out["phone"] = number
 
     # 5. Address extraction
     m = re.search(
@@ -268,50 +428,55 @@ def _heuristic_fields(
         message, re.I,
     )
     if m:
-        addr = m.group(1).strip()
+        addr = m.group(1).strip(" ,.")
         if len(addr) > 10:
             out["address_line1"] = addr
 
     # 6. City detection with strict word boundary to prevent "e in branch" bug
     m = re.search(
-        r"\b(?:city|residing in|live in|located at)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})",
+        r"\b(?:city|residing in|live in|located at|from)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})",
         message, re.I,
     )
     if m:
-        candidate_city = m.group(1).strip().title()
-        if candidate_city.lower() not in ("home", "college", "school", "work", "branch", "update"):
+        candidate_city = _clip_phrase(m.group(1)).title()
+        if candidate_city and candidate_city.lower() not in ("home", "college", "school", "work", "branch", "update") \
+                and len(candidate_city.split()) <= 3:
             out["city"] = candidate_city
 
     # Check for direct city mentions (e.g., "Pune Division" or "Mumbai")
-    if "city" not in out:
-        m_city = re.search(r"\b(pune|mumbai|nagpur|nashik|aurangabad|thane|kolhapur|solapur|amravati|nanded|delhi|bangalore|hyderabad)\b(?:\s+division)?", message, re.I)
-        if m_city:
-            out["city"] = m_city.group(1).title()
+    m_city = re.search(r"\b(pune|mumbai|nagpur|nashik|aurangabad|thane|kolhapur|solapur|amravati|nanded|delhi|bangalore|hyderabad)\b(?:\s+division)?", message, re.I)
+    if m_city:
+        out.setdefault("city", m_city.group(1).title())
 
-    # 7. State detection
-    m = re.search(r"\b(?:state)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})", message, re.I)
+    # 7. State detection ("state board" is a board, not a state)
+    m = re.search(r"\bstate\b(?!\s+board)\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s\-]{1,60})", message, re.I)
     if m:
-        out["state"] = m.group(1).strip().title()
+        state = _clip_phrase(m.group(1)).title()
+        if state and len(state.split()) <= 3:
+            out["state"] = state
 
     # 8. Postal code / pincode
-    m = re.search(r"\b(?:pincode|pin code|postal|zip)\b\s*(?:is|:)?\s*(\d{5,6})", message, re.I)
+    m = re.search(r"\b(?:pincode|pin code|pin|postal|zip)\b\s*(?:is|:)?\s*(\d{5,6})", message, re.I)
     if m:
         out["postal_code"] = m.group(1)
 
-    # 9. Guardian name & phone
+    # 9. Guardian name ("father name is X", "mother's name: X")
     m = re.search(
-        r"\b(?:guardian|father|mother|parent)\b\s*(?:name|is|:)?\s*([A-Za-z][A-Za-z\s'.\-]{2,60})",
+        r"\b(?:guardian|father|mother|parent)s?(?:'s)?\s*(?:full\s+)?(?:name)?\s*(?:is|:|-)?\s*([A-Za-z][A-Za-z\s'.\-]{2,60})",
         message, re.I,
     )
     if m:
-        out["guardian_name"] = m.group(1).strip().title()
+        val = _clip_phrase(m.group(1))
+        words = val.split()
+        if words and words[0].lower() not in _NOT_A_NAME:
+            out["guardian_name"] = val.title()
 
-    m = re.search(
-        r"\b(?:father|mother|parent|guardian)\b\s*(?:phone|mobile|contact)\b\s*(?:is|:)?\s*(\+?\d[\d\s\-]{8,18}\d)",
-        message, re.I,
-    )
+    # 9b. Nationality / citizenship
+    m = re.search(r"\b(?:nationality|citizenship|citizen\s+of)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,40})", message, re.I)
     if m:
-        out["guardian_phone"] = re.sub(r"[\s\-]", "", m.group(1))
+        out["nationality"] = _clip_phrase(m.group(1)).title()
+    elif re.search(r"\b(?:indian\s+(?:national|citizen)|i\s+am\s+(?:an\s+)?indian)\b", message, re.I):
+        out["nationality"] = "Indian"
 
     # 10. Previous Institution (Prefix + Suffix matching)
     # Suffix match: e.g. "Divine providence junior college", "Fergusson College", "St. Xavier's High School"
@@ -320,63 +485,95 @@ def _heuristic_fields(
         message, re.I,
     )
     if m_inst:
-        out["previous_institution"] = m_inst.group(1).strip().title()
+        inst = re.sub(
+            r"^.*\b(?:at|from|in|is|was|attended|attend|studied)\s+", "", m_inst.group(1).strip(), flags=re.I
+        )
+        if not re.fullmatch(r"(?:junior\s+)?(?:college|school|high\s+school)", inst, re.I):
+            out["previous_institution"] = inst.title()
     else:
         m = re.search(
-            r"\b(?:school|college|institution|studied at|from)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s'.\-]{3,80})",
+            r"\b(?:school|college|institution|studied at)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z0-9\s'.\-]{3,80})",
             message, re.I,
         )
         if m:
-            val = m.group(1).strip()
+            val = _clip_phrase(m.group(1))
             if val.lower() not in ("home", "school", "college", "city", "branch") and len(val) > 5:
                 out["previous_institution"] = val.title()
 
-    # 11. Boards (Standalone and labeled)
-    # 12th Board
-    if re.search(r"\b(?:hsc(?:\s+board)?|12th\s+board|intermediate|state\s+board\s+12)\b", message, re.I):
-        out["board_12"] = "Maharashtra State Board (HSC)" if "state" in msg_lower or "hsc" in msg_lower else "HSC"
-    elif re.search(r"\b(?:12th|12|hsc|intermediate)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I):
-        m = re.search(r"\b(?:12th|12|hsc|intermediate)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I)
-        out["board_12"] = m.group(1).strip().upper()
-
-    # 10th Board
-    if re.search(r"\b(?:ssc(?:\s+board)?|10th\s+board|matric|state\s+board\s+10)\b", message, re.I):
-        out["board_10"] = "Maharashtra State Board (SSC)" if "state" in msg_lower or "ssc" in msg_lower else "SSC"
-    elif re.search(r"\b(?:10th|10|ssc|matric)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I):
-        m = re.search(r"\b(?:10th|10|ssc|matric)\b\s*(?:board)\b\s*(?:is|:)?\s*([A-Za-z][A-Za-z\s]{1,60})", message, re.I)
-        out["board_10"] = m.group(1).strip().upper()
-
-    # CBSE / ICSE board attribution based on active slot
-    if re.search(r"\b(?:cbse)\b", message, re.I):
-        if active_slot == "board_10" or "10" in message:
-            out["board_10"] = "CBSE"
+    # 11. Boards, clause by clause so "12th CBSE, 10th SSC" maps both correctly
+    for clause in _clauses(message):
+        c_lower = clause.lower()
+        board = None
+        if re.search(r"\bcbse\b|central\s+board", c_lower):
+            board = "CBSE"
+        elif re.search(r"\bisc\b", c_lower):
+            board = "ISC"
+        elif re.search(r"\bicse\b|\bcisce\b", c_lower):
+            board = "ICSE"
+        elif re.search(r"\bmsbte\b", c_lower):
+            board = "MSBTE"
+        elif re.search(r"\bnios\b", c_lower):
+            board = "NIOS"
+        elif re.search(r"\bssc\b|\bmatric\b", c_lower):
+            board = "Maharashtra State Board (SSC)"
+        elif re.search(r"\bhsc\b", c_lower):
+            board = "Maharashtra State Board (HSC)"
+        elif re.search(r"\bstate\s+board\b", c_lower):
+            board = "Maharashtra State Board"
         else:
-            out["board_12"] = "CBSE"
+            m = re.search(r"\bboard\b\s*(?:is|:)\s*([A-Za-z][A-Za-z\s]{1,60})", clause, re.I)
+            if m and (_LEVEL_10_RE.search(clause) or _LEVEL_12_RE.search(clause)):
+                board = _clip_phrase(m.group(1)).upper()
+        if not board:
+            continue
 
-    # 12. Percentages (Standalone decimals like "77.80" or "85%")
-    pct_m = re.search(r"\b([3-9]\d(?:\.\d{1,2})?|100(?:\.0{1,2})?)\s*%?\b", message)
-    if pct_m:
-        raw_num = pct_m.group(1)
-        # Check explicit label first
-        if re.search(r"\b(?:12th|12|hsc|intermediate)\b", message, re.I):
-            out["percentage_12"] = raw_num
-        elif re.search(r"\b(?:10th|10|ssc|matric)\b", message, re.I):
-            out["percentage_10"] = raw_num
-        elif active_slot == "percentage_12":
-            out["percentage_12"] = raw_num
-        elif active_slot == "percentage_10":
-            out["percentage_10"] = raw_num
-        elif app and getattr(app, "percentage_10", None) and not getattr(app, "percentage_12", None):
-            out["percentage_12"] = raw_num
+        if board.endswith("(SSC)"):
+            level = "10"
+        elif board.endswith("(HSC)") or board in ("MSBTE", "ISC"):
+            level = "12"
+        elif _LEVEL_12_RE.search(clause):
+            level = "12"
+        elif _LEVEL_10_RE.search(clause):
+            level = "10"
+        elif active_slot in ("board_10", "board_12"):
+            level = active_slot[-2:]
+        elif _LEVEL_10_RE.search(message) and not _LEVEL_12_RE.search(message):
+            level = "10"
         else:
-            # Default to 10th unless 10th is already present
-            out["percentage_10"] = raw_num
+            level = "12"
+        if board == "Maharashtra State Board":
+            board = f"Maharashtra State Board ({'SSC' if level == '10' else 'HSC'})"
+        out.setdefault(f"board_{level}", board)
+
+    # 12. Percentages: a number counts when it has a %, a 10th/12th label, an active
+    # percentage slot, or is the whole message ("78.50"). "Flat 45" does not.
+    whole_number = re.fullmatch(r"\s*\d{2,3}(?:\.\d{1,2})?\s*%?\s*", msg_clean) is not None
+    for clause in _clauses(_DATE_RE.sub(" ", message)):
+        for pct_m in re.finditer(r"(?<![\d.])([3-9]\d(?:\.\d{1,2})?|100(?:\.0{1,2})?)(?![\d.])\s*(%)?", clause):
+            raw_num, has_pct = pct_m.group(1), bool(pct_m.group(2))
+            label_12 = _LEVEL_12_RE.search(clause)
+            label_10 = _LEVEL_10_RE.search(clause)
+            if label_12 and not label_10:
+                key = "percentage_12"
+            elif label_10 and not label_12:
+                key = "percentage_10"
+            elif active_slot in ("percentage_10", "percentage_12"):
+                key = active_slot
+            elif has_pct or whole_number:
+                if _LEVEL_12_RE.search(message) and not _LEVEL_10_RE.search(message):
+                    key = "percentage_12"
+                elif _LEVEL_10_RE.search(message) and not _LEVEL_12_RE.search(message):
+                    key = "percentage_10"
+                elif app and getattr(app, "percentage_10", None) and not getattr(app, "percentage_12", None):
+                    key = "percentage_12"
+                else:
+                    key = "percentage_10"
+            else:
+                continue
+            out.setdefault(key, raw_num)
 
     # 13. Date of birth
-    m = re.search(
-        r"(?:(?:dob|date of birth|birth date|born|e\.g\.)\s*(?:is|:)?\s*)?(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/]\d{1,2}[-/]\d{4})",
-        message, re.I,
-    )
+    m = _DATE_RE.search(message)
     if m:
         out["date_of_birth"] = m.group(1).strip()
 
@@ -670,6 +867,10 @@ def _generate_assistant_reply(
                 "board_12": "Which board was your 12th standard or Diploma from (e.g. Maharashtra State Board / HSC, CBSE, MSBTE)?",
                 "previous_institution": "Which school, junior college, or polytechnic did you attend previously?",
                 "city": "Which city or district do you currently reside in (e.g. Pune, Mumbai, Nagpur)?",
+                "country": "What is your nationality (e.g. Indian)?",
+                "nationality": "What is your nationality (e.g. Indian)?",
+                "guardian_name": "What is your parent or guardian's full name (e.g. Ramesh Chavan)?",
+                "guardian_phone": "Please share your parent/guardian's 10-digit contact number (e.g. +91 9876543211).",
             }
             if active_slot in slot_prompts:
                 return slot_prompts[active_slot]
@@ -759,7 +960,7 @@ def _generate_assistant_reply(
             "percentage_10": "10th Percentage", "board_12": "12th Board",
             "percentage_12": "12th Percentage", "address_line1": "Address",
             "city": "City", "state": "State", "postal_code": "Postal Code",
-            "country": "Country", "guardian_name": "Guardian Name",
+            "country": "Country", "nationality": "Nationality", "guardian_name": "Guardian Name",
             "guardian_phone": "Guardian Phone",
         }
         changed_labels.append(label_map.get(key, key.replace("_", " ").title()))
@@ -889,6 +1090,7 @@ async def process_admission_turn(
             app=app,
         )
 
+    extracted_fields = _resolve_active_slot(extracted_fields, user_message, active_slot)
     changed = _apply_field_updates(app, extracted_fields)
     session.add(app)
 

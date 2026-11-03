@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
 import { admission as admissionApi } from '@/lib/api'
+import { useSessionChat } from '@/lib/session-chat'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -59,7 +60,7 @@ function StudentDashboardContent({ initialData = null }) {
   const { addToast } = useToast()
   const [application, setApplication] = useState(initialData)
   const [loading, setLoading] = useState(!initialData)
-  const [messages, setMessages] = useState([])
+  const [messages, setMessages] = useSessionChat(user?.id, 'dossier', [])
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
   const [currentFieldIndex, setCurrentFieldIndex] = useState(0)
@@ -72,7 +73,8 @@ function StudentDashboardContent({ initialData = null }) {
       setApplication(app)
       const missingIdx = FIELD_ORDER.findIndex((f) => !app[f.key] || !app[f.key].toString().trim())
       setCurrentFieldIndex(missingIdx >= 0 ? missingIdx : FIELD_ORDER.length)
-      setMessages([
+      // Keep this session's transcript if one was restored; otherwise greet.
+      setMessages((prev) => prev.length ? prev : [
         {
           role: 'assistant',
           content:
@@ -84,7 +86,7 @@ function StudentDashboardContent({ initialData = null }) {
       ])
     } catch {
       setApplication(null)
-      setMessages([
+      setMessages((prev) => prev.length ? prev : [
         {
           role: 'assistant',
           content:
@@ -95,7 +97,7 @@ function StudentDashboardContent({ initialData = null }) {
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [setMessages])
 
   useEffect(() => {
     loadApplication() // eslint-disable-line react-hooks/set-state-in-effect

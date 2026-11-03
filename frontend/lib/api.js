@@ -1,4 +1,5 @@
 import useSWR, { mutate } from 'swr'
+import { clearSessionChats } from '@/lib/session-chat'
 
 export { useSWR, mutate }
 
@@ -30,6 +31,7 @@ async function refreshTokens() {
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     localStorage.removeItem('user')
+    clearSessionChats()
     throw new Error('Refresh failed')
   }
 
@@ -72,6 +74,7 @@ async function executeRequest(endpoint, options = {}) {
         localStorage.removeItem('token')
         localStorage.removeItem('refresh_token')
         localStorage.removeItem('user')
+    clearSessionChats()
         window.location.href = '/login'
         throw new ApiError('Session expired', 401)
       }).finally(() => {
@@ -246,6 +249,7 @@ export async function uploadMultipart(endpoint, formData) {
         localStorage.removeItem('token')
         localStorage.removeItem('refresh_token')
         localStorage.removeItem('user')
+    clearSessionChats()
         window.location.href = '/login'
       }).finally(() => {
         isRefreshing = false

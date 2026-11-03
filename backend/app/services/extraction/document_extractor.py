@@ -23,9 +23,9 @@ logger = logging.getLogger(__name__)
 
 # --- PRECOMPILED REGEX PATTERNS ---
 PAT_NAME_LABELED = [
-    re.compile(r"\b(?:name of the pupil|name of pupil|name of the student|student'?s?\s*name|pupil'?s?\s*name|candidate'?s?\s*name|name of the candidate)\b\s*(?:in\s*full\s*)?[':.\s-]*([A-Za-z][A-Za-z\s'.]{2,50})", re.I),
-    re.compile(r"\b(?:full name|name)\b\s*[':.\s-]*([A-Za-z][A-Za-z\s'.]{3,50})", re.I),
-    re.compile(r"\b(?:shri|smt|mr|mrs|ms|kumari|kumar)\b\s*\.?\s*([A-Za-z][A-Za-z\s'.]{3,50})", re.I),
+    re.compile(r"\b(?:name of the pupil|name of pupil|name of the student|student'?s?\s*name|pupil'?s?\s*name|candidate'?s?\s*name|name of the candidate)\b\s*(?:in\s*full\s*)?[':.\s-]*([A-Za-z][A-Za-z \t'.]{2,50})", re.I),
+    re.compile(r"\b(?:full name|name)\b\s*[':.\s-]*([A-Za-z][A-Za-z \t'.]{3,50})", re.I),
+    re.compile(r"\b(?:shri|smt|mr|mrs|ms|kumari|kumar)\b\s*\.?\s*([A-Za-z][A-Za-z \t'.]{3,50})", re.I),
 ]
 PAT_TITLE_CASE = re.compile(r"\b([A-Z][a-z]+(?:\s[A-Z][a-z]+){1,4})\b")
 
@@ -191,9 +191,11 @@ class DocumentExtractor:
                             result["name"] = {"value": candidate_clean.title(), "confidence": _compute_confidence(candidate_clean, "heuristic")}
 
         # ---- Gender ----
-        m_gender = re.search(r"\b(Male|Female|M|F|Transgender)\b", text, re.I)
+        m_gender = re.search(r"\b(Male|Female|Transgender)\b|(पुरुष|महिला)", text, re.I) \
+            or re.search(r"\b(?:gender|sex)\b\s*[:/\-]?\s*(M|F)\b", text, re.I)
         if m_gender:
-            g = m_gender.group(1).strip().lower()
+            g = next(grp for grp in m_gender.groups() if grp).strip().lower()
+            g = {"पुरुष": "male", "महिला": "female"}.get(g, g)
             if g.startswith("m"):
                 result["gender"] = {"value": "Male", "confidence": 0.98}
             elif g.startswith("f"):
@@ -202,16 +204,16 @@ class DocumentExtractor:
                 result["gender"] = {"value": "Transgender", "confidence": 0.95}
 
         # ---- DOB ----
-        m_dob = re.search(r"(?:dob|date of birth|birth|born|year of birth|yob)\s*[':.\-\s]*(\d{2}[/-]\d{2}[/-]\d{4}|\d{4})", text, re.I)
+        m_dob = re.search(r"(?:dob|date of birth|birth|born|year of birth|yob)\s*[':.\-\s]*(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4}|\d{4})", text, re.I)
         if m_dob:
             result["dob"] = {"value": m_dob.group(1), "confidence": 0.95}
         else:
-            m_date = re.search(r"\b(\d{2}[/-]\d{2}[/-]\d{4})\b", text)
+            m_date = re.search(r"\b(\d{1,2}[/.\-]\d{1,2}[/.\-]\d{4})\b", text)
             if m_date:
                 result["dob"] = {"value": m_date.group(1), "confidence": 0.80}
 
         # ---- Masked Aadhaar ----
-        m_aadhaar = re.search(r"\b(\d{4})\s?(\d{4})\s?(\d{4})\b", text)
+        m_aadhaar = re.search(r"(?<!\d)(?<!\d )(\d{4}) ?(\d{4}) ?(\d{4})(?! ?\d)", text)
         if m_aadhaar:
             masked = f"XXXX XXXX {m_aadhaar.group(3)}"
             result["masked_aadhaar"] = {"value": masked, "confidence": 0.95}
@@ -290,7 +292,7 @@ class DocumentExtractor:
 
         # ---- Caste ----
         m_caste = re.search(
-            r"(?:caste|caste & subcaste|subcaste|category)\s*[':.\s-]*([A-Za-z0-9][A-Za-z0-9\s/,\-]{2,40})",
+            r"(?:caste|caste & subcaste|subcaste|category)\s*[':.\s-]*([A-Za-z0-9][A-Za-z0-9 \t/,\-]{2,40})",
             text, re.I
         )
         if m_caste:
@@ -322,7 +324,7 @@ class DocumentExtractor:
 
         # ---- Reason for Leaving ----
         m_reason = re.search(
-            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9\s.,\-/]{2,60})",
+            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9 \t.,\-/]{2,60})",
             text, re.I
         )
         if m_reason:
@@ -347,13 +349,13 @@ class DocumentExtractor:
         if college_name:
             result["last_school_attended"] = {"value": college_name, "confidence": _compute_confidence(college_name, "regex")}
 
-        m_board = re.search(r"\b(?:Board)\s*[:.\-]?\s*([A-Za-z]+)", text, re.I)
-        if m_board:
-            b_val = m_board.group(1).strip().upper()
+        m_board = re.search(r"\bBoard\s*[:\-]\s*([A-Za-z]+)", text, re.I)
+        b_val = m_board.group(1).strip().upper() if m_board else self._extract_board(text)
+        if b_val:
             result["board"] = {"value": b_val, "confidence": _compute_confidence(b_val, "regex")}
 
         m_reason = re.search(
-            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9\s.,\-/]{2,60})",
+            r"(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9 \t.,\-/]{2,60})",
             text, re.I
         )
         if m_reason:
@@ -377,18 +379,21 @@ class DocumentExtractor:
         total_marks = self._extract_total_marks(text)
         
         # Check for grace/additional marks pattern (e.g. 414+3, $415+3)
+        default_max = 600 if is_hsc else 500
+        m_max = re.match(r"^\d+/(\d{3,4})$", total_marks or "")
+        max_marks = int(m_max.group(1)) if m_max else default_max
         m_grace = re.search(r"(?:\b|\$)(\d{3})\s*\+\s*(\d{1,2})\b", text)
         if m_grace:
             obtained = int(m_grace.group(1)) + int(m_grace.group(2))
-            total_marks = f"{obtained}/500"
-            if not is_hsc and not pct:
-                pct = str(round((obtained / 500) * 100, 2))
+            total_marks = f"{obtained}/{max_marks}"
+            if not is_hsc and not pct and obtained <= max_marks:
+                pct = str(round((obtained / max_marks) * 100, 2))
         elif total_marks and not is_hsc and not pct:
             # Extract obtained number from total_marks (could be "417/500" or "417")
             m_obt = re.match(r"^(\d{3})", total_marks)
-            if m_obt:
+            if m_obt and int(m_obt.group(1)) <= max_marks:
                 obtained = int(m_obt.group(1))
-                pct = str(round((obtained / 500) * 100, 2))
+                pct = str(round((obtained / max_marks) * 100, 2))
         
         # Fallback calculation
         if not pct:
@@ -502,8 +507,8 @@ class DocumentExtractor:
     def _extract_mother_name(self, text: str) -> Optional[str]:
         """Extract mother's name from document text."""
         patterns = [
-            r"\b(?:mother'?s?\s*name|mata|mother)\b\s*[':.\s-]*([A-Za-z][A-Za-z\s'.]{3,50})",
-            r"\b(?:w/o|wife of)\b\s*[':.\s-]*([A-Za-z][A-Za-z\s'.]{3,50})",
+            r"\b(?:mother'?s?\s*name|mata|mother)\b\s*[':.\s-]*([A-Za-z][A-Za-z \t'.]{3,50})",
+            r"\b(?:w/o|wife of)\b\s*[':.\s-]*([A-Za-z][A-Za-z \t'.]{3,50})",
         ]
         for pat in patterns:
             m = re.search(pat, text, re.I)
@@ -613,10 +618,11 @@ class DocumentExtractor:
 
     def _extract_board(self, text: str) -> Optional[str]:
         # Try to find the exact board name from the header (first 1000 characters)
-        header = text[:1000].replace('\n', ' ')
-        
+        # Keep line breaks: a board name never continues into the next field.
+        header = text[:1000]
+
         # Look for explicit "Board" or "Council" phrases
-        m = re.search(r"([A-Za-z][A-Za-z\s]{2,50}Board(?:\s+of\s+[A-Za-z\s]{2,50})?)", header, re.I)
+        m = re.search(r"([A-Za-z][A-Za-z \t]{2,50}Board(?:[ \t]+of[ \t]+[A-Za-z \t]{2,50})?)", header, re.I)
         if m:
             b = m.group(1).strip()
             # Clean up leading junk
@@ -628,7 +634,7 @@ class DocumentExtractor:
             b = re.sub(r'^[A-Za-z]\s+', '', b)
             return b.title()
             
-        m = re.search(r"([A-Za-z][A-Za-z\s]{2,50}Council(?:\s+for\s+[A-Za-z\s]{2,50})?)", header, re.I)
+        m = re.search(r"([A-Za-z][A-Za-z \t]{2,50}Council(?:[ \t]+for[ \t]+[A-Za-z \t]{2,50})?)", header, re.I)
         if m:
             b = m.group(1).strip()
             # Clean up leading junk
@@ -644,7 +650,8 @@ class DocumentExtractor:
         text_lower = text.lower()
         for board_name, keywords in BOARD_NAMES.items():
             for kw in keywords:
-                if kw in text_lower:
+                # Whole words only: "ap" must not match "application".
+                if re.search(r"\b" + re.escape(kw) + r"\b", text_lower):
                     if board_name == "maharashtra":
                         return "Maharashtra State Board"
                     return board_name.title()
@@ -655,7 +662,7 @@ class DocumentExtractor:
         """Robust extraction of school/college name with priority rules."""
         # Try labeled patterns first
         labeled_patterns = [
-            r"(?:last school attended|school attended|name of school|school name|name of the school|studied at|name of institution|institution attended|name of college|college name|last college attended|college attended)\s*[:\-\s]+([A-Za-z0-9][A-Za-z0-9\s'.\-]{4,80})",
+            r"(?:last school attended|school attended|name of school|school name|name of the school|studied at|name of institution|institution attended|name of college|college name|last college attended|college attended)\s*[:\-\s]+([A-Za-z0-9][A-Za-z0-9 \t'.\-]{4,80})",
         ]
         for pat in labeled_patterns:
             m = re.search(pat, text, re.I)
@@ -666,7 +673,7 @@ class DocumentExtractor:
 
         # Fallback to search list
         candidates = re.findall(
-            r"\b([A-Za-z0-9][A-Za-z0-9\s.\-']{3,60}\s+(?:School|High\s*School|Academy|Vidyalaya|Jr\.?\s*College|Junior\s*College|College|Vidyalay|Institute))\b",
+            r"\b([A-Za-z0-9][A-Za-z0-9 \t.\-']{3,60}[ \t]+(?:School|High[ \t]*School|Academy|Vidyalaya|Jr\.?[ \t]*College|Junior[ \t]*College|College|Vidyalay|Institute))\b",
             text, re.I
         )
         
@@ -696,8 +703,8 @@ class DocumentExtractor:
     def _extract_father_name(self, text: str) -> Optional[str]:
         """Extract father's name from document text."""
         patterns = [
-            r"\b(?:father'?s?\s*name|pita|father)\b\s*[':.\s-]*([A-Za-z][A-Za-z\s'.]{3,50})",
-            r"\b(?:s/o|son of|d/o|daughter of)\b\s*[':.\s-]*([A-Za-z][A-Za-z\s'.]{3,50})",
+            r"\b(?:father'?s?\s*name|pita|father)\b\s*[':.\s-]*([A-Za-z][A-Za-z \t'.]{3,50})",
+            r"\b(?:s/o|son of|d/o|daughter of)\b\s*[':.\s-]*([A-Za-z][A-Za-z \t'.]{3,50})",
         ]
         for pat in patterns:
             m = re.search(pat, text, re.I)

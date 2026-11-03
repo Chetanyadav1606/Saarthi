@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
 import { admission as admissionApi, documents as docsApi } from '@/lib/api'
+import { useSessionChat } from '@/lib/session-chat'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -181,7 +182,7 @@ function AdmissionContent() {
 
   // Chat Sidebar States
   const [chatOpen, setChatOpen] = useState(false)
-  const [messages, setMessages] = useState([
+  const [messages, setMessages] = useSessionChat(user?.id, 'admission', [
     {
       role: 'assistant',
       content: "Hello! I am your AI Admission Assistant. I'm here to help you review, verify, or fill in any missing details on your admission application. How can I help you today?",
