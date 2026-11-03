@@ -6,7 +6,7 @@
 | | |
 |---|---|
 | Last updated | 2026-11-03 |
-| Current phase | **Hardening wave complete (H-01–H-09 signed off, Wave Exit Gate)** |
+| Current phase | **Hardening wave complete (H-01–H-10 signed off, Wave Exit Gate)** |
 | Next milestone | Wave Exit Gate & Production Release |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
@@ -245,10 +245,11 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **W6-10 evidence:** `pytest test_perceptual_dedup.py -v` → 4 passed; `pytest test_stream_upload.py -v` → 6 passed; `ruff check` on modified files → 0 errors. Enforced perceptual duplicate detection policy per Rule A-13 and C-Q6: preserved benchmark-critical `duplicate_detector.py` service. Exact SHA-256 duplicate check remains first-line defense returning 409 Conflict. Wired off-thread 64-bit dHash computation (`_compute_phash_safe`) into `POST /documents/upload` and persisted 16-character hex `perceptual_hash` into `Document` table. Added `different_type_from` filter to `find_duplicate_document` (Hamming distance $\le 5$) to detect cross-document-type duplicates; if detected, the temp file is purged and a 409 Conflict is raised (`"Perceptual duplicate detected. This image visually matches your uploaded {existing_type} (Hamming distance {dist}). Please upload the correct document."`). Same-slot re-uploads replace previous records cleanly without 409.
 
-### Hardening (9/9)
+### Hardening (10/10)
 - [x] H-01 CI · [x] H-02 Sentry + JSON logs · [x] H-03 Load tests · [x] H-04 Security pass
 - [x] H-05 Full regression + role matrix · [x] H-06 Fresh-clone bootstrap · [x] H-07 Multi-worker · [x] H-08 Final report
 - [x] H-09 Admission assistant slots, regex cross-check, session-scoped chat history
+- [x] H-10 Fix `CORS_ORIGINS` env parsing so the CI backend job boots
 
 > **H-01 evidence:** `pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py -v` → 8 passed; `pytest test_registration_roles.py test_self_service_profile.py test_token_types.py -v` → 16 passed; `ruff check app` → 0 errors; `npm run check:routes` → OK (45 role-route entries, 5 roles); `npm run lint` → 0 errors; `npm run build` → compiled 45 routes in 14.9s. Created GitHub Actions workflow `.github/workflows/ci.yml` defining dual parallel CI jobs: (1) `backend` running on `ubuntu-latest` with PostgreSQL 15 and Redis 7 service containers, Python 3.11, dependency caching, ruff lint check (`ruff check app`), database migrations/seed, fast gates & OpenAPI schema smoke tests, and security regression suite; (2) `frontend` running on `ubuntu-latest` with Node 20, npm caching, route/RBAC map verification (`check:routes`), ESLint 9 check, and Next.js production build (`next build`). Created `backend/ruff.toml` and `backend/test_openapi_smoke.py`.
 >
@@ -267,6 +268,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 > **H-08 evidence:** Consolidated complete optimization and performance report across Waves 1–6 and Hardening wave into `docs/PERF_LOG.md`, updated `README.md`, `AGENTS.md`, and `TRACKER.md`. All §5 and Phase 6 targets met and documented: (1) Startup: Python module import time reduced from 17.3s to 4.62s (-73.3%), cold start live 200 from 31.4s to 7.73s (-75.4%), liveness endpoint latency from 3011ms to 28.6ms (-99.0%); (2) Database queries: Admin dashboard 17 → 2 (-88.2%), applications 102 → 2 (-98.0%), all-documents 477 → 2 (-99.6%), mentor stats 103 → 3 (-97.1%), conversations 18 → 2 (-88.9%), notifications announce 1000 INSERTs → 1 bulk INSERT in 1 tx (-99.9%); (3) Document processing: streaming 64KB uploads with flat memory (<2MB), async 202 extraction trigger in 51.8ms p95, real-time WebSocket progress, off-thread dHash deduplication; (4) Frontend: build compilation time 19.3s → 8.2s (-57.5%), heaviest route JS reduced by 88.2 KB raw / 29.3 KB gzip, 0 dead CSS modules, 0 framer-motion layout thrashing; (5) RAG & Chat: repeat query cache latency 0.01ms p50 (~5000x speedup), batched embeddings, non-blocking model warm-up, 0.25 relevance floor; (6) Production Hardening: Sentry with PII scrubbing, structured JSON logs with Aadhaar/token redaction, Redis sliding window rate limits, multi-worker DB leasing, 197 backend tests green, clean-clone bootstrap verified.
 >
 > **H-09 evidence:** `pytest test_document_regex.py -v` → 26 passed; `pytest test_admission_assistant_two_tier.py -v` → 59 passed; `pytest test_ocr_defects.py -v` → 11 passed; fast gates (`test_admin_router.py` 2, `test_sysadmin_router.py` 3) → 5 passed; `python test_pymupdf_capability.py` → PASS; `python -c "import app.main"` → OK; `ruff check` on changed backend files → clean; `npm run lint` → 0 errors (2 pre-existing warnings); `npm run check:routes` → OK; `npm run build` → 45/45 routes. Follow-up to `3881172` (two-tier assistant, committed without a story ID). Changes: `_resolve_active_slot` fills the asked slot (nationality/country, guardian name, guardian phone) from a bare answer and keeps it out of `full_name`/`phone`; the dashboard "Nationality" card binds to `country`; 15 extraction and 21 chatbot regex mis-parses fixed (details in §6); `frontend/lib/session-chat.js` keeps assistant transcripts in `sessionStorage` per user + scope (last 100), cleared on logout, forced session expiry and tab close. Tier order, engine labels and flat→nested key mapping are unchanged. Known gap: a leaving certificate with a printed Aadhaar number classifies as `aadhaar` unless the filename says otherwise.
+>
+> **H-10 evidence:** The first GitHub Actions runs (2026-11-03, after `main` was pushed) failed in the backend job at "Initialize Database Schema": `SettingsError: error parsing value for field "CORS_ORIGINS"`. CI sets `CORS_ORIGINS` comma-separated; pydantic-settings 2.5.2 JSON-decodes `list[str]` env values before `_parse_cors_origins` runs. The existing test passed the value as a kwarg, so it never hit the env path. Fix: `CORS_ORIGINS: list[str] | str` (pydantic-settings tolerates the JSON failure for unions containing `str`; the validator still produces a list). Added `test_cors_origins_env_var_comma_separated` (failed before the fix with the CI error) and `test_cors_origins_env_var_json_list`. `pytest test_csrf_and_config.py` → 25 passed; `ruff check app` → clean. Local replay of the CI backend job on a fresh `saarthi_ci` database with the CI env: `alembic upgrade head` fails (see §6), the `python -m app.seed` fallback succeeds, step 1 (admin/sysadmin/OpenAPI/Sentry) → 15 passed, step 2 (registration/self-service/token types) → 16 passed.
 
 > Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
 
@@ -274,8 +277,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Wave Exit Gate & Production Release**: user sign-off, push `perf/optimization`, rotate the Razorpay test keys, then tag `optimization-complete`.
-2. Follow-ups (new stories): Aadhaar-first classifier on leaving certificates (§6); real Playwright login fixture (B-002); pytest pooled-connection isolation (§6).
+1. **Wave Exit Gate & Production Release**: confirm CI is green on `main`, rotate the Razorpay test keys, then tag `optimization-complete`.
+2. Follow-ups (new stories): Aadhaar-first classifier on leaving certificates (§6); real Playwright login fixture (B-002); pytest pooled-connection isolation (§6); Alembic baseline for a fresh database (§6).
 
 
 
@@ -351,7 +354,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 6. Known issues / notes for the next session
 
-- **Branch state:** `perf/optimization` is the active branch, created from `main` at `c00b168`. It has **not been pushed** to `origin` yet. `project-docs-template/` is a separate nested git repo and is ignored locally.
+- **Branch state:** `perf/optimization` was merged into `main` and both were pushed to `origin` on 2026-11-03. `working-ocr` and `working-ocr-+-Regex` are fully contained in `main`. `project-docs-template/` is a separate nested git repo and is ignored locally.
+- **Alembic cannot build a fresh database:** `alembic upgrade head` on an empty DB fails with `relation "users" does not exist` because the early revisions assume `create_all` tables. CI relies on the `|| python -m app.seed` fallback. Needs a baseline revision (new story).
 - **Razorpay keys:** the exposed test keys are still in git history and the local `.env`; rotate them before release.
 - **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
 - **Role escalation paths are closed:** `/auth/register` is allowlisted (P0-02), `PATCH /users/me` is allowlisted (P0-03), and role changes now go only through the system-admin service (P0-04). Keep all three regression suites.
@@ -748,6 +752,7 @@ Mark each cell `PASS` / `FAIL` / `N/A` with the date.
 | 2026-10-25 | H-07 completed: multi-worker architecture documented and verified. Created `docs/MULTI_WORKER.md` architectural specification and updated `docs/SETUP.md`. Audited and verified all distributed state surfaces across simulated concurrent workers in `backend/test_multi_worker_smoke.py` (4 passed): atomic job leasing mutual exclusion, crashed worker lease recovery, cross-worker cache coherence, and atomic sliding window rate limit synchronization. Documented Gunicorn/Uvicorn multi-worker deployment, Nginx sticky WebSocket balancing, and connection pool sizing. | H-08 — Final report |
 | 2026-10-25 | H-08 completed: compiled and published comprehensive Final Performance & Optimization Report in `docs/PERF_LOG.md`, updating `README.md`, `AGENTS.md`, and `TRACKER.md`. All Wave 1–6 and Hardening metrics documented and verified: startup import (-73.3%), cold start live 200 (-75.4%), liveness latency (-99.0%), N+1 query elimination (dashboard -88.2%, applications -98.0%, all-documents -99.6%, mentor stats -97.1%), streaming 64KB upload (<2MB RSS delta), async 202 extraction (51.8ms p95), frontend compilation (-57.5%) & route JS reduction, repeat RAG latency (0.01ms p50), and production hardening (Sentry, JSON logging, multi-worker DB leasing, 197 backend tests green, clean bootstrap). Signed off all Phase 6 final gate criteria. | Wave Exit Gate & Production Release |
 | 2026-11-03 | H-09 completed: filed the post-H-08 admission-assistant work as a story. Active-slot resolution for nationality/guardian answers, 15 extraction + 21 chatbot regex fixes, session-scoped assistant transcripts (`frontend/lib/session-chat.js`). `test_document_regex.py` 26 passed, `test_admission_assistant_two_tier.py` 59 passed, `test_ocr_defects.py` 11 passed, fast gates 5 passed, lint/check:routes/build green. | Docs cleanup, then Wave Exit Gate & Production Release |
+| 2026-11-03 | H-10 completed: first CI runs on GitHub failed because a comma-separated `CORS_ORIGINS` env var crashed `Settings()`. Typed the field `list[str] \| str`, added two env-var regression tests (25 passed in `test_csrf_and_config.py`), and replayed the CI backend job on a fresh database (seed fallback OK, 15 + 16 passed). | Confirm CI green, then Wave Exit Gate & Production Release |
 
 
 

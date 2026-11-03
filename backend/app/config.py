@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     SERVER_HOST: str = "0.0.0.0"
     SERVER_PORT: int = 8000
     API_V1_STR: str = "/api/v1"
-    CORS_ORIGINS: list[str] = [
+    # `| str` lets pydantic-settings skip JSON decoding so a comma-separated env value
+    # reaches `_parse_cors_origins` instead of raising SettingsError.
+    CORS_ORIGINS: list[str] | str = [
         "http://localhost:3000",
         "http://localhost:3001",
         "http://localhost:3002",

@@ -195,6 +195,20 @@ def test_cors_origins_parses_comma_separated_string():
     assert "https://admin.saarthi.dev" in s.CORS_ORIGINS
 
 
+def test_cors_origins_env_var_comma_separated(monkeypatch):
+    """A comma-separated CORS_ORIGINS env var (as CI sets it) must not hit the JSON decoder."""
+    monkeypatch.setenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")
+    s = Settings(_env_file=None, APP_ENV="development", FRONTEND_URL="")
+    assert s.CORS_ORIGINS == ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+def test_cors_origins_env_var_json_list(monkeypatch):
+    """A JSON-list CORS_ORIGINS env var keeps working."""
+    monkeypatch.setenv("CORS_ORIGINS", '["https://app.saarthi.dev", "https://admin.saarthi.dev"]')
+    s = Settings(_env_file=None, APP_ENV="development", FRONTEND_URL="")
+    assert s.CORS_ORIGINS == ["https://app.saarthi.dev", "https://admin.saarthi.dev"]
+
+
 def test_valid_production_config_succeeds():
     """A properly configured production settings object must pass validation."""
     s = Settings(
