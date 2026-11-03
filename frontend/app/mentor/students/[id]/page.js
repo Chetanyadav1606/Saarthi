@@ -63,6 +63,7 @@ function MentorStudentDetailContent() {
   const [documents, setDocuments] = useState([])
   const [application, setApplication] = useState(null)
   const [applicationMissing, setApplicationMissing] = useState(false)
+  const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('overview')
   const [fileError, setFileError] = useState(null)
@@ -78,16 +79,18 @@ function MentorStudentDetailContent() {
     setLoading(true)
     setApplicationMissing(false)
     try {
-      const [studentRes, docsRes, appRes] = await Promise.allSettled([
+      const [studentRes, docsRes, appRes, tasksRes] = await Promise.allSettled([
         mentorApi.studentDetail(studentId),
         mentorApi.studentDocuments(studentId),
         mentorApi.studentApplication(studentId),
+        mentorApi.studentTasks(studentId),
       ])
       if (studentRes.status === 'fulfilled') setStudent(studentRes.value)
       else if (studentRes.reason?.status === 404) { router.replace('/mentor/students'); return }
       if (docsRes.status === 'fulfilled') setDocuments(docsRes.value || [])
       if (appRes.status === 'fulfilled') setApplication(appRes.value)
       else if (appRes.reason?.status === 404) setApplicationMissing(true)
+      if (tasksRes.status === 'fulfilled') setTasks(tasksRes.value || [])
     } catch (e) {
       console.error('Failed to load student detail', e)
     } finally {
@@ -174,8 +177,11 @@ function MentorStudentDetailContent() {
 
   if (!student) return null
 
+  const pendingTasksCount = tasks.filter(t => t.status !== 'completed').length
+
   const tabs = [
     { key: 'overview', label: 'Overview', icon: User },
+    { key: 'tasks', label: 'Tasks', icon: Target, badge: pendingTasksCount },
     { key: 'documents', label: 'Documents', icon: FileText, badge: documents.length },
     { key: 'application', label: 'Admission Form', icon: GraduationCap, badge: application ? undefined : 0 },
   ]
@@ -253,6 +259,7 @@ function MentorStudentDetailContent() {
           onToggleFields={(id) => setExpandFields(prev => ({ ...prev, [id]: !prev[id] }))}
         />
       )}
+      {activeTab === 'tasks' && <TasksTab tasks={tasks} />}
       {activeTab === 'application' && <ApplicationTab application={application} missing={applicationMissing} />}
 
       {/* Accept confirm dialog */}
@@ -635,6 +642,106 @@ function ApplicationTab({ application, missing }) {
           <p className="text-xs text-muted-foreground mt-1">Pipeline completion</p>
           <div className="mt-4 h-2 rounded-full bg-accent overflow-hidden">
             <div className="h-full bg-primary rounded-full transition-all duration-500" style={{ width: `${application.pipeline_percent}%` }} />
+          </div>
+        </CardContent>
+      </Card>
+    </div>
+  )
+}
+
+function TasksTab({ tasks }) {
+  if (!tasks || tasks.length === 0) {
+    return (
+      <Card>
+        <CardContent className="py-12 text-center text-muted-foreground text-sm">
+          No onboarding tasks assigned to this student.
+        </CardContent>
+      </Card>
+    )
+  }
+
+  const completedCount = tasks.filter(t => t.status === 'completed').length
+  const pct = Math.round((completedCount / tasks.length) * 100)
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle className="text-base">Onboarding Checklist</CardTitle>
+              <CardDescription>Read-only task status for tracking student onboarding</CardDescription>
+            </div>
+            <Badge variant="outline" className="font-mono text-xs">
+              {completedCount} / {tasks.length} Completed ({pct}%)
+            </Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="h-2 rounded-full bg-accent overflow-hidden mb-6">
+            <div
+              className="h-full bg-primary rounded-full transition-all duration-500"
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+          <div className="space-y-3">
+            {tasks.map((ut) => {
+              const status = ut.status || 'pending'
+              const isDone = status === 'completed'
+              const isOverdue = status === 'overdue'
+              const isInProgress = status === 'in_progress'
+
+              return (
+                <div
+                  key={ut.id}
+                  className="flex items-start justify-between gap-4 p-3 rounded-lg border border-border bg-card/50 hover:bg-accent/20 transition-colors"
+                >
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="mt-0.5 flex-shrink-0">
+                      {isDone ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      ) : isOverdue ? (
+                        <AlertTriangle className="w-4 h-4 text-red-600" />
+                      ) : (
+                        <Clock className="w-4 h-4 text-muted-foreground" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <p className={`text-sm font-medium ${isDone ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                          {ut.task?.title || 'Untitled Task'}
+                        </p>
+                        {ut.task?.is_mandatory && (
+                          <span className="text-[10px] text-destructive font-semibold">Mandatory</span>
+                        )}
+                      </div>
+                      {ut.task?.description && (
+                        <p className="text-xs text-muted-foreground mt-0.5">{ut.task.description}</p>
+                      )}
+                      {ut.task?.deadline && (
+                        <p className="text-[11px] text-muted-foreground mt-1 flex items-center gap-1">
+                          <Calendar className="w-3 h-3" /> Due {new Date(ut.task.deadline).toLocaleDateString()}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className={`text-xs capitalize flex-shrink-0 ${
+                      isDone
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-500/10 dark:text-emerald-400'
+                        : isOverdue
+                        ? 'bg-red-50 text-red-700 border-red-200 dark:bg-red-500/10 dark:text-red-400'
+                        : isInProgress
+                        ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-500/10 dark:text-blue-400'
+                        : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {status.replace('_', ' ')}
+                  </Badge>
+                </div>
+              )
+            })}
           </div>
         </CardContent>
       </Card>

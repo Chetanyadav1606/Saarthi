@@ -17,7 +17,10 @@ from app.middleware.auth import require_system_admin
 from app.models.user import User, UserRole
 from app.models.role import Role, Permission, UserRoleLink
 from app.services.auth.rbac_service import (
-    assign_role_to_user, seed_default_roles, seed_permissions,
+    RoleChangeError,
+    change_user_role,
+    seed_default_roles,
+    seed_permissions,
     seed_role_permissions,
 )
 from app.config import get_settings
@@ -61,15 +64,17 @@ async def sysadmin_dashboard(
 async def list_all_users(
     role: Optional[str] = Query(default=None),
     skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=100, ge=1, le=500),
+    offset: Optional[int] = Query(default=None, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_system_admin),
 ):
     """List all users with full details (system admin only)."""
+    effective_offset = offset if offset is not None else skip
     stmt = select(User)
     if role:
         stmt = stmt.where(User.role == role)
-    stmt = stmt.order_by(User.created_at.desc()).offset(skip).limit(limit)
+    stmt = stmt.order_by(User.created_at.desc()).offset(effective_offset).limit(limit)
     result = await session.execute(stmt)
     return [UserRead.model_validate(u) for u in result.scalars().all()]
 
@@ -87,24 +92,10 @@ async def set_user_role(
         raise HTTPException(status_code=404, detail="User not found")
 
     try:
-        role_enum = UserRole(role_name)
-    except ValueError:
-        raise HTTPException(status_code=400, detail=f"Invalid role: {role_name}")
+        await change_user_role(session, user, role_name, _admin)
+    except RoleChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    old_role = user.role.value if user.role else None
-    user.role = role_enum
-    user.is_system_admin = (role_enum == UserRole.SYSTEM_ADMIN)
-    user.updated_at = datetime.utcnow()
-    session.add(user)
-
-    await assign_role_to_user(session, user, role_name)
-    from app.services.core.audit_service import audit_service
-    await audit_service.log(
-        session, action="user.role_changed", resource="users",
-        user_id=_admin.id, user_email=_admin.email,
-        resource_id=str(user_id),
-        details={"old_role": old_role, "new_role": role_name, "email": user.email},
-    )
     await session.commit()
     return {"message": f"User role updated to {role_name}", "user_id": str(user_id)}
 
@@ -227,7 +218,6 @@ async def sysadmin_delete_user(
     if user.role == UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot delete system admin accounts")
     deleted_email = user.email
-    await session.delete(user)
     from app.services.core.audit_service import audit_service
     await audit_service.log(
         session, action="user.deleted", resource="users",
@@ -235,6 +225,21 @@ async def sysadmin_delete_user(
         resource_id=str(user_id),
         details={"email": deleted_email},
     )
+    from app.models.notification import Notification
+    from sqlalchemy import delete as sql_delete, update as sql_update, or_ as sql_or
+
+    await session.execute(
+        sql_update(User).where(User.mentor_id == user_id).values(mentor_id=None)
+    )
+    await session.execute(
+        sql_delete(Notification).where(
+            sql_or(
+                Notification.recipient_id == user_id,
+                Notification.sender_id == user_id,
+            )
+        )
+    )
+    await session.delete(user)
     await session.commit()
     return None
 
@@ -258,3 +263,12 @@ async def sysadmin_update_user(
     await session.commit()
     await session.refresh(user)
     return UserRead.model_validate(user)
+
+
+@router.post("/sentry-test")
+async def sysadmin_sentry_test(
+    _admin: User = Depends(require_system_admin),
+):
+    """Trigger a test event to verify Sentry integration (system admin only)."""
+    from app.services.core.sentry_service import capture_test_event
+    return capture_test_event(user_email=_admin.email)

@@ -1,15 +1,15 @@
-export const metadata = {
-  title: 'Saarthi — Admin | Dashboard',
-  description: 'Admin dashboard for managing admissions and documents.'
-};
+'use client';
 
 import AppShell from '@/components/AppShell';
 import AdminDashboardClient from '@/components/AdminDashboardClient';
+import { withAdminRoute } from '@/lib/protected-route';
 
-export default function AdminPage() {
+function AdminPage() {
   return (
     <AppShell>
       <AdminDashboardClient />
     </AppShell>
   );
 }
+
+export default withAdminRoute(AdminPage);

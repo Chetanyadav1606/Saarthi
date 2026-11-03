@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import AppShell from '@/components/AppShell'
 import { useAuth } from '@/lib/auth'
 import { admission as admissionApi, documents as docsApi } from '@/lib/api'
+import { useSessionChat } from '@/lib/session-chat'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -126,15 +127,54 @@ function AdmissionContent() {
     return preview;
   };
 
-  // Read a field from preview with multiple key fallbacks
+  const PREVIEW_KEY_ALIASES = {
+    name: ['name', 'candidateName', 'studentName', 'candidate_name', 'student_name', 'full_name'],
+    gender: ['gender', 'sex'],
+    dateOfBirth: ['dateOfBirth', 'date_of_birth', 'dob', 'birth_date'],
+    dob: ['dateOfBirth', 'date_of_birth', 'dob', 'birth_date'],
+    lastSchoolAttended: ['lastSchoolAttended', 'last_school_attended', 'school_name', 'college_name', 'institution_name'],
+    board: ['board', 'boardName', 'board_name'],
+    boardName: ['boardName', 'board', 'board_name'],
+    seatNumber: ['seatNumber', 'seat_number', 'seat_no', 'roll_number', 'roll_no'],
+    examYear: ['examYear', 'exam_year', 'passing_year', 'year'],
+    percentage: ['percentage', 'percent', 'pct', 'totalMarks', 'total_marks'],
+    stream: ['stream'],
+    caste: ['caste', 'category'],
+    nationality: ['nationality'],
+  };
+
+  // Read a field from preview with multiple key fallbacks & alias resolution
   const getPreviewVal = (preview, ...keys) => {
     const pf = getPreviewFields(preview);
-    if (!pf) return '-';
-    for (const key of keys) {
+    if (!pf || typeof pf !== 'object') return '-';
+
+    const expandedKeys = [];
+    for (const k of keys) {
+      expandedKeys.push(k);
+      const aliases = PREVIEW_KEY_ALIASES[k] || [];
+      for (const a of aliases) {
+        if (!expandedKeys.includes(a)) expandedKeys.push(a);
+      }
+    }
+
+    for (const key of expandedKeys) {
       const v = pf[key];
       if (v != null && v !== '') {
-        if (typeof v === 'object' && v.value !== undefined) return v.value;
-        if (typeof v !== 'object') return String(v);
+        if (typeof v === 'object') {
+          if (v.value !== undefined && v.value != null && String(v.value).trim()) {
+            return String(v.value).trim();
+          }
+          if (v.firstName || v.surname) {
+            const parts = [v.firstName, v.middleName, v.surname].filter(Boolean);
+            if (parts.length > 0) return parts.join(' ');
+          }
+          if (v.raw && String(v.raw).trim()) {
+            return String(v.raw).trim();
+          }
+          continue;
+        }
+        const s = String(v).trim();
+        if (s) return s;
       }
     }
     return '-';
@@ -142,7 +182,7 @@ function AdmissionContent() {
 
   // Chat Sidebar States
   const [chatOpen, setChatOpen] = useState(false)
-  const [messages, setMessages] = useState([
+  const [messages, setMessages] = useSessionChat(user?.id, 'admission', [
     {
       role: 'assistant',
       content: "Hello! I am your AI Admission Assistant. I'm here to help you review, verify, or fill in any missing details on your admission application. How can I help you today?",
@@ -411,12 +451,14 @@ function AdmissionContent() {
     const query = chatInput.trim()
     if (!query || chatSending) return
 
+    const lastAssistantMsg = [...messages].reverse().find(m => m.role === 'assistant')?.content || null
+
     setChatInput('')
     setChatSending(true)
     setMessages(prev => [...prev, { role: 'user', content: query }])
 
     try {
-      const result = await admissionApi.assistantChat(query)
+      const result = await admissionApi.assistantChat(query, lastAssistantMsg)
       setFormData(result.application)
 
       if (result.fields_updated?.length) {

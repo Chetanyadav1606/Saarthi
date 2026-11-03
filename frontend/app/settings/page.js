@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import AppShell from '@/components/AppShell'
-import { withStudentRoute } from '@/lib/protected-route'
+import { withProtectedRoute } from '@/lib/protected-route'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
@@ -95,4 +95,4 @@ function SettingsPage() {
   )
 }
 
-export default withStudentRoute(SettingsPage)
+export default withProtectedRoute(SettingsPage)

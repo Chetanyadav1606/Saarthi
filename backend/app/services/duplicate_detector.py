@@ -98,10 +98,12 @@ async def find_duplicate_document(
     user_id: uuid.UUID,
     perceptual_hash: Optional[str],
     current_doc_id: Optional[uuid.UUID] = None,
+    different_type_from: Optional[str] = None,
 ) -> Optional[Tuple[Document, int]]:
     """
     Check if a student has already uploaded a document matching this perceptual hash.
     Returns (matching_document, hamming_distance) if duplicate found, else None.
+    If different_type_from is specified, only matches documents with a different document_type.
     """
     if not perceptual_hash:
         return None
@@ -113,6 +115,8 @@ async def find_duplicate_document(
     )
     if current_doc_id:
         statement = statement.where(Document.id != current_doc_id)
+    if different_type_from:
+        statement = statement.where(Document.document_type != different_type_from)
 
     result = await session.execute(statement)
     existing_docs = result.scalars().all()
@@ -128,3 +132,4 @@ async def find_duplicate_document(
                 return (doc, distance)
 
     return None
+

@@ -114,43 +114,47 @@ function CoordinatorContent() {
   const conversionRate = total > 0 ? Math.round((enrolled / total) * 100) : 0
 
   return (
-    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
       {/* Header */}
-      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
-            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-              <ClipboardList className="w-4 h-4 text-primary-foreground" />
+            <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+              <School className="w-4 h-4 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Department Dashboard</h1>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
+              Department Intake & Admission Operations
+            </h1>
           </div>
-          <p className="text-muted-foreground">Review applicants and manage department admissions</p>
+          <p className="text-sm text-muted-foreground font-sans">
+            Candidate intake review, seat matrix allocation, and academic branch scrutiny
+          </p>
         </div>
-        <Badge variant="outline" className="gap-2 px-3 py-1.5">
-          <School className="w-3.5 h-3.5 text-emerald-500" />
-          {stats?.department_name || 'Computer Engineering'}
+        <Badge variant="outline" className="gap-2 px-3 py-1.5 font-mono text-xs">
+          <School className="w-3.5 h-3.5 text-primary" />
+          {stats?.department_name || 'Computer Engineering & Technology'}
         </Badge>
       </motion.div>
 
       {/* Department Metrics */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Total Applicants', value: total, icon: Users, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students' },
-          { label: 'Pending Review', value: pending, icon: Clock, bg: pending > 0 ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600' : 'bg-muted text-muted-foreground', href: '/coordinator/applications' },
-          { label: 'Approved', value: approved, icon: UserCheck, bg: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/coordinator/students?status=APPROVED' },
-          { label: 'Enrolled', value: enrolled, icon: GraduationCap, bg: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/coordinator/students?status=ENROLLED' },
+          { label: 'Total Intake Applicants', value: total, icon: Users, color: 'bg-primary/10 text-primary border border-primary/20', href: '/coordinator/students' },
+          { label: 'Pending Dept Scrutiny', value: pending, icon: Clock, color: pending > 0 ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20' : 'bg-muted text-muted-foreground border border-border', href: '/coordinator/applications' },
+          { label: 'Intake Qualified', value: approved, icon: UserCheck, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20', href: '/coordinator/students?status=APPROVED' },
+          { label: 'Confirmed Enrolled', value: enrolled, icon: GraduationCap, color: 'bg-muted text-foreground border border-border', href: '/coordinator/students?status=ENROLLED' },
         ].map((stat) => (
           <div 
             key={stat.label} 
-            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            className="rounded-xl border border-border bg-card p-4 hover:border-primary/40 hover:bg-accent/30 transition-all cursor-pointer shadow-xs"
             onClick={() => router.push(stat.href)}
           >
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{stat.value}</p>
+                <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
+                <p className="text-2xl font-display font-bold text-foreground mt-1">{stat.value}</p>
               </div>
-              <div className={`h-11 w-11 rounded-xl flex items-center justify-center flex-shrink-0 ${stat.bg}`}>
+              <div className={`h-11 w-11 rounded-xl flex items-center justify-center flex-shrink-0 ${stat.color}`}>
                 <stat.icon className="w-5 h-5" />
               </div>
             </div>
@@ -161,25 +165,27 @@ function CoordinatorContent() {
       {/* Pending Alert + Conversion */}
       <motion.div variants={fadeUp} className="grid gap-4 lg:grid-cols-3">
         {pending > 0 && (
-          <div className="flex items-center gap-3 p-4 rounded-xl bg-amber-50 dark:bg-amber-500/5 border border-amber-200/50 dark:border-amber-800/50 lg:col-span-2">
+          <div className="flex items-center gap-3 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 shadow-xs lg:col-span-2">
             <AlertCircle className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-            <div className="flex-1">
-              <p className="text-sm font-medium text-amber-800 dark:text-amber-300">{pending} applicant(s) awaiting review</p>
-              <p className="text-xs text-amber-600 dark:text-amber-400">Review documents and approve/reject pending applications</p>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-foreground">{pending} candidate dossier(s) awaiting department scrutiny</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">Scrutinize program eligibility, branch cutoffs, and seat preferences</p>
             </div>
-            <Button size="sm" onClick={() => router.push('/coordinator/applications')}>
-              Review Now <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            <Button size="sm" onClick={() => router.push('/coordinator/applications')} className="h-8 text-xs font-semibold">
+              Scrutinize Queue <ChevronRight className="w-3.5 h-3.5 ml-1" />
             </Button>
           </div>
         )}
 
-        <div className="flex items-center gap-3 p-4 rounded-xl bg-accent/50 border border-emerald-200/50 dark:border-emerald-800/50">
-          <Target className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-          <div>
-            <p className="text-sm font-medium text-emerald-800 dark:text-emerald-300">Conversion Rate</p>
-            <p className="text-xs text-emerald-600 dark:text-emerald-400">{conversionRate}% enrollment rate</p>
+        <div className="flex items-center gap-3.5 p-4 rounded-xl bg-card border border-border shadow-xs">
+          <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center flex-shrink-0">
+            <Target className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
           </div>
-          <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400 ml-auto">{conversionRate}%</span>
+          <div>
+            <p className="text-xs font-semibold text-foreground">Intake Fill Ratio</p>
+            <p className="text-[11px] text-muted-foreground">{conversionRate}% seat conversion achieved</p>
+          </div>
+          <span className="text-2xl font-display font-bold text-foreground ml-auto">{conversionRate}%</span>
         </div>
       </motion.div>
 
@@ -187,58 +193,58 @@ function CoordinatorContent() {
       <motion.div variants={fadeUp}>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="section-title">Applicants</h2>
-            <p className="section-desc">Students applying to your department</p>
+            <h2 className="text-base font-display font-semibold text-foreground tracking-tight">Department Candidates Ledger</h2>
+            <p className="text-xs text-muted-foreground">Recent candidate admissions allocated to this academic department</p>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/students')}>
-              <Filter className="w-3.5 h-3.5 mr-1.5" /> Filter
+            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/students')} className="h-8 text-xs">
+              <Filter className="w-3.5 h-3.5 mr-1.5" /> Filter Cohort
             </Button>
-            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/applications')}>
-              View All <ChevronRight className="w-3.5 h-3.5 ml-1" />
+            <Button variant="outline" size="sm" onClick={() => router.push('/coordinator/applications')} className="h-8 text-xs">
+              All Applications <ChevronRight className="w-3.5 h-3.5 ml-1" />
             </Button>
           </div>
         </div>
-        <Card>
+        <Card className="border-border shadow-xs">
           <CardContent className="p-0">
             {students.length === 0 ? (
               <div className="py-12 text-center">
                 <Users className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground">No applicants for your department yet</p>
+                <p className="text-xs text-muted-foreground">No candidate dossiers allocated to this department</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
-                    <tr className="border-b border-border bg-muted/50">
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground">Applicant</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground hidden sm:table-cell">Email</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground">Status</th>
-                      <th className="text-left py-3 px-4 font-medium text-muted-foreground hidden md:table-cell">Stage</th>
-                      <th className="text-right py-3 px-4 font-medium text-muted-foreground">Action</th>
+                    <tr className="border-b border-border bg-muted/40">
+                      <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Candidate Identity</th>
+                      <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hidden sm:table-cell">Contact Email</th>
+                      <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">CAP Status</th>
+                      <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground hidden md:table-cell">Lifecycle Stage</th>
+                      <th className="text-right py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Action</th>
                     </tr>
                   </thead>
                   <tbody>
                     {students.slice(0, 8).map((s) => {
                       const st = getAdmissionStatus(s)
                       return (
-                      <tr key={s.id} className="border-b border-border hover:bg-accent/30 transition-colors">
+                      <tr key={s.id} className="border-b border-border/40 hover:bg-accent/40 transition-colors cursor-pointer" onClick={() => router.push('/coordinator/applications')}>
                         <td className="py-3 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="h-8 w-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold text-xs">
-                              {(s.full_name || s.email || '?')[0]}
+                          <div className="flex items-center gap-3">
+                            <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold font-mono text-xs">
+                              {(s.full_name || s.email || '?')[0].toUpperCase()}
                             </div>
-                            <span className="text-foreground font-medium">{s.full_name || s.email}</span>
+                            <span className="text-xs font-semibold text-foreground">{s.full_name || s.email}</span>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-muted-foreground hidden sm:table-cell">{s.email}</td>
+                        <td className="py-3 px-4 text-xs text-muted-foreground hidden sm:table-cell font-mono">{s.email}</td>
                         <td className="py-3 px-4">
-                          <Badge variant={statusMap[st] || 'secondary'} className="capitalize">{formatStatusLabel(st)}</Badge>
+                          <Badge variant={statusMap[st] || 'secondary'} className="capitalize text-[10px]">{formatStatusLabel(st)}</Badge>
                         </td>
-                        <td className="py-3 px-4 text-muted-foreground capitalize hidden md:table-cell">{s.stage || '-'}</td>
+                        <td className="py-3 px-4 text-xs text-muted-foreground capitalize hidden md:table-cell">{s.stage || 'Dossier Review'}</td>
                         <td className="py-3 px-4 text-right">
-                          <Button variant="ghost" size="sm" onClick={() => router.push('/coordinator/applications')}>
-                            Review
+                          <Button variant="ghost" size="sm" className="h-8 text-xs font-semibold" onClick={(e) => { e.stopPropagation(); router.push('/coordinator/applications') }}>
+                            Scrutinize
                           </Button>
                         </td>
                       </tr>
@@ -255,25 +261,25 @@ function CoordinatorContent() {
       {/* Department Overview + Quick Actions */}
       <div className="grid gap-6 lg:grid-cols-2">
         <motion.div variants={fadeUp}>
-          <Card>
+          <Card className="border-border shadow-xs">
             <CardHeader className="pb-3">
-              <CardTitle>Department Overview</CardTitle>
-              <CardDescription>Key department statistics</CardDescription>
+              <CardTitle className="text-base font-display font-semibold">Seat Matrix & Intake Health</CardTitle>
+              <CardDescription className="text-xs">Capacity allocation and processing benchmarks</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
+              <div className="space-y-3">
                 {[
-                  { label: 'Enrollment Rate', value: `${conversionRate}%`, icon: TrendingUp, trend: 'up' },
-                  { label: 'Seats Available', value: stats?.seats_available || '120', icon: Award },
-                  { label: 'Seats Filled', value: stats?.seats_filled || `${enrolled}`, icon: Target },
-                  { label: 'Avg. Processing Time', value: stats?.avg_processing_time || '2.5 days', icon: Clock },
+                  { label: 'Intake Conversion Rate', value: `${conversionRate}%`, icon: TrendingUp, trend: 'up' },
+                  { label: 'Sanctioned Seat Capacity', value: stats?.seats_available || '120 Seats', icon: Award },
+                  { label: 'Confirmed Admissions', value: stats?.seats_filled || `${enrolled} Seats`, icon: Target },
+                  { label: 'Mean Scrutiny Turnaround', value: stats?.avg_processing_time || '2.5 Days', icon: Clock },
                 ].map((item) => (
-                  <div key={item.label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                    <div className="flex items-center gap-2">
-                      <item.icon className={`w-4 h-4 ${item.trend === 'up' ? 'text-emerald-500' : 'text-muted-foreground'}`} />
-                      <span className="text-sm text-muted-foreground">{item.label}</span>
+                  <div key={item.label} className="flex items-center justify-between py-2 border-b border-border/40 last:border-0 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <item.icon className="w-4 h-4 text-primary" />
+                      <span className="text-muted-foreground font-medium">{item.label}</span>
                     </div>
-                    <span className="text-sm font-semibold text-foreground">{item.value}</span>
+                    <span className="font-mono font-semibold text-foreground">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -282,33 +288,33 @@ function CoordinatorContent() {
         </motion.div>
 
         <motion.div variants={fadeUp}>
-          <Card>
+          <Card className="border-border shadow-xs">
             <CardHeader className="pb-3">
-              <CardTitle>Quick Actions</CardTitle>
-              <CardDescription>Department management tools</CardDescription>
+              <CardTitle className="text-base font-display font-semibold">Intake Operations Tools</CardTitle>
+              <CardDescription className="text-xs">Administrative department management</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2">
+            <CardContent className="space-y-2.5">
               {[
-                { label: 'Generate Reports', desc: 'Admission & department reports', href: '/coordinator/reports', icon: BarChart3, color: 'emerald' },
-                { label: 'Browse All Students', desc: 'View all department students', href: '/coordinator/students', icon: Users, color: 'emerald' },
-                { label: 'Schedule Interviews', desc: 'Manage interview slots', href: '/coordinator/interviews', icon: Calendar, color: 'emerald' },
-                { label: 'Send Communication', desc: 'Email or notify applicants', href: '/coordinator/students', icon: Mail, color: 'emerald' },
+                { label: 'Admission Analytics & Reports', desc: 'Branch intake distribution & quota utilization', href: '/coordinator/reports', icon: BarChart3 },
+                { label: 'Candidate Roster Directory', desc: 'Inspect all departmental applicant dossiers', href: '/coordinator/students', icon: Users },
+                { label: 'Department Scrutiny Sessions', desc: 'Schedule counseling & interview slots', href: '/coordinator/interviews', icon: Calendar },
+                { label: 'Cohort Communication', desc: 'Dispatch official circulars to applicants', href: '/coordinator/students', icon: Mail },
               ].map((action) => {
                 const Icon = action.icon
                 return (
                   <button
                     key={action.label}
                     onClick={() => router.push(action.href)}
-                    className="w-full flex items-center gap-3 p-3 rounded-lg border border-border hover:border-emerald-200 dark:hover:border-emerald-800 hover:bg-emerald-50/50 dark:hover:bg-emerald-500/5 transition-all text-left"
+                    className="w-full flex items-center gap-3 p-3 rounded-xl border border-border hover:border-primary/40 hover:bg-accent/40 transition-all text-left shadow-2xs group"
                   >
-                    <div className="h-9 w-9 rounded-lg bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center flex-shrink-0">
-                      <Icon className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <div className="h-9 w-9 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                      <Icon className="w-4 h-4 text-primary group-hover:text-primary-foreground transition-colors" />
                     </div>
-                    <div className="flex-1">
-                      <p className="text-sm font-medium text-foreground">{action.label}</p>
-                      <p className="text-xs text-muted-foreground">{action.desc}</p>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-semibold text-foreground">{action.label}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">{action.desc}</p>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                    <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
                   </button>
                 )
               })}

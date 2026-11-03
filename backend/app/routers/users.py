@@ -2,13 +2,13 @@
 Users router — profile management and admin user listing.
 """
 
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
-from app.schemas.user import UserRead, UserUpdate
+from app.schemas.user import SelfServiceUserUpdate, UserRead, UserUpdate
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User
 
@@ -17,7 +17,9 @@ router = APIRouter(prefix="/users", tags=["Users"])
 
 @router.get("/", response_model=List[UserRead])
 async def list_users(
-    role: str = None,
+    role: Optional[str] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
@@ -25,7 +27,7 @@ async def list_users(
     statement = select(User)
     if role:
         statement = statement.where(User.role == role)
-    statement = statement.order_by(User.created_at.desc())
+    statement = statement.order_by(User.created_at.desc()).offset(offset).limit(limit)
     result = await session.execute(statement)
     users = result.scalars().all()
     return [UserRead.model_validate(u) for u in users]
@@ -66,19 +68,14 @@ async def get_user(
 
 @router.patch("/me", response_model=UserRead)
 async def update_my_profile(
-    update: UserUpdate,
+    update: SelfServiceUserUpdate,
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Update the current user's profile."""
-    from datetime import datetime, timezone
+    """Update only the self-service fields on the current user's profile."""
+    from datetime import datetime
 
     update_data = update.model_dump(exclude_unset=True)
-
-    # Students cannot change their own role
-    if current_user.role == "student" and "role" in update_data:
-        del update_data["role"]
-
     for key, value in update_data.items():
         setattr(current_user, key, value)
 
@@ -96,7 +93,7 @@ async def update_user(
 ):
     """Update any user's profile (admin only)."""
     import uuid
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     target_id = uuid.UUID(user_id)
     statement = select(User).where(User.id == target_id)

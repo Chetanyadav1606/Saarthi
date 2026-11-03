@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import AppShell from '@/components/AppShell'
-import { withStudentRoute } from '@/lib/protected-route'
+import { withProtectedRoute } from '@/lib/protected-route'
 import { useAuth } from '@/lib/auth'
 import { users } from '@/lib/api'
 import { useToast } from '@/components/ui/Toast'
@@ -159,4 +159,4 @@ function ProfilePage() {
   )
 }
 
-export default withStudentRoute(ProfilePage)
+export default withProtectedRoute(ProfilePage)

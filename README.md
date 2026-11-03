@@ -141,15 +141,30 @@ npm run dev
 |-------|-----------|
 | Backend | FastAPI + SQLModel (async) |
 | Database | PostgreSQL + Alembic |
+| Caching & Rate Limiting | Redis (sliding-window Lua scripts + TTL caching) |
+| Monitoring & Logs | Sentry + Structured JSON logging with automated PII scrubbing |
 | Auth | JWT + Google OAuth |
 | Frontend | Next.js 16.2.6 + TailwindCSS |
 | AI Agents | LangGraph (keyword-based intent routing) |
-| RAG | ChromaDB + Ollama embeddings |
+| RAG | ChromaDB + Ollama embeddings (`nomic-embed-text`) |
 | OCR | PyMuPDF text layer (Tier 0) → GLM-OCR + Qwen 2.5 (Tier 1) → PaddleOCR (Tier 2) |
 | Real-time | python-socketio |
 | Container | Docker + Docker Compose |
-| Testing | Playwright (Frontend) + Pytest (Backend) |
+| Testing | Playwright (Frontend) + Pytest (Backend) + Locust / k6 (Load) |
+
+## Performance & Hardening Highlights
+
+- **Sub-100ms APIs at scale**: Applications list p95 75.7ms, all-documents list p95 81.5ms, async document extraction trigger 202 in 51.8ms.
+- **N+1 SQL Query Elimination**: Admin dashboard (17 → 2 queries), applications (102 → 2 queries), all documents (477 → 2 queries), mentor stats (103 → 3 queries).
+- **Asynchronous Document Perception**: 64KB chunked streaming upload with flat memory delta (<2MB), background job worker with DB leasing, and real-time WebSocket progress.
+- **Microsecond Repeat RAG**: RAG query cache serves repeated queries in 0.01ms (p50) with 0.25 similarity floor filtering.
+- **Multi-Worker Ready**: Clustered deployment support via atomic Redis rate limiting and DB-level document job leasing (`docs/MULTI_WORKER.md`).
+- **Comprehensive Quality Floor**: 197 backend pytest suites passed (0 failures), 0 frontend ESLint errors, 45 Next.js production routes compiled in 8.2s.
 
 ## Documentation
 - **Architecture & Agents:** Read `AGENTS.md` in the root and `frontend/` directory.
+- **Performance Log & Benchmarks:** See `docs/PERF_LOG.md` for full before/after benchmarks and load testing runs.
+- **Multi-Worker Deployment:** See `docs/MULTI_WORKER.md` for Gunicorn, Redis state sharing, and WebSocket proxying.
+- **Setup & Quickstart:** See `docs/SETUP.md` and `docs/QUICKSTART.md`.
 - **Future Roadmap:** See `docs/MULTI_TENANT_ISOLATION.md` for our proposed Multi-Tenant PostgreSQL RLS strategy.
+

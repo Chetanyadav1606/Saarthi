@@ -1,16 +1,21 @@
 import uuid
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.database import get_session
 from app.middleware.auth import require_admin, require_system_admin, get_current_user
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.models.role import Role, Permission
 from app.schemas.user import RoleRead, PermissionRead
 from app.services.auth.rbac_service import (
-    seed_default_roles, seed_permissions, seed_role_permissions,
-    assign_role_to_user, get_user_permissions, get_user_roles,
+    RoleChangeError,
+    change_user_role,
+    get_user_permissions,
+    get_user_roles,
+    seed_default_roles,
+    seed_permissions,
+    seed_role_permissions,
 )
 
 router = APIRouter(prefix="/roles", tags=["Roles & Permissions"])
@@ -18,20 +23,24 @@ router = APIRouter(prefix="/roles", tags=["Roles & Permissions"])
 
 @router.get("/", response_model=list[RoleRead])
 async def list_roles(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    stmt = select(Role).order_by(Role.name)
+    stmt = select(Role).order_by(Role.name).offset(offset).limit(limit)
     result = await session.execute(stmt)
     return result.scalars().all()
 
 
 @router.get("/permissions", response_model=list[PermissionRead])
 async def list_permissions(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    stmt = select(Permission).order_by(Permission.resource, Permission.action)
+    stmt = select(Permission).order_by(Permission.resource, Permission.action).offset(offset).limit(limit)
     result = await session.execute(stmt)
     return result.scalars().all()
 
@@ -78,26 +87,15 @@ async def assign_role_to_user_endpoint(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_system_admin),
 ):
-    if role_name == UserRole.SYSTEM_ADMIN.value and _admin.role != UserRole.SYSTEM_ADMIN:
-        raise HTTPException(status_code=403, detail="Only a system admin can grant system_admin")
     user = await session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
 
-    role_enum = UserRole(role_name) if role_name in ("student", "admin", "mentor") else None
-    if role_enum:
-        user.role = role_enum
-    user.is_system_admin = (role_name == "system_admin")
+    try:
+        await change_user_role(session, user, role_name, _admin)
+    except RoleChangeError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
-    await assign_role_to_user(session, user, role_name)
-    session.add(user)
-    from app.services.core.audit_service import audit_service
-    await audit_service.log(
-        session, action="user.role_changed", resource="roles",
-        user_id=_admin.id, user_email=_admin.email,
-        resource_id=str(user_id),
-        details={"new_role": role_name, "email": user.email},
-    )
     await session.commit()
     return {"message": f"Role '{role_name}' assigned to user", "user_id": str(user_id)}
 

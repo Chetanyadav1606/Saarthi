@@ -14,10 +14,7 @@ Now supports:
 - Health checks
 """
 
-import json
-from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
@@ -26,7 +23,6 @@ from app.schemas.chat import (
     KnowledgeSearchRequest, KnowledgeSearchResult,
 )
 from app.services.knowledge.rag_service import rag_service
-from app.services.knowledge.ollama_service import ollama_service
 from app.services.conversation.conversation_service import conversation_service
 from app.middleware.auth import get_current_user
 from app.models.user import User, AdmissionStatus
@@ -47,20 +43,7 @@ async def chat_with_agent(
     1. **Supervisor** — classifies intent (faq, task, admission, escalation, greeting)
     2. **Specialized Agent** — handles the request based on intent
     3. **Response** — returned with sources, optional admission form snapshot, and metadata
-
-    Set `stream: true` to receive a streaming SSE response (uses direct RAG).
     """
-    if request.stream:
-        return StreamingResponse(
-            _stream_response(request.message, request.category),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-
     # Get or create conversation for turn tracking
     conv = await conversation_service.get_or_create(
         session=session,
@@ -219,15 +202,23 @@ def _get_suggested_next_steps(user: User) -> list:
     ])
 
 
-@router.post("/direct", response_model=ChatResponse)
+@router.post(
+    "/direct",
+    response_model=ChatResponse,
+    summary="Direct RAG (Debug Only)",
+    description=(
+        "Debug-only endpoint excluded from the product contract and frontend (Rule A-26). "
+        "Directly queries the RAG pipeline bypassing the multi-agent supervisor."
+    ),
+)
 async def chat_direct_rag(
     request: ChatRequest,
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Bypass the multi-agent system and chat directly with the RAG pipeline.
-    Useful for testing or when you only need FAQ-style answers.
+    Debug-only endpoint: Bypass the multi-agent system and chat directly with the RAG pipeline.
+    Excluded from the product contract and the frontend.
     """
     result = await rag_service.query(
         question=request.message,
@@ -260,22 +251,6 @@ async def chat_direct_rag(
     )
 
 
-async def _stream_response(message: str, category: Optional[str] = None):
-    """Generator for SSE streaming response using direct RAG."""
-    try:
-        async for chunk in rag_service.query_stream(
-            question=message,
-            category=category,
-        ):
-            data = json.dumps({"content": chunk})
-            yield f"data: {data}\n\n"
-
-        yield f"data: {json.dumps({'done': True})}\n\n"
-    except Exception as e:
-        error_data = json.dumps({"error": str(e)})
-        yield f"data: {error_data}\n\n"
-
-
 @router.post("/search", response_model=list[KnowledgeSearchResult])
 async def search_knowledge_base(
     request: KnowledgeSearchRequest,
@@ -301,25 +276,26 @@ async def chat_health():
     - Ollama connectivity and model availability
     - Vector store (ChromaDB) status
     - Agent graph compilation status
+
+    Each dependency is probed with a bounded timeout. A failure produces a
+    degraded snapshot, not an exception.
     """
-    ollama_status = await ollama_service.check_health()
+    from app.services import health_service
 
-    from app.services.knowledge.vector_store import vector_store
-    vector_status = vector_store.get_collection_stats()
-
-    # Check agent graph
     try:
-        from app.agents.graph import get_agent_graph
-        graph = get_agent_graph()
-        agent_status = {
-            "status": "compiled",
-            "nodes": list(graph.nodes.keys()) if hasattr(graph, 'nodes') else "unknown",
+        snapshot = await health_service.get_chat_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+            "agent_graph": {"status": "error", "message": str(e)},
+            "rag_retrieval": {"status": "error", "message": str(e)},
         }
-    except Exception as e:
-        agent_status = {"status": "error", "message": str(e)}
 
     return {
-        "ollama": ollama_status,
-        "vector_store": vector_status,
-        "agent_graph": agent_status,
+        "status": "healthy" if health_service.is_chat_healthy(snapshot) else "degraded",
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
+        "agent_graph": snapshot["agent_graph"],
+        "rag_retrieval": snapshot.get("rag_retrieval", {}),
     }

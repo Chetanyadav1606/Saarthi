@@ -1,3 +1,8 @@
+import useSWR, { mutate } from 'swr'
+import { clearSessionChats } from '@/lib/session-chat'
+
+export { useSWR, mutate }
+
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL || '/api/v1'
 
 class ApiError extends Error {
@@ -10,6 +15,7 @@ class ApiError extends Error {
 
 let isRefreshing = false
 let refreshPromise = null
+const inFlightGets = new Map()
 
 async function refreshTokens() {
   const refreshToken = typeof window !== 'undefined' ? localStorage.getItem('refresh_token') : null
@@ -25,6 +31,7 @@ async function refreshTokens() {
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     localStorage.removeItem('user')
+    clearSessionChats()
     throw new Error('Refresh failed')
   }
 
@@ -39,7 +46,7 @@ async function getToken() {
   return localStorage.getItem('token')
 }
 
-async function request(endpoint, options = {}) {
+async function executeRequest(endpoint, options = {}) {
   const token = await getToken()
 
   const config = {
@@ -58,6 +65,7 @@ async function request(endpoint, options = {}) {
     throw new ApiError('Network error — backend may be offline', 0)
   }
 
+
   // On 401, try refresh once
   if (res.status === 401 && typeof window !== 'undefined') {
     if (!isRefreshing) {
@@ -66,6 +74,7 @@ async function request(endpoint, options = {}) {
         localStorage.removeItem('token')
         localStorage.removeItem('refresh_token')
         localStorage.removeItem('user')
+    clearSessionChats()
         window.location.href = '/login'
         throw new ApiError('Session expired', 401)
       }).finally(() => {
@@ -97,8 +106,75 @@ async function request(endpoint, options = {}) {
   return res.json()
 }
 
+async function request(endpoint, options = {}) {
+  const isGet = !options.method || options.method === 'GET'
+  if (isGet) {
+    if (inFlightGets.has(endpoint)) {
+      return inFlightGets.get(endpoint)
+    }
+    const promise = executeRequest(endpoint, options).finally(() => {
+      inFlightGets.delete(endpoint)
+    })
+    inFlightGets.set(endpoint, promise)
+    return promise
+  }
+  return executeRequest(endpoint, options)
+}
+
+/** Default fetcher for SWR hooks using authenticated api.get() */
+export const fetcher = (endpoint) => api.get(endpoint)
+
+/**
+ * Custom SWR hook wrapping authenticated API requests with deduplication and caching.
+ * @param {string|null} endpoint - The API endpoint to fetch, or null to skip fetching.
+ * @param {object} options - SWR configuration options.
+ */
+export function useApi(endpoint, options = {}) {
+  return useSWR(endpoint, fetcher, {
+    revalidateOnFocus: false,
+    shouldRetryOnError: false,
+    dedupingInterval: 2000,
+    ...options,
+  })
+}
+
+/** Standard cache keys across the application for SWR caching and mutation. */
+export const CACHE_KEYS = {
+  me: '/auth/me',
+  adminDashboard: '/admin/dashboard',
+  adminApplications: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.status) q.set('status', params.status)
+    if (params.search) q.set('search', params.search)
+    const qs = q.toString()
+    return `/admin/applications${qs ? `?${qs}` : ''}`
+  },
+  allDocuments: (status = '') => `/admin/all-documents${status ? `?status=${status}` : ''}`,
+  myDocuments: '/documents/my-documents',
+  checklist: '/documents/checklist',
+  myTasks: '/tasks/my-tasks',
+  myTickets: '/tickets/my-tickets',
+  mentorStats: '/mentor/stats',
+  mentorStudents: '/mentor/students',
+  coordinatorDashboard: '/coordinator/dashboard',
+  coordinatorStudents: (status = '') => `/coordinator/students${status ? `?status=${encodeURIComponent(status)}` : ''}`,
+  conversations: '/messages/conversations',
+  unreadMessagesCount: '/messages/unread-count',
+  notifications: (params = {}) => {
+    const q = new URLSearchParams()
+    if (params.page) q.set('page', params.page)
+    if (params.pageSize) q.set('page_size', params.pageSize)
+    if (params.unread !== undefined) q.set('unread', params.unread)
+    const qs = q.toString()
+    return `/notifications${qs ? `?${qs}` : ''}`
+  },
+  unreadNotificationsCount: '/notifications/unread-count',
+  paymentSummary: '/payment/summary',
+}
+
 /** Authenticated binary download (documents, exports). Returns a Blob. */
 export async function getBlob(endpoint) {
+
   const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
   const headers = {}
   if (token) headers['Authorization'] = `Bearer ${token}`
@@ -133,7 +209,7 @@ export const auth = {
 
 export const chat = {
   send: (message, category = null, conversationId = null) =>
-    api.post('/chat/', { message, category, stream: false, conversation_id: conversationId }),
+    api.post('/chat/', { message, category, conversation_id: conversationId }),
   search: (query, category = null, n_results = 10) =>
     api.post('/chat/search', { query, category, n_results }),
   health: () => api.get('/chat/health'),
@@ -173,6 +249,7 @@ export async function uploadMultipart(endpoint, formData) {
         localStorage.removeItem('token')
         localStorage.removeItem('refresh_token')
         localStorage.removeItem('user')
+    clearSessionChats()
         window.location.href = '/login'
       }).finally(() => {
         isRefreshing = false
@@ -220,7 +297,8 @@ export const documents = {
 export const admission = {
   getApplication: () => api.get('/admission/application'),
   patchApplication: (body) => api.patch('/admission/application', body),
-  assistantChat: (message) => api.post('/admission/assistant/chat', { message }),
+  assistantChat: (message, last_question = null, active_slot = null) =>
+    api.post('/admission/assistant/chat', { message, last_question, active_slot }),
   autoFill: () => api.post('/admission/auto-fill'),
   applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
   verify: () => api.post('/admission/verify'),
@@ -251,7 +329,7 @@ export const admin = {
   applicationDetail: (userId) => api.get(`/admin/applications/${userId}`),
   approveApplication: (userId) => api.post(`/admin/applications/${userId}/approve`),
   rejectApplication: (userId) => api.post(`/admin/applications/${userId}/reject`),
-  requestReupload: (userId) => api.post(`/admin/applications/${userId}/request-reupload`),
+  requestReupload: (userId, data) => api.post(`/admin/applications/${userId}/request-reupload`, data || {}),
   updateUser: (userId, data) => api.patch(`/admin/users/${userId}`, data),
   listUsers: (params = {}) => {
     const q = new URLSearchParams()
@@ -314,6 +392,7 @@ export const mentor = {
   notes: () => api.get('/mentor/notes'),
   addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, note),
   studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
+  studentTasks: (studentId) => api.get(`/mentor/students/${studentId}/tasks`),
 }
 
 export const coordinator = {
@@ -368,44 +447,22 @@ export const notifications = {
   announce: (body) => api.post('/notifications/announce', body),
 }
 
-export const payments = {
-  feeStatus: () => api.get('/payments/fees'),
-  pay: (feeType, semester) => api.post('/payments/pay', { fee_type: feeType, semester: semester || null }),
-  history: () => api.get('/payments/payments'),
-  getReceipt: (id) => api.get(`/payments/receipts/${id}`),
-  /** Download a receipt PDF (needs the auth header, so a raw fetch → blob). */
-  downloadReceipt: async (id) => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('token') : null
-    const headers = {}
-    if (token) headers['Authorization'] = `Bearer ${token}`
-
-    const res = await fetch(`${API_BASE}/payments/receipts/${id}/pdf`, { headers })
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}))
-      const detail = data.detail
-      const message = typeof detail === 'string' ? detail : 'Receipt download failed'
-      throw new ApiError(message, res.status, data)
-    }
-    const blob = await res.blob()
-    const disposition = res.headers.get('content-disposition') || ''
-    const match = disposition.match(/filename="?([^";]+)"?/i)
-    const filename = match?.[1] || `Receipt-${id}.pdf`
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = filename
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
-  },
-}
-
+// Canonical payment surface (A-19, A-20, W6-05) - legacy payments namespace removed
 export const payment = {
   summary: () => api.get('/payment/summary'),
-  createOrder: (amount, feeType = 'admission_fee', notes = {}) =>
+  createOrder: (amount, feeType = 'admission_full', notes = {}) =>
     api.post('/payment/create-order', { amount, fee_type: feeType, notes }),
   verifyPayment: (data) => api.post('/payment/verify', data),
-  getReceiptUrl: (paymentId) => `${API_BASE}/payment/receipt/${paymentId}`,
+  getReceiptUrl: (paymentId) => {
+    const t = typeof window !== 'undefined' ? localStorage.getItem('token') : ''
+    const qs = t ? `?token=${encodeURIComponent(t)}` : ''
+    return `${API_BASE}/payment/receipt/${paymentId}${qs}`
+  },
+  getReceiptPdfUrl: (paymentId) => {
+    const t = typeof window !== 'undefined' ? localStorage.getItem('token') : ''
+    const qs = t ? `?token=${encodeURIComponent(t)}` : ''
+    return `${API_BASE}/payment/receipt/${paymentId}/pdf${qs}`
+  },
+  downloadReceiptPdf: (paymentId) => getBlob(`/payment/receipt/${paymentId}/pdf`),
 }
 

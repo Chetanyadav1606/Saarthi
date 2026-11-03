@@ -10,7 +10,6 @@ class ChatRequest(BaseModel):
     """Student's chat message to the FAQ agent."""
     message: str
     category: Optional[str] = None  # Optional filter: admission, fee, hostel, etc.
-    stream: bool = False  # Whether to stream the response via SSE
     conversation_id: Optional[str] = None  # Existing conversation to continue
 
 

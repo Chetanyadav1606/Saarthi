@@ -10,6 +10,7 @@ import os
 # Fix protobuf incompatibility with paddleocr — must be set before any imports
 os.environ.setdefault("PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION", "python")
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
@@ -21,35 +22,35 @@ from app.config import get_settings
 from app.database import init_db, close_db
 from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications, payments, payment
 
+from app.services.core.logging_service import setup_logging
+from app.services.core.sentry_service import init_sentry
+
 settings = get_settings()
 
-logging.basicConfig(
-    level=getattr(logging, settings.LOG_LEVEL.upper(), logging.DEBUG if settings.DEBUG else logging.INFO),
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-
-# Enable Uvicorn debug logging
-for _name in ("uvicorn", "uvicorn.access", "uvicorn.error", "uvicorn.asgi"):
-    logging.getLogger(_name).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
-logging.getLogger("saarthi.access").setLevel(logging.DEBUG)
-logging.getLogger(__name__).setLevel(logging.DEBUG if settings.DEBUG else logging.INFO)
+# Initialize structured logging with token/credential scrubbing
+setup_logging(settings)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialize DB and seed knowledge base on startup."""
+    """Initialize DB, Sentry, and seed knowledge base on startup."""
     print(f"Starting {settings.APP_NAME} Backend...")
+    # Initialize Sentry if configured
+    init_sentry(settings)
     try:
         await init_db()
         print("Database tables created/verified")
         try:
             from app.database import async_session
             from app.services.knowledge.knowledge_service import knowledge_service
-            # Reset vector store if empty (handles embedding function changes / data loss)
+            # Reset vector store if empty (handles embedding function changes / data loss).
+            # Keep doc_count defined even when the probe fails so startup never
+            # raises UnboundLocalError (F-F38).
+            doc_count = None
             try:
                 from app.services.knowledge.vector_store import vector_store
-                stats = vector_store.get_collection_stats()
-                doc_count = stats.get("document_count", 0)
+                stats = await asyncio.to_thread(vector_store.get_collection_stats)
+                doc_count = int(stats.get("document_count", 0) or 0)
                 if doc_count == 0:
                     print("Vector store is empty — resetting collection and re-seeding")
                     await vector_store.reset_collection()
@@ -76,8 +77,48 @@ async def lifespan(app: FastAPI):
             print(f"Knowledge base seeding skipped: {e}")
     except Exception as e:
         print(f"Database initialization skipped: {e}")
+    try:
+        from app.services.extraction.document_job_worker import document_job_worker
+        await document_job_worker.start()
+    except Exception as e:
+        print(f"Document job worker start skipped: {e}")
+    try:
+        from app.services.knowledge.ollama_service import warm_embedding_model
+        asyncio.create_task(warm_embedding_model())
+    except Exception as e:
+        print(f"Embedding warmup task spawn skipped: {e}")
+
+    task_sweep_runner = None
+    try:
+        async def _run_periodic_task_sweep():
+            from app.services.core.task_service import sweep_all_user_tasks
+            while True:
+                try:
+                    await asyncio.sleep(60)
+                    async with async_session() as session:
+                        await sweep_all_user_tasks(session)
+                except asyncio.CancelledError:
+                    break
+                except Exception as ex:
+                    print(f"Periodic task sweep error: {ex}")
+
+        task_sweep_runner = asyncio.create_task(_run_periodic_task_sweep())
+    except Exception as e:
+        print(f"Periodic task sweep runner spawn skipped: {e}")
+
     yield
     print(f"Shutting down {settings.APP_NAME} Backend...")
+    if task_sweep_runner:
+        task_sweep_runner.cancel()
+        try:
+            await task_sweep_runner
+        except asyncio.CancelledError:
+            pass
+    try:
+        from app.services.extraction.document_job_worker import document_job_worker
+        await document_job_worker.stop()
+    except Exception:
+        pass
     try:
         await close_db()
     except Exception:
@@ -173,17 +214,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        settings.FRONTEND_URL,
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:3002",
-        "http://192.168.0.104:3000",
-        "http://192.168.0.104:3001",
-    ],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept", "Origin", "X-Requested-With"],
@@ -196,34 +227,81 @@ from app.middleware.csrf import CSRFMiddleware
 
 app.add_middleware(RequestLoggingMiddleware)
 app.add_middleware(AdminAuditMiddleware)
-app.add_middleware(RateLimitMiddleware, max_requests=200, window_seconds=60)
-app.add_middleware(CSRFMiddleware, allowed_origins=[
-        settings.FRONTEND_URL,
-        "http://localhost:3000",
-        "http://localhost:3001",
-        "http://localhost:3002",
-        "http://127.0.0.1:3000",
-        "http://127.0.0.1:3001",
-        "http://127.0.0.1:3002",
-        "http://192.168.0.104:3000",
-        "http://192.168.0.104:3001",
-])
+app.add_middleware(
+    RateLimitMiddleware,
+    max_requests=settings.RATE_LIMIT_MAX_REQUESTS,
+    window_seconds=settings.RATE_LIMIT_WINDOW_SECONDS,
+    trusted_proxies=settings.TRUSTED_PROXIES,
+)
+app.add_middleware(
+    CSRFMiddleware,
+    allowed_origins=settings.CORS_ORIGINS,
+    app_env=settings.APP_ENV,
+)
+
+
+# Route caches for O(1) trailing-slash normalization (W1-05 / P1.5)
+_STATIC_ROUTES_NO_SLASH: frozenset[str] = frozenset()
+_STATIC_ROUTES_WITH_SLASH: frozenset[str] = frozenset()
+_PARAM_REGEXES_NO_SLASH: tuple = ()
+_PARAM_REGEXES_WITH_SLASH: tuple = ()
+
+
+def init_route_cache(application):
+    """Build immutable route lookup tables for O(1) trailing-slash normalization."""
+    global _STATIC_ROUTES_NO_SLASH, _STATIC_ROUTES_WITH_SLASH
+    global _PARAM_REGEXES_NO_SLASH, _PARAM_REGEXES_WITH_SLASH
+
+    static_no_slash = set()
+    static_with_slash = set()
+    param_no_slash = []
+    param_with_slash = []
+
+    for route in application.routes:
+        path = getattr(route, "path", None)
+        regex = getattr(route, "path_regex", None)
+        if not path or regex is None:
+            continue
+        if "{" in path:
+            if path.endswith("/") and path != "/":
+                param_with_slash.append(regex)
+            elif not path.endswith("/"):
+                param_no_slash.append(regex)
+        else:
+            if path.endswith("/") and path != "/":
+                static_with_slash.add(path)
+            elif not path.endswith("/"):
+                static_no_slash.add(path)
+
+    _STATIC_ROUTES_NO_SLASH = frozenset(static_no_slash)
+    _STATIC_ROUTES_WITH_SLASH = frozenset(static_with_slash)
+    _PARAM_REGEXES_NO_SLASH = tuple(param_no_slash)
+    _PARAM_REGEXES_WITH_SLASH = tuple(param_with_slash)
 
 
 @app.middleware("http")
 async def normalize_trailing_slash(request: Request, call_next):
-    """Internally append the trailing slash when the no-slash form of a registered
-    route is requested. Prevents Starlette's 307 redirects, which browsers follow
-    cross-origin while stripping the Authorization header, breaking the Next.js proxy."""
+    """Internally normalize the trailing slash when a registered route's variant
+    is requested. Prevents Starlette's 307 redirects, which browsers follow
+    cross-origin while stripping the Authorization header, breaking the Next.js proxy.
+    Uses O(1) set lookups for static routes with zero regex iteration."""
     path = request.scope.get("path", "")
-    if path != "/" and not path.endswith("/"):
-        candidate = path + "/"
-        for route in _fastapi_app.routes:
-            regex = getattr(route, "path_regex", None)
-            if regex is not None and regex.fullmatch(candidate):
+    if path != "/":
+        if path.endswith("/"):
+            candidate = path[:-1]
+            if candidate in _STATIC_ROUTES_NO_SLASH or (
+                _PARAM_REGEXES_NO_SLASH and any(rx.fullmatch(candidate) for rx in _PARAM_REGEXES_NO_SLASH)
+            ):
                 request.scope["path"] = candidate
                 request.scope["raw_path"] = candidate.encode("utf-8")
-                break
+        else:
+            candidate = path + "/"
+            if candidate in _STATIC_ROUTES_WITH_SLASH or (
+                _PARAM_REGEXES_WITH_SLASH and any(rx.fullmatch(candidate) for rx in _PARAM_REGEXES_WITH_SLASH)
+            ):
+                request.scope["path"] = candidate
+                request.scope["raw_path"] = candidate.encode("utf-8")
+
     return await call_next(request)
 
 app.include_router(auth.router, prefix="/api/v1")
@@ -257,45 +335,76 @@ async def root():
     }
 
 
+@app.get("/api/v1/health/live", tags=["Health"])
+@app.get("/health/live", tags=["Health"])
+async def liveness_check():
+    """Cheap liveness probe (<20ms).
+    Returns 200 alive without probing DB, Redis, Ollama, or Chroma."""
+    return {
+        "app": settings.APP_NAME,
+        "status": "alive",
+        "version": "2.0.0",
+        "environment": settings.APP_ENV,
+    }
+
+
+@app.get("/api/v1/health/ready", tags=["Health"])
+@app.get("/health/ready", tags=["Health"])
+async def readiness_check():
+    """Readiness probe with bounded dependency checks."""
+    from app.services import health_service
+
+    try:
+        snapshot = await health_service.get_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "database": {"status": "error", "message": str(e)},
+            "redis": {"status": "error", "message": str(e)},
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+        }
+
+    healthy = health_service.is_healthy(snapshot)
+    return {
+        "app": settings.APP_NAME,
+        "status": "ready" if healthy else "degraded",
+        "version": "2.0.0",
+        "database": health_service.status_text(snapshot["database"]),
+        "redis": health_service.status_text(snapshot["redis"]),
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
+    }
+
+
 @app.get("/api/v1/health", tags=["Health"])
+@app.get("/health", tags=["Health"])
 async def health_check():
-    from app.database import engine
-    from sqlalchemy import text
-    from app.services.knowledge.ollama_service import ollama_service
-    from app.services.knowledge.vector_store import vector_store
+    """Backward-compatible health endpoint alias to readiness check."""
+    from app.services import health_service
 
     try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        db_status = "connected"
-    except Exception as e:
-        db_status = f"error: {e}"
-
-    try:
-        from app.database import redis_client
-        if redis_client:
-            redis_ping = await redis_client.ping()
-            redis_status = "connected" if redis_ping else "unresponsive"
-        else:
-            redis_status = "not_configured"
-    except Exception as e:
-        redis_status = f"error: {e}"
-
-    ollama_status = await ollama_service.check_health()
-    vector_status = vector_store.get_collection_stats()
-
-    is_healthy = db_status == "connected" and redis_status in ("connected", "not_configured")
+        snapshot = await health_service.get_health_snapshot()
+    except Exception as e:  # pragma: no cover - final guard; probes already catch
+        snapshot = {
+            "database": {"status": "error", "message": str(e)},
+            "redis": {"status": "error", "message": str(e)},
+            "ollama": {"status": "error", "message": str(e)},
+            "vector_store": {"status": "error", "message": str(e)},
+        }
 
     return {
         "app": settings.APP_NAME,
-        "status": "healthy" if is_healthy else "degraded",
+        "status": "healthy" if health_service.is_healthy(snapshot) else "degraded",
         "version": "2.0.0",
-        "database": db_status,
-        "redis": redis_status,
-        "ollama": ollama_status,
-        "vector_store": vector_status,
+        "database": health_service.status_text(snapshot["database"]),
+        "redis": health_service.status_text(snapshot["redis"]),
+        "ollama": snapshot["ollama"],
+        "vector_store": snapshot["vector_store"],
     }
 
+
+# Initialize route lookup tables once all routers and routes are registered
+init_route_cache(_fastapi_app)
 
 import socketio as _socketio
 from app.socket.manager import sio as _sio

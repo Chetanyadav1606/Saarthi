@@ -10,18 +10,62 @@ Orchestrates the full RAG pipeline entirely through the knowledge base:
 No LLM/Ollama involved — all responses are grounded in stored knowledge.
 """
 
-from typing import List, Optional, Dict, Any, AsyncGenerator
+from typing import List, Optional, Dict, Any, Tuple
 
 import uuid
 import logging
+import hashlib
+import re
+import time
 
 from app.services.knowledge.vector_store import vector_store
 from app.database import async_session
 from app.models.document import Document
-from app.models.user import User
-from app.services.extraction.document_classifier import document_checklist, TYPE_DISPLAY_NAMES
+from sqlmodel import select
+from app.config import get_settings
+from app.services.extraction.document_classifier import document_checklist
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
+
+
+class RAGQueryCache:
+    """In-memory TTL cache for RAG retrieval queries with SHA-256 keying."""
+
+    def __init__(self, ttl: int = 3600):
+        self.ttl = ttl
+        self._cache: Dict[str, Tuple[Dict[str, Any], float]] = {}
+
+    @staticmethod
+    def normalize_question(question: str) -> str:
+        q = question.lower().strip()
+        # Strip trailing punctuation
+        q = re.sub(r'[?!.,;:]+$', '', q).strip()
+        # Collapse multiple whitespaces
+        q = re.sub(r'\s+', ' ', q)
+        return q
+
+    def make_key(self, question: str, category: Optional[str] = None, n_context: int = 5) -> str:
+        norm_q = self.normalize_question(question)
+        norm_cat = (category or "").lower().strip()
+        raw = f"q:{norm_q}|cat:{norm_cat}|n:{n_context}"
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+    def get(self, key: str) -> Optional[Dict[str, Any]]:
+        entry = self._cache.get(key)
+        if not entry:
+            return None
+        data, expires_at = entry
+        if time.monotonic() > expires_at:
+            self._cache.pop(key, None)
+            return None
+        return data
+
+    def set(self, key: str, data: Dict[str, Any]) -> None:
+        self._cache[key] = (data, time.monotonic() + self.ttl)
+
+    def clear(self) -> None:
+        self._cache.clear()
 
 # Fallback responses organized by topic for when ChromaDB has no results
 FALLBACK_RESPONSES = {
@@ -137,17 +181,14 @@ class RAGService:
 
         async with async_session() as session:
             try:
-                doc_result = await session.execute(
-                    Document.__table__.select()
+                stmt = (
+                    select(Document.document_type)
                     .where(Document.user_id == uid)
                     .where(Document.document_type.isnot(None))
                 )
-                rows = doc_result.fetchall()
-                uploaded_types = list(set(r[8] for r in rows if r[8]))
-                user_result = await session.execute(
-                    User.__table__.select().where(User.id == uid)
-                )
-                user_row = user_result.fetchone()
+                result = await session.execute(stmt)
+                doc_types = result.scalars().all()
+                uploaded_types = sorted(list(set(dt for dt in doc_types if dt)))
                 category = "general"
 
                 checklist_data = []
@@ -165,11 +206,35 @@ class RAGService:
                     "completion_percentage": pct,
                 }
             except Exception as e:
-                logger.warning(f"Failed to fetch document context: {e}")
+                logger.warning("Failed to fetch document context: %s", e)
                 return {"uploaded_types": [], "missing": [], "completion_percentage": 0}
 
     def __init__(self):
         self.vector_store = vector_store
+        self.cache = RAGQueryCache(ttl=3600)
+        self.retrieval_failures_count: int = 0
+        self.last_failure_reason: Optional[str] = None
+        self.last_failure_timestamp: Optional[float] = None
+
+    def invalidate_cache(self) -> None:
+        """Clear RAG retrieval cache on knowledge mutations."""
+        self.cache.clear()
+
+    def get_rag_status(self) -> Dict[str, Any]:
+        """Return operational metrics for RAG retrieval and caching."""
+        return {
+            "status": "degraded" if self.retrieval_failures_count > 0 else "healthy",
+            "retrieval_failures_count": self.retrieval_failures_count,
+            "last_failure_reason": self.last_failure_reason,
+            "last_failure_timestamp": self.last_failure_timestamp,
+            "cache_entries": len(self.cache._cache),
+        }
+
+    def reset_failure_stats(self) -> None:
+        """Reset failure counter and reason (e.g. for testing or after reconnection)."""
+        self.retrieval_failures_count = 0
+        self.last_failure_reason = None
+        self.last_failure_timestamp = None
 
     def _build_response_from_sources(
         self, question: str, sources: List[Dict], context_parts: List[str]
@@ -196,7 +261,6 @@ class RAGService:
         if any(w in q_lower for w in ["who are you", "what can you do", "help"]):
             return FALLBACK_RESPONSES["general"]
 
-        best = sources[0]
         best_answer = context_parts[0].split("A: ")[-1] if context_parts else ""
 
         if len(sources) > 1 and sources[1].get("relevance_score", 0) > 0.25:
@@ -281,7 +345,12 @@ class RAGService:
         if category and category.lower() in FALLBACK_RESPONSES:
             return FALLBACK_RESPONSES[category.lower()]
 
-        return FALLBACK_RESPONSES["general"]
+        # Rule A-25: For queries with low relevance or absent from the knowledge base,
+        # return a clear "not found" response instead of a low-score citation or generic blurb.
+        return (
+            "I could not find relevant information about this in the knowledge base. "
+            "Please browse the Knowledge Base section, contact the admission office, or raise a support ticket."
+        )
 
     async def query(
         self,
@@ -319,6 +388,21 @@ class RAGService:
             if doc_completion_pct is not None:
                 doc_context += f"\n\nDocument completion: {doc_completion_pct}%"
 
+        # Check cache for core retrieval result (bypassing doc-context)
+        cache_key = self.cache.make_key(question, category, n_context)
+        cached_result = self.cache.get(cache_key)
+        if cached_result is not None:
+            ans = cached_result["answer"]
+            if doc_context:
+                ans = ans + doc_context
+            return {
+                "answer": ans,
+                "sources": cached_result["sources"],
+                "context_used": cached_result["context_used"],
+                "fallback": cached_result.get("fallback", False),
+            }
+
+        last_retrieval_error = None
         try:
             results = await self.vector_store.query(
                 query_text=question,
@@ -326,60 +410,67 @@ class RAGService:
                 category_filter=category,
             )
 
+            min_floor = getattr(settings, "RAG_MIN_RELEVANCE_SCORE", 0.25)
             if results and results.get("documents"):
-                for i, (doc, metadata, distance) in enumerate(
-                    zip(
-                        results["documents"][0],
-                        results["metadatas"][0],
-                        results["distances"][0],
-                    )
+                for doc, metadata, distance in zip(
+                    results["documents"][0],
+                    results["metadatas"][0],
+                    results["distances"][0],
                 ):
-                    context_parts.append(
-                        f"[Source {i + 1}] (Category: {metadata.get('category', 'N/A')})\n"
-                        f"Q: {metadata.get('question', 'N/A')}\n"
-                        f"A: {doc}"
-                    )
-                    sources.append({
-                        "question": metadata.get("question", ""),
-                        "category": metadata.get("category", ""),
-                        "relevance_score": round(1 - distance, 3) if distance else 0,
-                    })
-        except Exception:
-            pass
+                    score = round(1 - distance, 3) if distance is not None else 0
+                    if score >= min_floor:
+                        context_parts.append(
+                            f"[Source {len(sources) + 1}] (Category: {metadata.get('category', 'N/A')})\n"
+                            f"Q: {metadata.get('question', 'N/A')}\n"
+                            f"A: {doc}"
+                        )
+                        sources.append({
+                            "question": metadata.get("question", ""),
+                            "category": metadata.get("category", ""),
+                            "relevance_score": score,
+                        })
+        except Exception as exc:
+            self.retrieval_failures_count += 1
+            self.last_failure_reason = str(exc)
+            self.last_failure_timestamp = time.time()
+            logger.warning("RAG retrieval failed: %s", exc, exc_info=True)
+            last_retrieval_error = str(exc)
 
         if sources:
-            answer = self._build_response_from_sources(question, sources, context_parts)
-            if doc_context:
-                answer = answer + doc_context
+            base_answer = self._build_response_from_sources(question, sources, context_parts)
+            self.cache.set(cache_key, {
+                "answer": base_answer,
+                "sources": sources,
+                "context_used": len(sources),
+                "fallback": False,
+            })
+            answer = base_answer + doc_context if doc_context else base_answer
             return {
                 "answer": answer,
                 "sources": sources,
                 "context_used": len(sources),
+                "fallback": False,
             }
 
-        answer = self._build_fallback_answer(question, category)
-        if doc_context:
-            answer = answer + doc_context
-        return {
+        base_answer = self._build_fallback_answer(question, category)
+        cache_data = {
+            "answer": base_answer,
+            "sources": [],
+            "context_used": 0,
+            "fallback": True,
+        }
+        self.cache.set(cache_key, cache_data)
+
+        answer = base_answer + doc_context if doc_context else base_answer
+        response_dict: Dict[str, Any] = {
             "answer": answer,
             "sources": [],
             "context_used": 0,
             "fallback": True,
         }
-
-    async def query_stream(
-        self,
-        question: str,
-        category: Optional[str] = None,
-        n_context: int = 5,
-    ) -> AsyncGenerator[str, None]:
-        """Streaming variant — yields the full answer in a single chunk."""
-        result = await self.query(
-            question=question,
-            category=category,
-            n_context=n_context,
-        )
-        yield result.get("answer", "I couldn't process your request.")
+        if last_retrieval_error:
+            response_dict["retrieval_error"] = last_retrieval_error
+        return response_dict
 
     async def search_knowledge_base(
         self,

@@ -8,16 +8,15 @@ Tests:
 
 import uuid
 import asyncio
-from typing import Dict, Any, List
+from typing import Dict, Any
 
-import pytest
 import httpx
 from sqlmodel import select
 
 from app.database import async_session
-from app.models.user import User, UserRole, AdmissionStatus
+from app.models.user import User
 from app.models.document import Document, DocumentStatus
-from app.models.payment import FeePayment, PaymentStatus
+from app.models.payment import FeePayment
 from tests.quantitative.helpers import (
     get_async_test_client,
     get_benchmark_auth_headers,
@@ -36,15 +35,20 @@ async def run_payment_concurrency_benchmark(concurrency: int = 10) -> Dict[str, 
     student_headers = auth_headers["student"]
 
     async with get_async_test_client() as client:
+        summary_res = await client.get(
+            "/api/v1/payment/summary", headers=student_headers
+        )
+        assert summary_res.status_code == 200, summary_res.text
+        amount = summary_res.json()["amount_pending"]
+        assert amount > 0, "Benchmark student has no outstanding admission fee"
+
         order_res = await client.post(
             "/api/v1/payment/create-order",
             headers=student_headers,
-            json={"fee_type": "admission_full"},
+            json={"amount": amount, "fee_type": "admission_full"},
         )
-        if order_res.status_code == 200:
-            test_order_id = order_res.json()["order_id"]
-        else:
-            test_order_id = f"order_bench_{uuid.uuid4().hex[:10]}"
+        assert order_res.status_code == 200, order_res.text
+        test_order_id = order_res.json()["order_id"]
 
     test_payment_id = f"pay_bench_{uuid.uuid4().hex[:10]}"
     test_signature = "test_signature"  # Accepted in test mode

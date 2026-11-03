@@ -447,27 +447,79 @@ def parse_aadhaar_address(raw: str) -> dict:
     if not raw or len(raw) < 5:
         return {"raw": raw}
     r = raw.strip()
-    m = re.search(r"[-–—\s]*(\b\d{6})\s*$", r)
-    if m:
-        comp["pincode"] = m.group(1)
-        r = r[:m.start()].rstrip("-–— ,")
-    segs = [s.strip() for s in re.split(r"\s*[,–—-]\s*", r) if s.strip()]
-    state = None
-    if segs:
-        last_up = segs[-1].upper()
-        if last_up in _INDIAN_STATES:
-            state = segs[-1]
-            segs = segs[:-1]
+
+    # 1. Pincode: match 6-digit Indian pincode anywhere in the string
+    m_pin = re.search(r"\b([1-9]\d{5})\b", r)
+    if m_pin:
+        comp["pincode"] = m_pin.group(1)
+        # Remove pincode and optional preceding PIN / PINCODE label
+        r = re.sub(
+            r"(?:\bpin(?:code)?\s*[:.\-]?)?\s*\b" + m_pin.group(1) + r"\b",
+            "",
+            r,
+            flags=re.IGNORECASE,
+        ).strip("-–— ,")
+
+    # 2. Explicit District: extract if labeled with DIST / DISTT / DISTRICT prefix
     district = None
-    if segs and state:
-        cand = segs[-1]
-        m_dist = re.match(r"^(.+?)\s+(?:DISTT?\.?|DISTRICT)$", cand.upper())
-        if m_dist:
-            district = cand[:m_dist.end(1)].strip()
-            segs = segs[:-1]
-        elif not re.match(r"^(?:WARD|H\.?\s*(?:NO|NUM)|HOUSE|FLAT|PLOT|ROOM)", cand.upper()):
-            district = cand
-            segs = segs[:-1]
+    m_dist = re.search(
+        r"\bDIST(?:T|RICT)?\.?\s*[:\-]\s*([A-Za-z]+(?:\s+[A-Za-z]+)*)",
+        r,
+        re.IGNORECASE,
+    )
+    if m_dist:
+        cand_d = m_dist.group(1).strip()
+        if cand_d and cand_d.upper() not in _INDIAN_STATES:
+            district = cand_d
+            r = (
+                r[:m_dist.start()].rstrip("-–— ,") + ", " + r[m_dist.end():].lstrip("-–— ,")
+            ).strip("-–— ,")
+
+    segs = [s.strip() for s in re.split(r"\s*[,–—-]\s*", r) if s.strip()]
+
+    # 3. State: search segments for Indian state names
+    state = None
+    for idx in range(len(segs) - 1, -1, -1):
+        cand_s = segs[idx].upper()
+        if cand_s in _INDIAN_STATES:
+            state = segs[idx]
+            segs.pop(idx)
+            break
+        # Also check if candidate segment ends with a known state
+        for st_name in _INDIAN_STATES:
+            if cand_s == st_name or cand_s.endswith(" " + st_name):
+                state = segs[idx].split()[-1].title() if cand_s.endswith(" " + st_name) else segs[idx]
+                rem = segs[idx][:-len(state)].strip()
+                if rem:
+                    segs[idx] = rem
+                else:
+                    segs.pop(idx)
+                break
+        if state:
+            break
+
+    # 4. District fallback if not found by explicit prefix label
+    if not district and segs:
+        for idx in range(len(segs) - 1, -1, -1):
+            cand = segs[idx]
+            # Check suffix: "Pune District" or "Pune Dist."
+            m_d = re.match(r"^(.+?)\s+(?:DISTT?\.?|DISTRICT)$", cand, re.IGNORECASE)
+            if m_d:
+                district = m_d.group(1).strip()
+                segs.pop(idx)
+                break
+            # Check prefix: "Dist Pune" or "District: Pune"
+            m_d2 = re.match(r"^(?:DISTT?\.?|DISTRICT)\s*[:.\-]?\s*(.+)$", cand, re.IGNORECASE)
+            if m_d2:
+                district = m_d2.group(1).strip()
+                segs.pop(idx)
+                break
+        if not district and segs and state:
+            cand = segs[-1]
+            if not re.match(r"^(?:WARD|H\.?\s*(?:NO|NUM)|HOUSE|FLAT|PLOT|ROOM|POST|PO|VILLAGE|VTC|AT\s+POST)", cand.upper()):
+                district = cand
+                segs.pop()
+
     if state:
         comp["state"] = state
     if district:
@@ -854,7 +906,7 @@ def extract_ssc(lines):
     subject_end_y = None
     for l in sorted_l:
         t = l["text"].strip()
-        if re.search(r"subject\s+code", t, re.IGNORECASE):
+        if re.search(r"\b(?:subject\s*(?:code|name|s)?|name\s*of\s*subject|sub\s*code|course\s*(?:name|code)?|particulars)\b", t, re.IGNORECASE):
             subject_start_y = l["y"]
         if re.search(r"total?\s*marks", t, re.IGNORECASE):
             subject_end_y = l["y"]
@@ -885,7 +937,7 @@ def extract_ssc(lines):
             first_text = first_entry["text"].strip()
             
             # Skip headers or known meta lines
-            if re.search(r"(subject\s+code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)", first_text, re.IGNORECASE):
+            if re.search(r"\b(subject\s*(?:code|name|s)?|name\s*of\s*subject|sub\s*code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)\b", first_text, re.IGNORECASE):
                 continue
                 
             # Skip if the name is a number word or contains only number words (e.g. "SEVENTYONE")
@@ -1317,21 +1369,24 @@ def extract_hsc(lines):
     table_end_y = None
     for l in sorted_l:
         t = l["text"].strip()
-        if "Subject Code" in t or "Subject Name" in t:
+        if re.search(r"\b(?:subject\s*(?:code|name|s)?|name\s*of\s*subject|sub\s*code|course\s*(?:name|code)?|particulars)\b", t, re.IGNORECASE):
             table_start_y = l["y"]
         if table_start_y and re.search(r"(total?\s*marks|percentage|result|passed|failed)", t, re.IGNORECASE):
             table_end_y = l["y"]
             break
 
-    sorted_yx = sorted([l for l in sorted_l if (table_start_y or 0) + 20 <= l["y"] < (table_end_y or 9999)],
-                       key=lambda l: (l["y"], l["x"]))
+    if table_start_y is not None:
+        sorted_yx = sorted([l for l in sorted_l if table_start_y + 10 <= l["y"] < (table_end_y or 9999)],
+                           key=lambda l: (l["y"], l["x"]))
+    else:
+        sorted_yx = []
     rows = {}
     for l in sorted_yx:
         t = l["text"].strip()
         if any(kw in t.upper() for kw in ("RESULT", "PASS", "FAIL", "TOTAL", "PERCENTAGE",
                                           "NOTE", "OVERLEAF", "SECRETARY", "PURPOSE", "VALID ONLY")):
             continue
-        if re.match(r"^(Subject|Medium|Max|Figures|In Words|Mark|WRTM)", t, re.IGNORECASE):
+        if re.match(r"^(Subject|Medium|Max|Figures|In Words|Mark|WRTM|NAME\s+OF\s+SUBJECT)", t, re.IGNORECASE):
             continue
         if len(t) < 2:
             continue
@@ -1356,7 +1411,7 @@ def extract_hsc(lines):
         first_text = first_entry["text"].strip()
         
         # Skip headers or known meta lines
-        if re.search(r"(subject\s+code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)", first_text, re.IGNORECASE):
+        if re.search(r"\b(subject\s*(?:code|name|s)?|name\s*of\s*subject|sub\s*code|medium|max\b|in\s+figures|figures|marks\s+in\s+words|in\s+words|obtained|total|percentage|result|pass|fail)\b", first_text, re.IGNORECASE):
             continue
             
         # Skip if the name is a number word or contains only number words (e.g. "SEVENTYONE")
@@ -1794,6 +1849,14 @@ def extract_lc(lines):
                     result["leaving"]["studying_since_date"] = m_date.group(1)
         elif item_no == 16:
             v = _get_value(group)
+            if not v:
+                for l in group:
+                    t = l["text"].strip()
+                    if not re.search(r"reason\s*(?:for|of)\s*leaving", t, re.I):
+                        cand_v = _val(t)
+                        if cand_v and len(cand_v) >= 2:
+                            v = cand_v
+                            break
             if v:
                 result.setdefault("leaving", {})["reason"] = v
         elif item_no == 17:
@@ -1880,6 +1943,17 @@ def extract_lc(lines):
             )
             if m:
                 result["place_of_birth"] = {"city": m.group(1).strip()}
+
+    if not result.get("leaving", {}).get("reason"):
+        m = re.search(
+            r"(?:16\.?\s*)?(?:reason\s*(?:for|of)\s*leaving(?:\s*(?:the\s*)?(?:school|college|institution|classes))?|reason\s*for\s*(?:tc|leaving))\s*[:.\-]?\s*([A-Za-z0-9\s.,\-/]+?)(?=\s+\d{1,2}\.|\s*17\.|\s*remarks|\s*conduct|\s*$)",
+            flat,
+            re.I,
+        )
+        if m:
+            r_val = re.sub(r"\s+", " ", m.group(1)).strip().strip(":-").strip()
+            if r_val and len(r_val) >= 2 and not re.match(r"^\d+\)", r_val):
+                result.setdefault("leaving", {})["reason"] = r_val
 
     return validate_profile(result, "lc")
 

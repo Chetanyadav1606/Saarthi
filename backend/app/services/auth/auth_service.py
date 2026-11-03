@@ -4,7 +4,7 @@ and user lookup/creation.
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Optional, Tuple
 
 import bcrypt as _bcrypt
@@ -61,13 +61,12 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return _bcrypt.checkpw(plain_password.encode("utf-8"), hashed_password.encode("utf-8"))
 
 
-def decode_access_token(token: str) -> dict:
-    """Decode and validate a JWT access token. Raises on failure."""
+def _decode_token(token: str) -> dict:
+    """Decode and signature-check a JWT without trusting its ``type`` claim."""
     try:
-        payload = jwt.decode(
+        return jwt.decode(
             token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM]
         )
-        return payload
     except JWTError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -76,12 +75,44 @@ def decode_access_token(token: str) -> dict:
         )
 
 
+def decode_access_token(token: str) -> dict:
+    """Decode a JWT and require the access-token type.
+
+    Refresh tokens are deliberately rejected here; they are only valid at
+    ``POST /auth/refresh``.
+    """
+    payload = _decode_token(token)
+    if payload.get("type") != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token is not an access token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
+def decode_refresh_token(token: str) -> dict:
+    """Decode a JWT and require the refresh-token type."""
+    payload = _decode_token(token)
+    if payload.get("type") != "refresh":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token is not a refresh token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return payload
+
+
 async def verify_google_token(token: str) -> dict:
     """
     Verify a Google OAuth ID token and extract user info.
     Returns dict with: email, name, picture, sub (Google user ID).
     """
-    if token == "dev-token" and settings.APP_ENV == "development":
+    if (
+        token == "dev-token"
+        and settings.APP_ENV == "development"
+        and settings.ALLOW_DEV_TOKEN
+    ):
         return {
             "sub": "dev-google-id-12345",
             "email": "student@example.com",

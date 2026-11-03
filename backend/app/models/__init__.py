@@ -1,6 +1,7 @@
 from app.models.user import User, UserRole, OnboardingStage, AdmissionStatus
 from app.models.task import OnboardingTask, UserTask, TaskCategory, TaskStatus
 from app.models.document import Document, DocumentStatus
+from app.models.document_job import DocumentJob, DocumentJobStatus, DocumentJobStage
 from app.models.ticket import SupportTicket, TicketPriority, TicketStatus
 from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
 from app.models.password_reset import PasswordResetToken
@@ -20,6 +21,7 @@ __all__ = [
     "User", "UserRole", "OnboardingStage", "AdmissionStatus",
     "OnboardingTask", "UserTask", "TaskCategory", "TaskStatus",
     "Document", "DocumentStatus",
+    "DocumentJob", "DocumentJobStatus", "DocumentJobStage",
     "SupportTicket", "TicketPriority", "TicketStatus",
     "KnowledgeEntry", "KnowledgeCategory",
     "PasswordResetToken",

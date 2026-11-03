@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { useParams } from 'next/navigation'
 import { admin as adminApi, api } from '@/lib/api'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +30,7 @@ const STATUS_COLORS = {
   enrolled: 'bg-purple-100 text-purple-700 dark:bg-purple-500/10 dark:text-purple-400',
 }
 
-export default function ApplicationDetailPage() {
+function ApplicationDetailPage() {
   return <AppShell><ApplicationDetailContent /></AppShell>
 }
 
@@ -410,10 +411,19 @@ function DocumentsTab({ documents, userId }) {
                     </Badge>
                   )}
                 </div>
-                {doc.rejection_reason && (
-                  <p className="text-xs text-red-600 mt-1.5 p-2 rounded bg-red-50 dark:bg-red-500/10">
-                    Reason: {doc.rejection_reason}
-                  </p>
+                {(doc.rejection_reason || doc.verification_errors) && (
+                  <div className="mt-1.5 p-2 rounded bg-red-50 dark:bg-red-500/10">
+                    <p className="text-xs text-red-600 dark:text-red-400 font-medium">
+                      Reason: {doc.rejection_reason || doc.verification_errors?.reason}
+                    </p>
+                    {doc.verification_errors?.errors && Object.keys(doc.verification_errors.errors).length > 0 && (
+                      <ul className="mt-1 list-disc list-inside text-[11px] text-red-500">
+                        {Object.entries(doc.verification_errors.errors).map(([k, v]) => (
+                          <li key={k}>{k}: {typeof v === 'string' ? v : JSON.stringify(v)}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -655,3 +665,5 @@ function VerificationTab({ ai, application, userId, onRefresh }) {
     </motion.div>
   )
 }
+
+export default withAdminRoute(ApplicationDetailPage)

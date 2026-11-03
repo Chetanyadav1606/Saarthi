@@ -6,17 +6,18 @@ of FAQ entries into both PostgreSQL (metadata) and ChromaDB (vectors).
 import uuid
 import logging
 from typing import List, Optional, Dict, Any
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlmodel import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.knowledge import KnowledgeEntry, KnowledgeCategory
 from app.services.knowledge.vector_store import vector_store
+from app.services.knowledge.rag_service import rag_service
 from app.data.default_faqs import DEFAULT_FAQS
+from app.data.admission_knowledge import ADMISSION_KNOWLEDGE_BASE
 
 logger = logging.getLogger(__name__)
-from app.data.admission_knowledge import ADMISSION_KNOWLEDGE_BASE
 
 
 class KnowledgeService:
@@ -65,73 +66,130 @@ class KnowledgeService:
         )
         session.add(entry)
         await session.flush()
+        rag_service.invalidate_cache()
 
         return entry
 
-    async def ingest_default_faqs(self, session: AsyncSession) -> int:
+    async def ingest_default_faqs(self, session: AsyncSession, chunk_size: int = 50) -> int:
         """
         Ingest all default FAQs AND admission knowledge base into the vector store.
-        Skips entries that already exist (based on question text).
+        Batches database lookups into a single SELECT for existing questions,
+        batches ChromaDB embeddings into chunked additions, and performs bulk
+        SQL insert.
         Returns the number of new entries ingested.
         """
-        count = 0
         all_entries = DEFAULT_FAQS + ADMISSION_KNOWLEDGE_BASE
 
-        for faq in all_entries:
-            # Check if already exists
-            existing = await session.execute(
-                select(KnowledgeEntry).where(
-                    KnowledgeEntry.question == faq["question"]
-                )
-            )
-            if existing.scalar_one_or_none():
-                continue
+        # 1. Fetch all existing question texts in a single SELECT query
+        existing_result = await session.execute(select(KnowledgeEntry.question))
+        existing_questions = set(existing_result.scalars().all())
 
-            await self.ingest_single_entry(
-                session=session,
+        # 2. Filter down to entries that don't already exist
+        new_faqs = [faq for faq in all_entries if faq["question"] not in existing_questions]
+        if not new_faqs:
+            return 0
+
+        # Deduplicate within the default set itself if any questions repeat
+        seen_in_batch = set()
+        unique_new_faqs = []
+        for faq in new_faqs:
+            q = faq["question"]
+            if q not in seen_in_batch:
+                seen_in_batch.add(q)
+                unique_new_faqs.append(faq)
+
+        chroma_ids = [str(uuid.uuid4()) for _ in unique_new_faqs]
+        documents = [faq["answer"] for faq in unique_new_faqs]
+        metadatas = [
+            {
+                "question": faq["question"],
+                "category": faq["category"],
+                "source": "default_seed",
+            }
+            for faq in unique_new_faqs
+        ]
+
+        # 3. Add to ChromaDB in chunks (chunk_size=50 means 75 items -> 2 embed calls)
+        chroma_success_ids = set()
+        for i in range(0, len(unique_new_faqs), chunk_size):
+            chunk_docs = documents[i : i + chunk_size]
+            chunk_metas = metadatas[i : i + chunk_size]
+            chunk_ids = chroma_ids[i : i + chunk_size]
+            try:
+                ok = await self.vector_store.add_documents(
+                    documents=chunk_docs,
+                    metadatas=chunk_metas,
+                    ids=chunk_ids,
+                )
+                if ok:
+                    chroma_success_ids.update(chunk_ids)
+                else:
+                    logger.warning("ChromaDB chunk ingestion returned False")
+            except Exception as e:
+                logger.warning(f"ChromaDB batch ingestion chunk failed: {e}")
+
+        # 4. Bulk insert into PostgreSQL
+        entries = [
+            KnowledgeEntry(
                 question=faq["question"],
                 answer=faq["answer"],
-                category=faq["category"],
+                category=KnowledgeCategory(faq["category"]),
                 source="default_seed",
+                chroma_id=cid if cid in chroma_success_ids else None,
+                created_by=None,
             )
-            count += 1
+            for faq, cid in zip(unique_new_faqs, chroma_ids)
+        ]
+        session.add_all(entries)
+        await session.flush()
+        rag_service.invalidate_cache()
 
-        return count
+        return len(entries)
 
-    async def re_embed_existing(self, session: AsyncSession) -> int:
+    async def re_embed_existing(self, session: AsyncSession, chunk_size: int = 50) -> int:
         """
         Re-embed knowledge entries that have a NULL chroma_id.
-        This handles the case where ChromaDB was reset but PG still has entries.
+        Batches ChromaDB additions in chunks.
         """
-        from app.models.knowledge import KnowledgeEntry
-        from sqlmodel import select
         result = await session.execute(
             select(KnowledgeEntry).where(KnowledgeEntry.chroma_id.is_(None))
         )
         entries = result.scalars().all()
+        if not entries:
+            return 0
+
         count = 0
-        for entry in entries:
+        for i in range(0, len(entries), chunk_size):
+            chunk = entries[i : i + chunk_size]
+            chunk_ids = [str(uuid.uuid4()) for _ in chunk]
+            chunk_docs = [e.answer for e in chunk]
+            chunk_metas = [
+                {
+                    "question": e.question,
+                    "category": e.category.value if hasattr(e.category, "value") else str(e.category),
+                    "source": e.source or "re_embed",
+                }
+                for e in chunk
+            ]
             try:
-                chroma_id = str(uuid.uuid4())
                 ok = await self.vector_store.add_documents(
-                    documents=[entry.answer],
-                    metadatas=[{
-                        "question": entry.question,
-                        "category": entry.category.value,
-                        "source": entry.source or "re_embed",
-                    }],
-                    ids=[chroma_id],
+                    documents=chunk_docs,
+                    metadatas=chunk_metas,
+                    ids=chunk_ids,
                 )
                 if ok:
-                    entry.chroma_id = chroma_id
-                    session.add(entry)
-                    count += 1
+                    for entry, cid in zip(chunk, chunk_ids):
+                        entry.chroma_id = cid
+                        session.add(entry)
+                    count += len(chunk)
                 else:
-                    logger.warning(f"Re-embed failed for '{entry.question[:50]}...'")
+                    logger.warning(f"Re-embed failed for chunk of {len(chunk)} entries")
             except Exception as e:
-                logger.warning(f"Re-embed error for '{entry.question[:50]}...': {e}")
+                logger.warning(f"Re-embed error for chunk: {e}")
+
         if count:
             await session.flush()
+            rag_service.invalidate_cache()
         return count
 
     async def get_all_entries(
@@ -139,6 +197,8 @@ class KnowledgeService:
         session: AsyncSession,
         category: Optional[str] = None,
         active_only: bool = True,
+        limit: Optional[int] = None,
+        offset: Optional[int] = None,
     ) -> List[KnowledgeEntry]:
         """Get all knowledge base entries from PostgreSQL."""
         statement = select(KnowledgeEntry)
@@ -148,9 +208,13 @@ class KnowledgeService:
                 KnowledgeEntry.category == KnowledgeCategory(category)
             )
         if active_only:
-            statement = statement.where(KnowledgeEntry.is_active == True)
+            statement = statement.where(KnowledgeEntry.is_active.is_(True))
 
         statement = statement.order_by(KnowledgeEntry.category, KnowledgeEntry.created_at)
+        if offset is not None:
+            statement = statement.offset(offset)
+        if limit is not None:
+            statement = statement.limit(limit)
         result = await session.execute(statement)
         return result.scalars().all()
 
@@ -201,6 +265,7 @@ class KnowledgeService:
             )
 
         await session.flush()
+        rag_service.invalidate_cache()
         return entry
 
     async def delete_entry(
@@ -220,6 +285,7 @@ class KnowledgeService:
 
         # Remove from PostgreSQL
         await session.delete(entry)
+        rag_service.invalidate_cache()
         return True
 
     async def toggle_active(
@@ -234,6 +300,7 @@ class KnowledgeService:
         entry.updated_at = datetime.utcnow()
         session.add(entry)
         await session.flush()
+        rag_service.invalidate_cache()
         return entry
 
     async def get_vector_store_stats(self) -> Dict[str, Any]:

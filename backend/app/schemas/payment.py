@@ -24,7 +24,7 @@ class PaymentRead(BaseModel):
     user_id: uuid.UUID
     fee_type: str
     semester: Optional[str] = None
-    amount: int  # paise
+    amount: int = Field(..., description="Amount in rupees")
     status: PaymentStatus
     receipt_number: Optional[str] = None
     paid_at: Optional[datetime] = None
@@ -38,7 +38,7 @@ class PaidEntry(BaseModel):
     """A paid installment of a fee type (semester + payment info)."""
     semester: Optional[str] = None
     payment_id: uuid.UUID
-    amount: int
+    amount: int = Field(..., description="Amount in rupees")
     receipt_number: Optional[str] = None
     paid_at: Optional[datetime] = None
 
@@ -47,7 +47,7 @@ class FeeTypeStatus(BaseModel):
     """Fee status for one fee type for the current student."""
     fee_type: str
     label: str
-    amount: int  # paise
+    amount: int = Field(..., description="Amount in rupees")
     semester_based: bool
     paid_entries: List[PaidEntry] = Field(default_factory=list)
     paid: bool = False
@@ -64,8 +64,14 @@ class PaymentHistoryResponse(BaseModel):
 # ─── Razorpay Fee Payment Schemas ─────────────────────────────────
 
 class CreateOrderRequest(BaseModel):
+    # The amount is client-supplied only so the server can reject a mismatch;
+    # the fee catalogue remains the source of truth.
     amount: int = Field(..., gt=0, description="Amount to pay in rupees")
-    fee_type: str = Field(default="admission_full", description="Type of fee being paid")
+    fee_type: str = Field(
+        default="admission_full",
+        max_length=64,
+        description="Type of fee being paid",
+    )
     notes: Optional[Dict[str, Any]] = Field(default=None, description="Optional metadata")
 
 
@@ -80,10 +86,10 @@ class CreateOrderResponse(BaseModel):
 
 
 class VerifyPaymentRequest(BaseModel):
-    razorpay_order_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
-    payment_method: Optional[str] = None
+    razorpay_order_id: str = Field(..., min_length=1, max_length=128)
+    razorpay_payment_id: str = Field(..., min_length=1, max_length=128)
+    razorpay_signature: str = Field(..., min_length=1, max_length=256)
+    payment_method: Optional[str] = Field(default=None, max_length=32)
 
 
 class VerifyPaymentResponse(BaseModel):

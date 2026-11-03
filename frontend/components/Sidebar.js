@@ -4,6 +4,7 @@ import { usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth'
 import { useSidebar } from '@/lib/sidebar-context'
+import { isRouteAuthorized } from '@/lib/roles'
 import { cn } from '@/lib/utils'
 import {
   LayoutDashboard, Sparkles, FileText, MessageCircle, CreditCard,
@@ -14,8 +15,8 @@ import {
   ChevronLeft, ChevronRight, GraduationCap, School, Settings, MessageSquare,
   MoreVertical,
 } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { useState, useEffect, useRef } from 'react'
+
 
 const NAV_CONFIG = {
   student: {
@@ -86,7 +87,7 @@ const NAV_CONFIG = {
 }
 
 const roleColors = {
-  student: { text: 'text-indigo-600 dark:text-indigo-400', activeBg: 'bg-indigo-50 dark:bg-indigo-500/10', activeBar: 'bg-indigo-500' },
+  student: { text: 'text-primary dark:text-primary', activeBg: 'bg-primary/10 dark:bg-primary/15', activeBar: 'bg-primary' },
   admin: { text: 'text-blue-600 dark:text-blue-400', activeBg: 'bg-blue-50 dark:bg-blue-500/10', activeBar: 'bg-blue-500' },
   department_coordinator: { text: 'text-emerald-600 dark:text-emerald-400', activeBg: 'bg-emerald-50 dark:bg-emerald-500/10', activeBar: 'bg-emerald-500' },
   mentor: { text: 'text-amber-600 dark:text-amber-400', activeBg: 'bg-amber-50 dark:bg-amber-500/10', activeBar: 'bg-amber-500' },
@@ -99,18 +100,13 @@ function Tooltip({ children, content, collapsed }) {
   return (
     <div className="relative" onMouseEnter={() => setShow(true)} onMouseLeave={() => setShow(false)}>
       {children}
-      <AnimatePresence>
-        {show && (
-          <motion.div
-            initial={{ opacity: 0, x: -4 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -4 }}
-            className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-xs font-medium whitespace-nowrap shadow-elevated z-50 pointer-events-none"
-          >
-            {content}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {show && (
+        <div
+          className="absolute left-full ml-2 top-1/2 -translate-y-1/2 px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-slate-700 text-white text-xs font-medium whitespace-nowrap shadow-elevated z-50 pointer-events-none animate-in fade-in-0 duration-150"
+        >
+          {content}
+        </div>
+      )}
     </div>
   )
 }
@@ -171,6 +167,9 @@ export default function Sidebar() {
   const config = NAV_CONFIG[role] || NAV_CONFIG.student
   const colors = roleColors[role] || roleColors.student
   const RoleIcon = config.icon
+  // ROLE_ROUTES is authoritative (A-14). Hiding a stray item here also keeps
+  // the sidebar from advertising a route that AppShell will reject.
+  const navItems = config.items.filter((item) => isRouteAuthorized(role, item.href))
 
   const handleLogout = () => {
     logout()
@@ -182,7 +181,7 @@ export default function Sidebar() {
     return pathname === href || pathname.startsWith(href + '/')
   }
 
-  const activeHref = config.items
+  const activeHref = navItems
     .filter((item) => isRouteMatch(item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null
 
@@ -202,29 +201,21 @@ export default function Sidebar() {
           alt="Saarthi Logo"
           className="w-8 h-8 rounded-xl object-contain flex-shrink-0 shadow-sm"
         />
-        <AnimatePresence mode="wait">
-          {!collapsed && (
-            <motion.div
-              key="brand"
-              initial={{ opacity: 0, width: 0 }}
-              animate={{ opacity: 1, width: 'auto' }}
-              exit={{ opacity: 0, width: 0 }}
-              className="min-w-0 overflow-hidden flex items-center gap-3"
+        {!collapsed && (
+          <div className="min-w-0 overflow-hidden flex items-center gap-3 transition-opacity duration-200">
+            <div className="min-w-0">
+              <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
+              <p className="text-[10px] text-muted-foreground truncate">DTE CAP Admissions</p>
+            </div>
+            <button
+              onClick={toggleCollapsed}
+              className="p-1 rounded-md hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
+              aria-label="Collapse sidebar"
             >
-              <div className="min-w-0">
-                <p className="font-bold text-sidebar-foreground text-sm leading-tight">Saarthi</p>
-                <p className="text-[10px] text-muted-foreground truncate">Agentic Onboarding</p>
-              </div>
-              <button
-                onClick={toggleCollapsed}
-                className="p-1 rounded-md hover:bg-sidebar-accent text-muted-foreground hover:text-foreground transition-all flex-shrink-0"
-                aria-label="Collapse sidebar"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+          </div>
+        )}
         {collapsed && (
           <button
             onClick={toggleCollapsed}
@@ -237,26 +228,19 @@ export default function Sidebar() {
       </div>
 
       {/* Role badge */}
-      <AnimatePresence>
-        {!collapsed && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="px-4 pt-4 pb-2 overflow-hidden"
-          >
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary shadow-sm">
-              <RoleIcon className="w-3.5 h-3.5 text-primary-foreground" />
-              <span className="text-xs font-semibold text-primary-foreground">{config.label}</span>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {!collapsed && (
+        <div className="px-4 pt-4 pb-2 overflow-hidden transition-all duration-200">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-primary shadow-sm">
+            <RoleIcon className="w-3.5 h-3.5 text-primary-foreground" />
+            <span className="text-xs font-semibold text-primary-foreground">{config.label}</span>
+          </div>
+        </div>
+      )}
 
       {/* Navigation */}
       <nav className={cn('flex-1 overflow-y-auto scrollbar-hide', collapsed ? 'px-2 py-3' : 'px-3 py-3')}>
         <div className="space-y-0.5">
-          {config.items.map((item, idx) => {
+          {navItems.map((item) => {
             const Icon = item.icon
             const isActive = item.href === activeHref
             const isMessages = item.key === 'messages'
@@ -345,30 +329,27 @@ export default function Sidebar() {
               </div>
 
               {/* Dropdown Menu */}
-              <AnimatePresence>
-                {profileMenuOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
-                    animate={{ opacity: 1, y: 0, x: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: collapsed ? 0 : 8, x: collapsed ? 8 : 0, scale: 0.95 }}
-                    className={cn(
-                      "absolute bg-popover text-popover-foreground border border-border rounded-xl shadow-elevated p-1.5 z-50 min-w-[200px]",
-                      collapsed ? "left-full bottom-2 ml-2 origin-left" : "bottom-full left-0 mb-2 w-full origin-bottom-left"
-                    )}
+              {profileMenuOpen && (
+                <div
+                  className={cn(
+                    "absolute bg-popover text-popover-foreground border border-border rounded-xl shadow-elevated p-1.5 z-50 min-w-[200px] animate-in fade-in-0 zoom-in-95 duration-150 ease-out",
+                    collapsed ? "left-full bottom-2 ml-2 origin-left" : "bottom-full left-0 mb-2 w-full origin-bottom-left"
+                  )}
+                >
+                  <div className="px-2.5 py-1.5 border-b border-border/60">
+                    <p className="text-xs font-semibold text-foreground truncate">{user?.full_name || 'User'}</p>
+                    <p className="text-[10px] text-muted-foreground truncate capitalize">{user?.role?.replace(/_/g, ' ') || 'Student'}</p>
+                  </div>
+                  <div className="h-1" />
+                  <Link
+                    href="/settings"
+                    onClick={() => setProfileMenuOpen(false)}
+                    className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
                   >
-                    <div className="px-2.5 py-1.5 border-b border-border/60">
-                      <p className="text-xs font-semibold text-foreground truncate">{user?.full_name || 'User'}</p>
-                      <p className="text-[10px] text-muted-foreground truncate capitalize">{user?.role?.replace(/_/g, ' ') || 'Student'}</p>
-                    </div>
-                    <div className="h-1" />
-                    <Link
-                      href="/settings"
-                      onClick={() => setProfileMenuOpen(false)}
-                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-accent rounded-lg transition-all"
-                    >
-                      <Settings className="w-4 h-4" />
-                      <span>Account Settings</span>
-                    </Link>
+                    <Settings className="w-4 h-4" />
+                    <span>Account Settings</span>
+                  </Link>
+                  {role === 'student' && (
                     <Link
                       href="/chat"
                       onClick={() => {
@@ -380,20 +361,20 @@ export default function Sidebar() {
                       <HelpCircle className="w-4 h-4" />
                       <span>Help & Support</span>
                     </Link>
-                    <div className="my-1 border-t border-border/60" />
-                    <button
-                      onClick={() => {
-                        setProfileMenuOpen(false)
-                        handleLogout()
-                      }}
-                      className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-all text-left"
-                    >
-                      <LogOut className="w-4 h-4" />
-                      <span>Sign Out</span>
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+                  )}
+                  <div className="my-1 border-t border-border/60" />
+                  <button
+                    onClick={() => {
+                      setProfileMenuOpen(false)
+                      handleLogout()
+                    }}
+                    className="flex items-center gap-2.5 w-full px-2.5 py-2 text-xs text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-lg transition-all text-left"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sign Out</span>
+                  </button>
+                </div>
+              )}
             </div>
           </Tooltip>
         </div>

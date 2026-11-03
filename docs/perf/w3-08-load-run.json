@@ -1,0 +1,31 @@
+{
+  "num_users": 10,
+  "docs_per_user": 5,
+  "total_documents": 50,
+  "upload_errors": 0,
+  "extraction_errors": 0,
+  "queue_depth": 60,
+  "memory": {
+    "initial_mb": 191.8,
+    "peak_mb": 202.82,
+    "delta_mb": 11.01
+  },
+  "upload_benchmarks": {
+    "total_time_s": 1.977,
+    "throughput_rps": 25.3,
+    "min_ms": 175.07,
+    "p50_ms": 223.74,
+    "p90_ms": 954.44,
+    "p95_ms": 956.94,
+    "p99_ms": 957.94,
+    "max_ms": 958.04
+  },
+  "extraction_trigger_benchmarks": {
+    "total_time_s": 0.322,
+    "throughput_rps": 31.06,
+    "min_ms": 307.57,
+    "p50_ms": 317.23,
+    "p95_ms": 320.85,
+    "max_ms": 321.66
+  }
+}

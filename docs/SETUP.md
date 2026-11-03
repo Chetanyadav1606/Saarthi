@@ -102,9 +102,20 @@ Env vars defined in `backend/app/config.py` with defaults. Override via `.env`.
 - [ ] **DB password** changed from default
 - [ ] **JWT expiry** set to 60 min
 - [ ] **CORS** restricted in `main.py`
-- [ ] **Rate limiter** adjusted (default: 200 req/60s, in-memory)
+- [ ] **Rate limiter** adjusted (Redis sliding-window or in-memory fallback)
 - [ ] **Ollama** secured (not exposed publicly)
-- [ ] **Logging** configured for production output
+- [ ] **Logging** configured for production output (JSON formatter)
+- [ ] **Worker deployment model** selected (single-worker or clustered with Redis, see below)
+
+### Concurrency & Multi-Worker Architecture (ADR / W1-10 / H-07)
+
+The backend supports single-worker local development (`uvicorn app.main:app --workers 1`) and clustered multi-worker deployment when backed by Redis and shared PostgreSQL.
+
+Key subsystem readiness:
+1. **Rate limiting**: `RateLimitMiddleware` uses an atomic Redis sliding window (W2-07), sharing counters across workers.
+2. **Caching**: `CacheService` caches dashboard and query statistics in Redis with cluster-wide invalidation (W2-05/W2-06).
+3. **Document Jobs**: Database-level atomic leasing on `DocumentJob` ensures mutual exclusion across workers with crash recovery (W3-02/W3-05).
+4. **Clustered Guidelines**: See [docs/MULTI_WORKER.md](MULTI_WORKER.md) for Gunicorn multi-worker configuration, Nginx sticky WebSocket balancing, and connection pool sizing.
 
 ### SSL/TLS
 Place certs in `certs/` directory and set env:
@@ -112,6 +123,7 @@ Place certs in `certs/` directory and set env:
 SSL_CERT_PATH=./certs/fullchain.pem
 SSL_KEY_PATH=./certs/privkey.pem
 ```
+
 
 ---
 

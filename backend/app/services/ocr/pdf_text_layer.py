@@ -23,6 +23,7 @@ position. Feeding it fabricated coordinates makes those rules read noise.
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
@@ -242,3 +243,119 @@ def find_tables(path: str, max_pages: int = 1) -> List[List[List[str]]]:
         if doc is not None:
             doc.close()
     return tables
+
+
+def table_to_subjects(tables: List[List[List[str]]]) -> List[Dict[str, Any]]:
+    """Extract structured subject dicts from PyMuPDF 2D table extractions.
+
+    Parses subject name, max marks, marks obtained, and grade from table cells.
+    """
+    subjects: List[Dict[str, Any]] = []
+    _CHROME = {
+        "SUBJECT", "SUBJECT CODE", "SUB CODE", "SUBJECT NAME", "NAME OF SUBJECT",
+        "MAX MARKS", "MARKS OBTAINED", "GRADE", "TOTAL", "PERCENTAGE", "RESULT",
+        "MAX", "MIN", "OBT", "OBTAINED", "PASS", "FAIL"
+    }
+    for table in tables:
+        if not table or len(table) < 2:
+            continue
+        # Find header row or column indices
+        header_row_idx = None
+        subj_col = None
+        max_col = None
+        obt_col = None
+        grade_col = None
+
+        for r_idx, row in enumerate(table[:3]):
+            row_upper = [c.upper().strip() for c in row]
+            for c_idx, cell in enumerate(row_upper):
+                if re.search(r"\b(?:subject\s*(?:name)?|name\s*of\s*subject)\b", cell, re.I):
+                    subj_col = c_idx
+                elif subj_col is None and re.search(r"\b(?:subject\s*(?:code|s)?|sub\s*code)\b", cell, re.I):
+                    subj_col = c_idx
+                if re.search(r"\b(?:max(?:imum)?\s*(?:marks)?|out\s*of)\b", cell, re.I):
+                    max_col = c_idx
+                elif re.search(r"\b(?:marks\s*obtained|obtained|marks|obt)\b", cell, re.I):
+                    obt_col = c_idx
+                elif re.search(r"\b(?:grade)\b", cell, re.I):
+                    grade_col = c_idx
+            if subj_col is not None or (max_col is not None and obt_col is not None):
+                header_row_idx = r_idx
+                break
+
+        data_rows = table[header_row_idx + 1:] if header_row_idx is not None else table
+        for row in data_rows:
+            if not row:
+                continue
+            raw_subj = ""
+            if subj_col is not None and subj_col < len(row):
+                raw_subj = row[subj_col].strip()
+            else:
+                for cell in row:
+                    c = cell.strip()
+                    if c and re.search(r"[A-Za-z]{3,}", c) and c.upper() not in _CHROME:
+                        raw_subj = c
+                        break
+
+            clean_subj = re.sub(r"^\s*(?:\d{1,3}|[A-Z]\d{1,2}|\d[A-Z]|\bENG\b)\s*", "", raw_subj, flags=re.IGNORECASE).strip(". ")
+            if not clean_subj or clean_subj.upper() in _CHROME or len(clean_subj) < 2:
+                continue
+            if re.search(r"\b(TOTAL|PERCENTAGE|RESULT|GRAND TOTAL|REMARKS)\b", clean_subj.upper()):
+                continue
+
+            max_m = 0
+            obt_m = 0
+            grade = ""
+
+            # Check explicit cols
+            if max_col is not None and max_col < len(row):
+                nums = re.findall(r"\b\d+\b", row[max_col])
+                if nums:
+                    max_m = int(nums[0])
+            if obt_col is not None and obt_col < len(row):
+                nums = re.findall(r"\b\d+\b", row[obt_col])
+                if nums:
+                    obt_m = int(nums[0])
+            if grade_col is not None and grade_col < len(row):
+                g = row[grade_col].strip().upper()
+                if re.match(r"^[A-E][+]?$", g):
+                    grade = g
+
+            # Fallback search numeric tokens in row
+            if max_m == 0 or obt_m == 0:
+                nums_found = []
+                for idx, cell in enumerate(row):
+                    if idx == subj_col:
+                        continue
+                    c = cell.strip()
+                    for n in re.findall(r"\b\d+\b", c):
+                        nums_found.append(int(n))
+                    if not grade and re.match(r"^[A-E][+]?$", c.upper()):
+                        grade = c.upper()
+
+                if len(nums_found) >= 2:
+                    if max_m == 0 and obt_m == 0:
+                        obt_m = min(nums_found[0], nums_found[1])
+                        max_m = max(nums_found[0], nums_found[1])
+                    elif max_m == 0:
+                        max_m = nums_found[0]
+                    elif obt_m == 0:
+                        obt_m = nums_found[0]
+                elif len(nums_found) == 1:
+                    if obt_m == 0:
+                        obt_m = nums_found[0]
+
+            if max_m == 0:
+                max_m = 100
+
+            entry: Dict[str, Any] = {
+                "subject_name": clean_subj,
+                "maximum_marks": max_m,
+                "marks_obtained": obt_m,
+            }
+            if grade:
+                entry["grade"] = grade
+            subjects.append(entry)
+
+    return subjects
+

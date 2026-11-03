@@ -9,7 +9,8 @@ import { useToast } from '@/components/ui/Toast'
 import AuthLayout from '@/components/ui/AuthLayout'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Eye, EyeOff, Mail, Lock, Loader2, ArrowRight, ChromeIcon as GoogleIcon, Apple } from 'lucide-react'
+import { getDashboardByRole } from '@/lib/roles'
+import { Eye, EyeOff, Mail, Lock, Loader2, ShieldCheck } from 'lucide-react'
 
 export default function LoginPage() {
   const router = useRouter()
@@ -29,26 +30,15 @@ export default function LoginPage() {
       setError('Password must be between 8 and 16 characters')
       return
     }
-    if (!/[A-Z]/.test(password)) {
-      setError('Password must contain at least one uppercase letter')
-      return
-    }
-    if (!/[0-9]/.test(password)) {
-      setError('Password must contain at least one number')
-      return
-    }
-    if (!/[^A-Za-z0-9]/.test(password)) {
-      setError('Password must contain at least one special character')
-      return
-    }
 
     setLoading(true)
     try {
       const user = await emailLogin(email, password)
       addToast('Welcome back! Redirecting to your dashboard...', 'success')
-      router.push('/dashboard')
+      const targetDashboard = getDashboardByRole(user?.role || 'student')
+      router.push(targetDashboard)
     } catch (err) {
-      setError(err.message || 'Invalid credentials. Please try again.')
+      setError(err.message || 'Invalid credentials. Please verify your email and password.')
       addToast(err.message || 'Login failed', 'error')
     } finally {
       setLoading(false)
@@ -56,77 +46,67 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthLayout title="Welcome Back" subtitle="Sign in to your Saarthi account to continue your admission journey.">
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="space-y-6"
-      >
+    <AuthLayout
+      title="Portal Sign In"
+      subtitle="Access your Centralized Admission Process (CAP) checklist or institutional verification queue."
+    >
+      <div className="space-y-6">
         {/* Header */}
-        <div className="text-center lg:text-left">
-          <motion.h1
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.1 }}
-            className="text-2xl font-bold text-foreground"
-          >
+        <div className="space-y-1">
+          <h1 className="text-2xl font-bold font-display tracking-tight text-foreground">
             Sign in to Saarthi
-          </motion.h1>
-          <motion.p
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.15 }}
-            className="text-sm text-muted-foreground mt-1"
-          >
-            Don&apos;t have an account?{' '}
-            <Link href="/signup" className="text-primary font-medium hover:underline transition-colors">
-              Create one
+          </h1>
+          <p className="text-xs text-muted-foreground">
+            New candidate or mentor?{' '}
+            <Link href="/signup" className="text-primary font-medium hover:underline">
+              Register for an account
             </Link>
-          </motion.p>
+          </p>
         </div>
 
-        {/* Error */}
+        {/* Error Alert */}
         {error && (
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
+            initial={{ opacity: 0, y: -4 }}
             animate={{ opacity: 1, y: 0 }}
             className="p-3 rounded-lg bg-destructive/10 border border-destructive/20"
           >
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-xs font-medium text-destructive">{error}</p>
           </motion.div>
         )}
 
+        {/* Login Form */}
         <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Email</label>
-            <div className="relative group">
-              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-foreground">Email Address</label>
+            <div className="relative">
+              <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 type="email"
-                placeholder="you@university.edu"
+                placeholder="candidate@university.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                className="pl-10 h-11 transition-shadow focus:shadow-sm"
+                className="pl-9 h-10 text-sm"
                 required
               />
             </div>
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium text-foreground">Password</label>
-              <Link href="/forgot-password" className="text-xs text-primary hover:underline transition-colors">
+              <label className="text-xs font-semibold text-foreground">Password</label>
+              <Link href="/forgot-password" className="text-xs text-primary hover:underline">
                 Forgot password?
               </Link>
             </div>
-            <div className="relative group">
-              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
+            <div className="relative">
+              <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <Input
                 type={showPassword ? 'text' : 'password'}
                 placeholder="Enter your password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                className="pl-10 pr-10 h-11 transition-shadow focus:shadow-sm"
+                className="pl-9 pr-9 h-10 text-sm"
                 required
                 minLength={8}
                 maxLength={16}
@@ -134,51 +114,40 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
           </div>
 
-          <Button type="submit" className="w-full h-11 text-base" disabled={loading}>
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            ) : null}
-            {loading ? 'Signing in...' : 'Sign in'}
-            {!loading && <ArrowRight className="w-4 h-4 ml-2" />}
+          <Button
+            type="submit"
+            className="w-full h-10 text-sm font-semibold bg-primary hover:bg-primary/90 text-primary-foreground"
+            disabled={loading}
+          >
+            {loading ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
+            {loading ? 'Authenticating...' : 'Sign In'}
           </Button>
         </form>
 
-        {/* Divider */}
-        <div className="relative">
-          <div className="absolute inset-0 flex items-center">
-            <div className="w-full border-t border-border" />
+        {/* Security & Access Notice */}
+        <div className="p-3.5 rounded-lg bg-muted/40 border border-border space-y-1.5">
+          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
+            <span>Authorized Institutional Access</span>
           </div>
-          <div className="relative flex justify-center text-xs">
-            <span className="px-2 bg-background text-muted-foreground">Or continue with</span>
-          </div>
+          <p className="text-[11px] text-muted-foreground leading-relaxed">
+            This portal is restricted to authorized candidates, faculty mentors, department coordinators, and college
+            administrators. All verification actions are logged for audit compliance.
+          </p>
         </div>
 
-        {/* Social buttons */}
-        <div className="grid grid-cols-2 gap-3">
-          <Button variant="outline" className="h-11" disabled>
-            <GoogleIcon className="w-4 h-4 mr-2" />
-            Google
-          </Button>
-          <Button variant="outline" className="h-11" disabled>
-            <Apple className="w-4 h-4 mr-2" />
-            Apple
-          </Button>
-        </div>
-
-        <p className="text-xs text-center text-muted-foreground">
-          By signing in, you agree to our{' '}
-          <a href="#" className="text-primary hover:underline">Terms</a>
-          {' '}and{' '}
-          <a href="#" className="text-primary hover:underline">Privacy Policy</a>
+        <p className="text-[11px] text-center text-muted-foreground">
+          By signing in, you agree to statutory scrutiny procedures under the Maharashtra Centralized Admission Process.
         </p>
-      </motion.div>
+      </div>
     </AuthLayout>
   )
 }

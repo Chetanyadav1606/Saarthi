@@ -1,12 +1,12 @@
 """
-Payments router — pseudo (mock) fee payment flow.
+Payments router — [DEPRECATED] legacy pseudo (mock) fee payment flow (A-19).
+The canonical surface of record is /payment/* (Razorpay + FeePayment).
 
-- GET /fees        — fee status for the current student (amounts + paid entries)
-- POST /pay        — create a SUCCESS payment + receipt number (always succeeds)
-                    admission payment auto-confirms admission (ENROLLED)
-- GET /payments    — payment history for the current student
-- GET /receipts/{id}      — a single payment record (ownership-checked)
-- GET /receipts/{id}/pdf  — download the receipt PDF (ownership-checked)
+- GET /fees        — fee status for the current student (amounts in rupees)
+- POST /pay        — legacy dev-only mock payment (ENROLLED gating enforced)
+- GET /payments    — legacy payment history
+- GET /receipts/{id}      — a single legacy payment record
+- GET /receipts/{id}/pdf  — download the legacy receipt PDF
 """
 
 import uuid
@@ -14,11 +14,12 @@ import logging
 from typing import List
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.config import get_settings
 from app.database import get_session
 from app.middleware.auth import get_current_user
 from app.models.user import User, UserRole, AdmissionStatus
@@ -31,6 +32,7 @@ from app.services.fees import fee_catalog
 from app.services.fees.receipt_pdf import build_receipt_pdf
 
 logger = logging.getLogger(__name__)
+settings = get_settings()
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
@@ -93,9 +95,24 @@ async def pay_fee(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Pseudo-pay a fee. Always succeeds. Admission payment confirms admission."""
+    """Pseudo-pay a fee. This legacy mock surface is local-development only."""
+    if (settings.APP_ENV or "").strip().lower() != "development":
+        raise HTTPException(
+            status_code=410,
+            detail="Legacy mock payment flow is disabled outside development",
+        )
+
     if not fee_catalog.is_valid_fee_type(body.fee_type):
         raise HTTPException(status_code=400, detail="Unknown fee type")
+
+    if body.fee_type == "admission" and not settings.PAYMENT_DEMO_MODE:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Admission enrollment requires verified documents and admin "
+                "approval; the payment demo shortcut is disabled"
+            ),
+        )
 
     semester_based = fee_catalog.is_semester_based(body.fee_type)
 
@@ -178,6 +195,8 @@ async def pay_fee(
 
 @router.get("/payments", response_model=PaymentHistoryResponse)
 async def payment_history(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
@@ -186,6 +205,8 @@ async def payment_history(
         select(Payment)
         .where(Payment.user_id == current_user.id)
         .order_by(Payment.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(stmt)
     payments = result.scalars().all()

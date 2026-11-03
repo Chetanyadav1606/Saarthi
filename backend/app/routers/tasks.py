@@ -4,7 +4,7 @@ Tasks router — onboarding task templates (admin) and student task assignments.
 
 import uuid
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
@@ -47,11 +47,13 @@ async def create_task_template(
 
 @router.get("/templates", response_model=List[OnboardingTaskRead])
 async def list_task_templates(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _user: User = Depends(get_current_user),
 ):
     """List all onboarding task templates."""
-    tasks = await get_all_onboarding_tasks(session)
+    tasks = await get_all_onboarding_tasks(session, limit=limit, offset=offset)
     return [OnboardingTaskRead.model_validate(t) for t in tasks]
 
 
@@ -102,8 +104,7 @@ async def get_my_tasks(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Get the current student's onboarding task list with details."""
-    await auto_update_user_tasks(session, current_user.id)
+    """Get the current student's onboarding task list with details (read-only per W6-06)."""
     user_tasks = await get_user_tasks(session, current_user.id)
     result = []
     for ut in user_tasks:
@@ -125,8 +126,7 @@ async def get_my_progress(
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """Get the current student's onboarding progress summary."""
-    await auto_update_user_tasks(session, current_user.id)
+    """Get the current student's onboarding progress summary (read-only per W6-06)."""
     return await get_onboarding_progress(session, current_user.id)
 
 

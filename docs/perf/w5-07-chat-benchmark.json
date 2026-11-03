@@ -1,0 +1,48 @@
+{
+  "timestamp": "2026-10-25T16:51:30Z",
+  "queries_tested": 12,
+  "cold": {
+    "stats_ms": {
+      "p50": 16.67,
+      "p95": 16.97,
+      "p99": 16.97,
+      "min": 0.59,
+      "max": 16.97,
+      "avg": 15.14
+    },
+    "fallback_rate_pct": 33.3,
+    "count": 12
+  },
+  "warm": {
+    "stats_ms": {
+      "p50": 16.65,
+      "p95": 17.05,
+      "p99": 17.21,
+      "min": 16.26,
+      "max": 17.21,
+      "avg": 16.66
+    },
+    "fallback_rate_pct": 33.3,
+    "count": 24
+  },
+  "cached": {
+    "stats_ms": {
+      "p50": 0.0,
+      "p95": 0.01,
+      "p99": 0.02,
+      "min": 0.0,
+      "max": 0.02,
+      "avg": 0.01
+    },
+    "count": 48,
+    "target_sla_ms": 50.0,
+    "target_met": true
+  },
+  "vector_store": {
+    "collection_name": "saarthi_knowledge_base",
+    "document_count": 72,
+    "embedding_model": "nomic-embed-text",
+    "embedding_fn": "DefaultEmbeddingFunction",
+    "status": "healthy"
+  }
+}

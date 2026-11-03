@@ -19,7 +19,7 @@ from app.services.auth.auth_service import (
     get_or_create_user,
     create_access_token,
     create_refresh_token,
-    decode_access_token,
+    decode_refresh_token,
     hash_password,
     verify_password,
     get_user_by_email,
@@ -41,6 +41,14 @@ from app.services.auth.password_reset_service import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+# Public self-registration is deliberately limited to these roles. Admin and
+# system-admin accounts are provisioned by an existing administrator.
+PUBLIC_REGISTRATION_ROLES = frozenset({
+    UserRole.STUDENT,
+    UserRole.MENTOR,
+    UserRole.DEPARTMENT_COORDINATOR,
+})
 
 
 @router.post("/google", response_model=TokenResponse)
@@ -71,7 +79,18 @@ async def email_register(
     request: EmailRegisterRequest,
     session: AsyncSession = Depends(get_session),
 ):
-    """Register a new user with email and password. Optional role selection."""
+    """Register a new student, mentor or department coordinator.
+
+    Privileged roles are rejected here rather than in the schema so that a
+    known-but-forbidden role returns 403, not 422.
+    """
+    role = request.role or UserRole.STUDENT
+    if role not in PUBLIC_REGISTRATION_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Role is not allowed for public registration",
+        )
+
     existing_user = await get_user_by_email(session, request.email)
     if existing_user:
         raise HTTPException(
@@ -79,14 +98,13 @@ async def email_register(
             detail="Email already registered",
         )
 
-    role = request.role or UserRole.STUDENT
     user = User(
         email=request.email,
         full_name=request.name,
         hashed_password=hash_password(request.password),
         google_id=f"email_{request.email}",
         role=role,
-        is_system_admin=(role == UserRole.SYSTEM_ADMIN),
+        is_system_admin=False,
     )
     session.add(user)
     await session.flush()
@@ -218,17 +236,11 @@ async def refresh_access_token(
     """Exchange a valid refresh token for a new access token."""
 
     try:
-        payload = decode_access_token(request.refresh_token)
+        payload = decode_refresh_token(request.refresh_token)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired refresh token",
-        )
-
-    if payload.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token is not a refresh token",
         )
 
     user_id_str = payload.get("sub")

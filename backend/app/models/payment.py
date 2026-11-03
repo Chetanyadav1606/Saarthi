@@ -45,7 +45,7 @@ class Payment(SQLModel, table=True):
     fee_type: str = Field(max_length=32, index=True)
     semester: Optional[str] = Field(default=None, max_length=16)
 
-    amount: int = Field(default=0)
+    amount: int = Field(default=0, description="Amount in rupees")
     status: PaymentStatus = Field(default=PaymentStatus.SUCCESS)
     receipt_number: Optional[str] = Field(default=None, max_length=64, unique=True, index=True)
     error_message: Optional[str] = Field(default=None)

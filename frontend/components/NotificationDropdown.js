@@ -1,7 +1,6 @@
 'use client'
 
 import { useRef, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
 import { Bell, CheckCheck, Loader2, Inbox } from 'lucide-react'
 import { useNotifications } from '@/lib/notifications'
 import { cn } from '@/lib/utils'
@@ -83,15 +82,10 @@ export default function NotificationDropdown() {
         <span className="sr-only">{totalUnread} unread notifications</span>
       </button>
 
-      <AnimatePresence>
-        {dropdownOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: 8, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            transition={{ duration: 0.15 }}
-            className="absolute right-0 top-full mt-2 w-[360px] max-w-[85vw] rounded-xl border border-border bg-popover shadow-elevated z-50 overflow-hidden"
-          >
+      {dropdownOpen && (
+        <div
+          className="absolute right-0 top-full mt-2 w-[360px] max-w-[85vw] rounded-xl border border-border bg-popover shadow-elevated z-50 overflow-hidden animate-in fade-in-0 zoom-in-95 duration-150 ease-out"
+        >
             <div className="flex items-center justify-between px-4 py-3 border-b border-border bg-card/50">
               <p className="text-sm font-semibold text-foreground">Notifications</p>
               <button
@@ -135,9 +129,8 @@ export default function NotificationDropdown() {
                 </button>
               </div>
             )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
+      )}
     </div>
   )
 }

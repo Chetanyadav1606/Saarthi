@@ -6,7 +6,7 @@ import re
 import uuid
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field, AliasChoices, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 from app.models.user import UserRole, OnboardingStage, AdmissionStatus
 
 
@@ -43,11 +43,19 @@ class EmailLoginRequest(BaseModel):
 
 
 class EmailRegisterRequest(BaseModel):
-    """Email/password signup request."""
+    """Email/password signup request.
+
+    The role is validated against the public-registration allowlist in the
+    router so that privileged roles are rejected with a 403 instead of a
+    schema-level 422.
+    """
     email: EmailStr
     password: str = Field(min_length=8, max_length=16)
     name: str
-    role: Optional[UserRole] = Field(default=UserRole.STUDENT, description="User role during registration")
+    role: Optional[UserRole] = Field(
+        default=UserRole.STUDENT,
+        description="Public roles: student, mentor, department_coordinator",
+    )
 
     @field_validator("password")
     @classmethod
@@ -94,6 +102,7 @@ class UserCreate(BaseModel):
     role: UserRole = UserRole.STUDENT
     phone: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
 
 
 class UserRead(BaseModel):
@@ -105,6 +114,7 @@ class UserRead(BaseModel):
     role: UserRole
     phone: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
     stage: OnboardingStage
     admission_status: AdmissionStatus = AdmissionStatus.NOT_APPLIED
     mentor_id: Optional[uuid.UUID] = None
@@ -118,13 +128,36 @@ class UserRead(BaseModel):
         from_attributes = True
 
 
-class UserUpdate(BaseModel):
-    """Fields that can be updated on a user profile."""
+class SelfServiceUserUpdate(BaseModel):
+    """Fields a user may change on their own profile.
+
+    ``extra="forbid"`` makes privileged or unknown fields fail the request
+    instead of being silently ignored or partially applied.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
     full_name: Optional[str] = None
     phone: Optional[str] = None
+    avatar_url: Optional[str] = None
+
+
+class UserUpdate(BaseModel):
+    """Fields that an administrator may update on a user profile.
+
+    Role changes deliberately live in the system-admin role service, not in a
+    generic profile PATCH. Unknown fields are rejected so a stale client cannot
+    silently send a privileged field such as ``role`` or ``is_system_admin``.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: Optional[str] = None
+    phone: Optional[str] = None
+    avatar_url: Optional[str] = None
     admission_id: Optional[str] = None
+    department: Optional[str] = None
     stage: Optional[OnboardingStage] = None
-    role: Optional[UserRole] = None
     admission_status: Optional[AdmissionStatus] = None
     mentor_id: Optional[uuid.UUID] = None
     fee_quota: Optional[str] = None

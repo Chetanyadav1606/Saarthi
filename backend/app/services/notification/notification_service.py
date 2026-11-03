@@ -6,8 +6,10 @@ committed the session, via the socket.manager helpers.
 """
 
 import uuid
+from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func, update
 
@@ -52,21 +54,35 @@ class NotificationService:
         title: str,
         body: str,
         payload: Optional[Dict[str, Any]] = None,
+        batch_size: int = 1000,
     ) -> List[Notification]:
+        if not recipient_ids:
+            return []
+
+        now = datetime.utcnow()
         notifications: List[Notification] = []
-        for rid in recipient_ids:
-            notification = Notification(
-                recipient_id=rid,
-                sender_id=sender_id,
-                type=n_type,
-                title=title,
-                body=body,
-                payload=payload,
-                is_read=False,
-            )
-            session.add(notification)
-            notifications.append(notification)
-        await session.flush()
+
+        # Bulk insert in batches (default 1,000) using a single INSERT ... RETURNING statement
+        for i in range(0, len(recipient_ids), batch_size):
+            chunk = recipient_ids[i : i + batch_size]
+            rows = [
+                {
+                    "id": uuid.uuid4(),
+                    "recipient_id": rid,
+                    "sender_id": sender_id,
+                    "type": n_type,
+                    "title": title,
+                    "body": body,
+                    "payload": payload,
+                    "is_read": False,
+                    "created_at": now,
+                }
+                for rid in chunk
+            ]
+            stmt = insert(Notification).values(rows).returning(Notification)
+            result = await session.execute(stmt)
+            notifications.extend(result.scalars().all())
+
         return notifications
 
     async def create_assignment_notifications(
@@ -106,6 +122,13 @@ class NotificationService:
 
     async def get_user_ids_for_role(self, session: AsyncSession, role: UserRole) -> List[uuid.UUID]:
         stmt = select(User.id).where(User.role == role)
+        result = await session.execute(stmt)
+        return list(result.scalars().all())
+
+    async def get_user_ids_for_roles(self, session: AsyncSession, roles: List[UserRole]) -> List[uuid.UUID]:
+        if not roles:
+            return []
+        stmt = select(User.id).where(User.role.in_(roles))
         result = await session.execute(stmt)
         return list(result.scalars().all())
 

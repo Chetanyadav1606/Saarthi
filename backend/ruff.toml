@@ -1,0 +1,29 @@
+# Ruff configuration for Saarthi backend CI & development
+target-version = "py311"
+line-length = 120
+
+exclude = [
+    ".git",
+    ".pytest_cache",
+    ".ruff_cache",
+    "venv",
+    "__pycache__",
+    "chroma_data",
+    "storage",
+    "uploads",
+    "app/services/ocr/paddle_regex_extractor.py",
+]
+
+[lint]
+select = ["E", "F"]
+ignore = [
+    "E402",  # Module level import not at top of file (Protobuf setting must precede imports)
+    "E501",  # Line too long
+    "E741",  # Ambiguous variable name
+]
+
+[lint.per-file-ignores]
+"app/agents/*" = ["F401", "F541"]  # LangGraph state & node legacy annotations
+"app/models/*" = ["F401", "F811"]  # SQLModel circular typing imports
+"app/services/*" = ["F401", "F841"]
+"app/middleware/*" = ["F401"]

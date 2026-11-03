@@ -2,6 +2,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.models.user import User, UserRole
+from app.models.document import Document
 from app.models.message_conversation import MessageConversation
 from app.models.conversation_participant import ConversationParticipant
 from app.models.ticket import SupportTicket
@@ -57,6 +58,35 @@ class AuthorizationService:
         if user.role == UserRole.SYSTEM_ADMIN:
             return True
         return any(p.user_id == user.id for p in participants)
+
+    def can_access_document(self, user: User, document: Document) -> bool:
+        """General document policy: the owning student or an admin/system admin.
+
+        Staff previews use their staff detail pages, never the student document
+        routes (A-15). Coordinators therefore have no direct document access.
+        """
+        if user.role in (UserRole.ADMIN, UserRole.SYSTEM_ADMIN):
+            return True
+        return user.role == UserRole.STUDENT and document.user_id == user.id
+
+    async def can_mentor_view_document(
+        self,
+        session: AsyncSession,
+        mentor: User,
+        document: Document,
+        *,
+        student: User | None = None,
+    ) -> bool:
+        """Mentor policy: only documents of a student assigned to this mentor."""
+        if mentor.role != UserRole.MENTOR:
+            return False
+        if student is None:
+            student = await session.get(User, document.user_id)
+        return bool(
+            student
+            and student.id == document.user_id
+            and student.mentor_id == mentor.id
+        )
 
 
 authorization_service = AuthorizationService()

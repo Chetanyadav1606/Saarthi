@@ -5,6 +5,7 @@ import { useState, useRef, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useAuth } from '@/lib/auth'
 import { chat } from '@/lib/api'
+import { useSessionChat } from '@/lib/session-chat'
 import { MarkdownRenderer } from '@/components/MarkdownRenderer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -146,7 +147,7 @@ function ChatContent() {
   const { user } = useAuth()
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [messages, setMessages] = useState([WELCOME_MESSAGE])
+  const [messages, setMessages] = useSessionChat(user?.id, 'assistant', [WELCOME_MESSAGE])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const [category, setCategory] = useState('all')
@@ -282,7 +283,7 @@ function ChatContent() {
           {loading && <TypingIndicator />}
 
           {/* Suggested questions */}
-          {showSuggestions && (
+          {showSuggestions && messages.length <= 1 && (
             <motion.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}

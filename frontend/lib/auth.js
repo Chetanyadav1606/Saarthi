@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { auth as authApi, users } from '@/lib/api'
+import { clearSessionChats } from '@/lib/session-chat'
 
 const AuthContext = createContext(null)
 
@@ -90,6 +91,7 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(() => {
+    clearSessionChats()
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     localStorage.removeItem('user')

@@ -57,9 +57,8 @@ class FallbackReason(str, enum.Enum):
 # ──────────────────────────────────────────────
 
 DATE_PATTERNS = [
-    (re.compile(r"(\d{2})/(\d{2})/(\d{4})"), lambda m: f"{m.group(3)}-{m.group(2):0>2}-{m.group(1):0>2}"),
-    (re.compile(r"(\d{2})-(\d{2})-(\d{4})"), lambda m: f"{m.group(3)}-{m.group(2):0>2}-{m.group(1):0>2}"),
-    (re.compile(r"(\d{4})/(\d{2})/(\d{2})"), lambda m: f"{m.group(1)}-{m.group(2):0>2}-{m.group(3):0>2}"),
+    (re.compile(r"(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})"), lambda m: f"{m.group(3)}-{m.group(2):0>2}-{m.group(1):0>2}"),
+    (re.compile(r"(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})"), lambda m: f"{m.group(1)}-{m.group(2):0>2}-{m.group(3):0>2}"),
     (re.compile(r"(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{4})", re.I),
      lambda m: _month_to_iso(m)),
 ]
@@ -364,6 +363,8 @@ class ExtractionPipeline:
         "last_school.standard": "studyingStandard",
         "leaving.date": "dateOfLeaving",
         "leaving.reason": "reasonForLeaving",
+        "reason_for_leaving": "reasonForLeaving",
+        "leaving_reason": "reasonForLeaving",
         "leaving.remarks": "remarks",
         "leaving.studying_standard": "studyingStandard",
         "leaving.studying_since_date": "dateOfLeaving",

@@ -12,9 +12,10 @@ import os
 import uuid
 import asyncio
 import logging
+import hashlib
 from typing import List, Optional, Dict, Any
 from datetime import datetime
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -24,17 +25,20 @@ from app.config import get_settings
 from app.schemas.document import (
     DocumentRead, DocumentVerify, DocumentChecklistItem,
     DocumentChecklistResponse, ProcessOCRResponse,
-    StartExtractionRequest, StartExtractionResponse, ExtractionResultItem,
-    ChangeDocumentTypeRequest, UpdateDocumentFieldsRequest,
+    StartExtractionRequest, StartExtractionResponse, ChangeDocumentTypeRequest, UpdateDocumentFieldsRequest,
     GenerateProfileResponse, AdmissionProfile,
 )
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User, AdmissionStatus
 from app.models.document import Document, DocumentStatus
+from app.services.auth.authorization_service import authorization_service
 from app.services.extraction.document_classifier import document_classifier, document_checklist, TYPE_DISPLAY_NAMES
 from app.services.ocr.image_quality import check_image_quality
 from app.services.extraction.extraction_pipeline import extraction_pipeline
 from app.services.extraction.extraction_schemas import is_compatible_type
+from app.services.extraction.document_job_worker import document_job_worker
+from app.services.core.audit_service import audit_service
+from app.services.duplicate_detector import find_duplicate_document
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +95,26 @@ ALLOWED_TYPES = {
 }
 
 
+def _check_image_file_quality(file_path: str) -> Dict[str, Any]:
+    """Inspect image quality in a worker thread without blocking the event loop."""
+    from PIL import Image as PILImage
+    with PILImage.open(file_path) as img:
+        return check_image_quality(img)
+
+
+def _compute_phash_safe(file_path: str, file_type: Optional[str]) -> Optional[str]:
+    """Compute perceptual hash off the event loop."""
+    try:
+        from app.services.duplicate_detector import compute_perceptual_hash
+        with open(file_path, "rb") as f:
+            content = f.read()
+        return compute_perceptual_hash(content, file_type or "")
+    except Exception as e:
+        logger.warning(f"Failed to compute perceptual hash for {file_path}: {e}")
+        return None
+
+
+
 @router.post("/upload", response_model=DocumentRead, status_code=201)
 async def upload_document(
     file: UploadFile = File(...),
@@ -102,6 +126,7 @@ async def upload_document(
     """
     Upload a document. ONLY saves the file — does NOT run OCR.
     Classifies by filename/user-provided type only.
+    Streams upload in chunks to prevent memory spikes.
     """
     if file.content_type not in ALLOWED_TYPES:
         raise HTTPException(
@@ -109,53 +134,77 @@ async def upload_document(
             detail=f"File type '{file.content_type}' not allowed. Allowed: {', '.join(ALLOWED_TYPES)}",
         )
 
-    content = await file.read()
-    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    if len(content) > max_bytes:
-        raise HTTPException(
-            status_code=400,
-            detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB",
-        )
+    user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
+    os.makedirs(user_dir, exist_ok=True)
 
-    # Image quality gate — reject unreadable images before saving
+    ext = os.path.splitext(file.filename)[1] if file.filename else ""
+    unique_filename = f"{uuid.uuid4().hex}{ext}"
+    temp_filename = f".upload_{uuid.uuid4().hex}.tmp"
+    temp_path = os.path.join(user_dir, temp_filename)
+    final_path = os.path.join(user_dir, unique_filename)
+
+    chunk_size = 64 * 1024  # 64 KB streaming chunks
+    hasher = hashlib.sha256()
+    total_size = 0
+    max_bytes = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
+
+    try:
+        with open(temp_path, "wb") as f:
+            while True:
+                chunk = await file.read(chunk_size)
+                if not chunk:
+                    break
+                total_size += len(chunk)
+                if total_size > max_bytes:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"File too large. Max size: {settings.MAX_UPLOAD_SIZE_MB}MB",
+                    )
+                hasher.update(chunk)
+                f.write(chunk)
+    except Exception:
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
+        raise
+
+    # Image quality gate — run off main thread to prevent event loop blocking
     if file.content_type and file.content_type.startswith("image/"):
         try:
-            from PIL import Image as PILImage
-            import io
-            img = PILImage.open(io.BytesIO(content))
-            quality = check_image_quality(img)
-            if not quality["pass"]:
+            quality = await asyncio.to_thread(_check_image_file_quality, temp_path)
+            if not quality.get("pass", True):
+                if os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception:
+                        pass
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Image quality check failed: {quality['reason']}",
+                    detail=f"Image quality check failed: {quality.get('reason', 'Image quality check failed')}",
                 )
         except HTTPException:
             raise
         except Exception as e:
             logger.warning(f"Image quality check error (continuing): {e}")
 
-    import hashlib
-    file_hash = hashlib.sha256(content).hexdigest()
+    file_hash = hasher.hexdigest()
 
     # Cross-User Duplicate Check
     dup_result = await session.execute(
         select(Document).where(Document.file_hash == file_hash)
     )
     if dup_result.scalars().first():
+        if os.path.exists(temp_path):
+            try:
+                os.remove(temp_path)
+            except Exception:
+                pass
         raise HTTPException(
             status_code=409,
             detail="Duplicate document detected. This exact file has already been uploaded."
         )
-
-    user_dir = os.path.join(settings.UPLOAD_DIR, str(current_user.id))
-    os.makedirs(user_dir, exist_ok=True)
-
-    ext = os.path.splitext(file.filename)[1] if file.filename else ""
-    unique_filename = f"{uuid.uuid4().hex}{ext}"
-    file_path = os.path.join(user_dir, unique_filename)
-
-    with open(file_path, "wb") as f:
-        f.write(content)
 
     # Classify by filename only — NO OCR
     classified_type = document_type  # User-provided type takes priority
@@ -172,6 +221,34 @@ async def upload_document(
     else:
         display_name = TYPE_DISPLAY_NAMES.get(classified_type, classified_type)
         class_confidence = 1.0  # User explicitly set the type
+
+    # Perceptual hash computation & cross-type duplicate detection
+    phash = await asyncio.to_thread(_compute_phash_safe, temp_path, file.content_type)
+    if phash:
+        perceptual_dup = await find_duplicate_document(
+            session=session,
+            user_id=current_user.id,
+            perceptual_hash=phash,
+            different_type_from=classified_type,
+        )
+        if perceptual_dup:
+            matching_doc, distance = perceptual_dup
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception:
+                    pass
+            doc_label = matching_doc.document_type_display or matching_doc.document_type or "another document"
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Perceptual duplicate detected. This image visually matches your uploaded "
+                    f"{doc_label} (Hamming distance {distance}). Please upload the correct document."
+                ),
+            )
+
+    # Move temp file to final location
+    os.replace(temp_path, final_path)
 
     # Update user's admission status if not already set
     if current_user.admission_status == AdmissionStatus.NOT_APPLIED:
@@ -203,10 +280,11 @@ async def upload_document(
         task_id=parsed_task_id,
         filename=unique_filename,
         original_filename=file.filename or "unknown",
-        file_path=file_path,
+        file_path=final_path,
         file_type=file.content_type or "application/octet-stream",
-        file_size_bytes=len(content),
+        file_size_bytes=total_size,
         file_hash=file_hash,
+        perceptual_hash=phash,
         status=DocumentStatus.UPLOADED,
         document_type=classified_type,
         document_type_display=display_name,
@@ -214,7 +292,8 @@ async def upload_document(
         # NO OCR fields set — they remain None
     )
     session.add(document)
-    await session.flush()
+    await session.commit()
+    await session.refresh(document)
 
     logger.info(
         f"Document uploaded (no OCR): user={current_user.id}, type={classified_type}, "
@@ -224,7 +303,11 @@ async def upload_document(
     return DocumentRead.model_validate(document)
 
 
-@router.post("/start-extraction", response_model=StartExtractionResponse)
+@router.post(
+    "/start-extraction",
+    response_model=StartExtractionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def start_extraction(
     body: StartExtractionRequest = None,
     session: AsyncSession = Depends(get_session),
@@ -280,199 +363,27 @@ async def start_extraction(
                 detail = f"No UPLOADED or FAILED documents found (current: {status_summary}). Use document_ids to retry already-processed documents, or upload new ones."
             raise HTTPException(status_code=404, detail=detail)
 
-        _stage = "enter_loop"
-        logger.info("[START_EX] stage=%s doc_count=%d", _stage, len(documents))
-        results = []
-        successful = 0
-        failed = 0
+        _stage = "enqueue_jobs"
+        jobs = []
+        for doc in documents:
+            doc.status = DocumentStatus.PROCESSING
+            session.add(doc)
+            job = await document_job_worker.submit_job(session, doc.id, current_user.id)
+            jobs.append(job)
 
-        for idx, document in enumerate(documents):
-            _stage = f"loop_start_doc{idx}"
-            logger.info("[START_EX] stage=%s doc_id=%s idx=%d/%d", _stage, document.id, idx+1, len(documents))
-
-            # Mark as processing
-            document.status = DocumentStatus.PROCESSING
-            session.add(document)
-            await session.flush()
-
-            _stage = f"loop_pipeline_doc{idx}"
-            try:
-                if not os.path.exists(document.file_path):
-                    raise FileNotFoundError(f"File not found on disk: {document.file_path}")
-
-                logger.info("[START_EX] stage=%s doc_id=%s file_path=%s", _stage, document.id, document.file_path)
-                original_type = document.document_type
-                pipe_result = await asyncio.to_thread(
-                    extraction_pipeline.process_document,
-                    document.file_path, filename=document.original_filename,
-                    expected_type=original_type or "",
-                )
-                _stage = f"loop_pipeline_done_doc{idx}"
-                logger.info("[START_EX] stage=%s doc_id=%s doc_type=%s", _stage, document.id, pipe_result.get("documentType"))
-
-                _stage = f"loop_assign_doc{idx}"
-                extracted_type = _normalize_extracted_type(
-                    pipe_result.get("documentType", "unknown"),
-                    original_type or "",
-                )
-                metadata = pipe_result.get("metadata", {})
-                source = metadata.get("source", "none")
-                if original_type and extracted_type not in ("unknown", original_type):
-                    if not is_compatible_type(extracted_type, original_type):
-                        # Only flag mismatch if the uploaded type was explicitly set
-                        if document.classification_confidence is not None and document.classification_confidence >= 0.8:
-                            document.status = DocumentStatus.FAILED
-                            document.rejection_reason = pipe_result.get("documentMatchReason") or (
-                                f"Uploaded document type '{original_type}' does not match "
-                                f"extracted type '{extracted_type}'. Please upload the correct document."
-                            )
-                            session.add(document)
-                            await session.flush()
-                            failed += 1
-                            results.append(ExtractionResultItem(
-                                document_id=document.id,
-                                document_type=original_type,
-                                document_type_display=document.document_type_display,
-                                status="failed",
-                                error=document.rejection_reason,
-                            ))
-                            continue
-
-                # Check if extraction produced any useful data
-                pipe_fields = pipe_result.get("fields", {})
-                pipe_conf = pipe_result.get("confidence", 0)
-                has_fields = bool(pipe_fields) and any(
-                    v is not None and (not isinstance(v, str) or v.strip())
-                    for v in (pipe_fields.values() if isinstance(pipe_fields, dict) else [])
-                )
-                if (not has_fields and pipe_conf < 30) or (
-                    not has_fields and extracted_type != "unknown"
-                ):
-                    document.status = DocumentStatus.FAILED
-                    document.rejection_reason = (
-                        "Extraction completed but no fields could be extracted. "
-                        "The document may be unreadable, of poor quality, or an unsupported type. "
-                        "Please upload a clearer scan or try a different document."
-                    )
-                    session.add(document)
-                    await session.flush()
-                    failed += 1
-                    results.append(ExtractionResultItem(
-                        document_id=document.id,
-                        document_type=document.document_type or extracted_type,
-                        document_type_display=document.document_type_display,
-                        status="failed",
-                        error=document.rejection_reason,
-                    ))
-                    continue
-
-                # Store extraction results
-                if extracted_type == "unknown" and original_type:
-                    document.document_type = original_type
-                    document.document_type_display = TYPE_DISPLAY_NAMES.get(
-                        original_type, original_type
-                    )
-                else:
-                    document.document_type = extracted_type
-                    document.document_type_display = TYPE_DISPLAY_NAMES.get(
-                        extracted_type, extracted_type
-                    )
-                document.classification_confidence = pipe_result.get("confidence", 0) / 100.0
-                document.schema_version = pipe_result.get("schemaVersion", "1.0")
-                document.ocr_text = metadata.get("rawText", "")[:10000]
-                document.extracted_fields = {
-                    "schemaVersion": pipe_result.get("schemaVersion", "1.0"),
-                    "fields": pipe_result.get("fields", {}),
-                    "documentMatch": pipe_result.get("documentMatch", False),
-                    "confidence": pipe_result.get("confidence", 0),
-                }
-                model_name = metadata.get("extractorModel", "")
-                document.ocr_engine = _format_engine_name(source, model_name)
-
-                # Set final status based on confidence
-                confidence = pipe_result.get("confidence", 0)
-                if confidence == 100:
-                    document.status = DocumentStatus.VERIFIED
-                else:
-                    document.status = DocumentStatus.EXTRACTION_COMPLETED
-                    
-                session.add(document)
-                await session.flush()
-                await session.commit()
-
-                successful += 1
-                _stage = f"loop_build_result_doc{idx}"
-                results.append(ExtractionResultItem(
-                    document_id=document.id,
-                    document_type=document.document_type,
-                    document_type_display=document.document_type_display,
-                    classification_confidence=document.classification_confidence,
-                    ocr_confidence=0.0,
-                    ocr_engine=document.ocr_engine,
-                    extracted_fields=document.extracted_fields,
-                    status="extraction_completed",
-                ))
-
-                logger.info(
-                    "[START_EX] completed: doc=%s, type=%s, conf=%s",
-                    document.id, document.document_type, document.classification_confidence
-                )
-
-            except Exception as e:
-                _stage = f"loop_exception_doc{idx}"
-                logger.error("[START_EX] FAILED at stage=%s doc_id=%s error=%s", _stage, document.id, e)
-                logger.exception("[START_EX] full traceback for %s", _stage)
-                document.status = DocumentStatus.FAILED
-                document.rejection_reason = str(e)[:500]
-                session.add(document)
-                await session.flush()
-
-                failed += 1
-                results.append(ExtractionResultItem(
-                    document_id=document.id,
-                    document_type=document.document_type,
-                    document_type_display=document.document_type_display,
-                    status="failed",
-                    error=str(e),
-                ))
-
-        # Cross-document validation/auto-fill step
-        _stage = "cross_document_validation"
-        try:
-            # Query all EXTRACTION_COMPLETED or VERIFIED documents of the user
-            all_valid_stmt = (
-                select(Document)
-                .where(Document.user_id == current_user.id)
-                .where(Document.status.in_([
-                    DocumentStatus.EXTRACTION_COMPLETED,
-                    DocumentStatus.VERIFIED,
-                ]))
-            )
-            all_valid_res = await session.execute(all_valid_stmt)
-            all_valid_docs = all_valid_res.scalars().all()
-            
-            if all_valid_docs:
-                from app.services.extraction.cross_doc_validator import cross_doc_validator
-                cross_doc_validator.validate_and_autofill(all_valid_docs)
-                for d in all_valid_docs:
-                    session.add(d)
-                await session.flush()
-        except Exception as cve:
-            logger.error("[START_EX] Cross-document validation failed: %s", cve, exc_info=True)
-
-        _stage = "build_response"
-        logger.info("[START_EX] stage=%s successful=%d failed=%d total=%d", _stage, successful, failed, len(documents))
-        response = StartExtractionResponse(
-            results=results,
-            total_processed=len(documents),
-            successful=successful,
-            failed=failed,
-        )
-        _stage = "commit_transaction"
         await session.commit()
-        _stage = "return_response"
-        logger.info("[START_EX] stage=%s", _stage)
-        return response
+        logger.info("[START_EX] Enqueued %d job(s) for user %s", len(jobs), current_user.id)
+
+        return StartExtractionResponse(
+            job_id=jobs[0].id if jobs else None,
+            job_ids=[j.id for j in jobs],
+            document_ids=[d.id for d in documents],
+            message=f"Queued {len(documents)} document(s) for extraction",
+            total_queued=len(documents),
+            total_processed=len(documents),
+            successful=len(documents),
+            failed=0,
+        )
 
     except HTTPException:
         raise
@@ -504,7 +415,7 @@ async def change_document_type(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
 
     # Update type
@@ -550,7 +461,7 @@ async def update_document_fields(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
 
     existing = document.extracted_fields or {}
@@ -562,64 +473,61 @@ async def update_document_fields(
     return DocumentRead.model_validate(document)
 
 
-def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
-    """Extract a string value from nested fields by key name.
+_FIELD_KEY_ALIASES: Dict[str, List[str]] = {
+    "candidateName": ["candidateName", "candidate_name", "studentName", "student_name", "name", "full_name"],
+    "studentName": ["studentName", "student_name", "candidateName", "candidate_name", "name", "full_name"],
+    "name": ["name", "studentName", "student_name", "candidateName", "candidate_name", "full_name"],
+    "dateOfBirth": ["dateOfBirth", "date_of_birth", "dob", "birth_date"],
+    "aadhaarNumber": ["aadhaarNumber", "aadhaar_number", "masked_aadhaar", "aadhaar_masked", "aadhaar"],
+    "seatNumber": ["seatNumber", "seat_number", "seat_no", "seatNo", "roll_number", "roll_no"],
+    "examYear": ["examYear", "exam_year", "passing_year", "year"],
+    "totalMarks": ["totalMarks", "total_marks", "marks_obtained", "marks"],
+    "percentage": ["percentage", "percent", "pct"],
+    "lastSchoolAttended": ["lastSchoolAttended", "last_school_attended", "school_name", "college_name", "institution_name"],
+    "motherName": ["motherName", "mother_name", "guardian_name"],
+    "caste": ["caste", "category"],
+    "nationality": ["nationality"],
+    "dateOfLeaving": ["dateOfLeaving", "date_of_leaving", "leaving_date"],
+    "stream": ["stream"],
+    "board": ["board", "board_name", "boardName"],
+    "result": ["result", "status"],
+    "address": ["address", "address_line1"],
+}
 
-    Tries:
-    1. Direct key lookup (percentage, result)
-    2. Nested lookup for simple objects (studentName.firstName)
-    3. Dict-to-string for complex objects (address → "street, city, pincode")
-    """
+
+def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
+    """Extract a string value from nested/flat fields by key name with camelCase & snake_case alias resolution."""
     if not fields or not isinstance(fields, dict):
         return None
 
-    # Direct lookup
-    val = fields.get(field_key)
-    if isinstance(val, dict) and "value" in val:
-        val = val["value"]
-    if val is not None and not isinstance(val, (dict, list)):
-        s = str(val).strip()
-        return s if s else None
+    candidate_keys = _FIELD_KEY_ALIASES.get(field_key, [field_key])
+    if field_key not in candidate_keys:
+        candidate_keys.append(field_key)
 
-    # Try nested: match field_key to a parent key, take first child
-    if field_key == "studentName":
-        sn = fields.get("studentName")
-        if isinstance(sn, dict):
-            if "value" in sn:
-                return sn["value"]
-            parts = [sn.get("firstName"), sn.get("middleName"), sn.get("surname")]
-            parts = [p for p in parts if p]
-            return " ".join(parts) if parts else None
-        if isinstance(sn, str):
-            return sn or None
-
-    if field_key == "address":
-        addr = fields.get("address")
-        if isinstance(addr, dict):
-            if "value" in addr:
-                return addr["value"]
-            if addr.get("raw"):
-                return addr["raw"]
-            parts = [v for v in [
-                addr.get("houseNumber"), addr.get("street"), addr.get("locality"),
-                addr.get("villageOrCity"), addr.get("district"),
-                addr.get("state"), addr.get("pincode"),
-            ] if v]
-            return ", ".join(parts) if parts else None
-        if isinstance(addr, str):
-            return addr or None
-
-    if field_key == "name":
-        for nested_key in ["name", "studentName", "candidateName"]:
-            v = fields.get(nested_key)
-            if isinstance(v, dict):
-                if "value" in v:
-                    return v["value"]
-                parts = [v.get("firstName"), v.get("middleName"), v.get("surname")]
+    for k in candidate_keys:
+        val = fields.get(k)
+        if isinstance(val, dict):
+            if "value" in val:
+                val = val["value"]
+            elif k in ("name", "studentName", "student_name", "candidateName", "candidate_name"):
+                parts = [val.get("firstName"), val.get("middleName"), val.get("surname")]
                 parts = [p for p in parts if p]
-                return " ".join(parts) if parts else None
-            if isinstance(v, str) and v.strip():
-                return v.strip()
+                if parts:
+                    return " ".join(str(p).strip() for p in parts)
+            elif k in ("address", "address_line1"):
+                if val.get("raw"):
+                    return str(val["raw"]).strip()
+                parts = [v for v in [
+                    val.get("houseNumber"), val.get("street"), val.get("locality"),
+                    val.get("villageOrCity"), val.get("district"),
+                    val.get("state"), val.get("pincode"),
+                ] if v]
+                if parts:
+                    return ", ".join(str(p).strip() for p in parts)
+        if val is not None and not isinstance(val, (dict, list)):
+            s = str(val).strip()
+            if s:
+                return s
 
     return None
 
@@ -715,14 +623,18 @@ async def generate_admission_profile(
 
 @router.get("/my-documents", response_model=List[DocumentRead])
 async def list_my_documents(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """List all documents uploaded by the current user."""
+    """List documents uploaded by the current user with pagination."""
     statement = (
         select(Document)
         .where(Document.user_id == current_user.id)
         .order_by(Document.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     docs = result.scalars().all()
@@ -797,14 +709,18 @@ async def get_document_checklist(
 
 @router.get("/pending", response_model=List[DocumentRead])
 async def list_pending_documents(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all extracted documents awaiting admin verification (admin only)."""
+    """List extracted documents awaiting admin verification with pagination (admin only)."""
     statement = (
         select(Document)
         .where(Document.status == DocumentStatus.EXTRACTION_COMPLETED)
         .order_by(Document.created_at.asc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     docs = result.scalars().all()
@@ -818,7 +734,7 @@ async def verify_document(
     session: AsyncSession = Depends(get_session),
     admin: User = Depends(require_admin),
 ):
-    """Verify or reject a document (admin only)."""
+    """Verify or reject a document (admin only; the only path that sets VERIFIED)."""
     statement = select(Document).where(Document.id == doc_id)
     result = await session.execute(statement)
     document = result.scalar_one_or_none()
@@ -864,6 +780,8 @@ async def verify_document(
     )
 
     await session.commit()
+    from app.services.core.cache_service import cache_service
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
 
     return DocumentRead.model_validate(document)
@@ -954,7 +872,7 @@ async def get_document(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
     return DocumentRead.model_validate(document)
 
@@ -971,7 +889,7 @@ async def serve_document_file(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
     if not os.path.exists(document.file_path):
         raise HTTPException(status_code=404, detail="File not found on disk")
@@ -1002,6 +920,16 @@ async def clear_my_documents(
         await session.delete(doc)
         deleted += 1
 
+    if deleted > 0:
+        await audit_service.log(
+            session,
+            action="document.cleared",
+            resource="documents",
+            user_id=current_user.id,
+            user_email=current_user.email,
+            details={"deleted_count": deleted},
+        )
+
     await session.commit()
     return {"detail": f"Deleted {deleted} document(s)", "deleted": deleted}
 
@@ -1017,9 +945,9 @@ async def delete_document(
     document = result.scalar_one_or_none()
     if not document:
         raise HTTPException(status_code=404, detail="Document not found")
-    if current_user.role == "student" and document.user_id != current_user.id:
+    if not authorization_service.can_access_document(current_user, document):
         raise HTTPException(status_code=403, detail="Access denied")
-    
+
     # Delete file from disk if exists
     if os.path.exists(document.file_path):
         try:
@@ -1027,6 +955,15 @@ async def delete_document(
         except Exception as e:
             logger.error(f"Failed to delete file {document.file_path}: {e}")
 
+    await audit_service.log(
+        session,
+        action="document.deleted",
+        resource="document",
+        user_id=current_user.id,
+        user_email=current_user.email,
+        resource_id=str(doc_id),
+        details={"document_type": document.document_type},
+    )
     await session.delete(document)
     await session.commit()
     return {"detail": "Document deleted successfully"}
@@ -1047,7 +984,7 @@ async def process_document_ocr(
         document = result.scalar_one_or_none()
         if not document:
             raise HTTPException(status_code=404, detail="Document not found")
-        if current_user.role == "student" and document.user_id != current_user.id:
+        if not authorization_service.can_access_document(current_user, document):
             raise HTTPException(status_code=403, detail="Access denied")
         if not os.path.exists(document.file_path):
             raise HTTPException(status_code=404, detail="File not found on disk")

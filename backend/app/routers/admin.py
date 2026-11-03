@@ -8,19 +8,21 @@ import io
 import os
 import uuid
 import re
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
+from pydantic import BaseModel
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import case
+from sqlalchemy import case, true
 from sqlmodel import select, func, or_
+
 
 from app.database import get_session
 from app.schemas.user import UserRead, UserUpdate
 from app.middleware.auth import require_admin
-from app.models.user import User, UserRole, AdmissionStatus
+from app.models.user import User, UserRole, AdmissionStatus, stage_from_admission_status
 from app.models.document import Document, DocumentStatus
 from app.models.task import UserTask, OnboardingTask, TaskStatus
 from app.models.ticket import SupportTicket, TicketStatus
@@ -29,6 +31,9 @@ from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
 from app.schemas.document import DocumentRead, StudentDocumentSummary
+from app.services.core.audit_service import audit_service
+
+from app.services.core.cache_service import cache_service
 
 router = APIRouter(prefix="/admin", tags=["Admin"])
 settings = get_settings()
@@ -39,141 +44,110 @@ async def admin_dashboard(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Get aggregated dashboard statistics for the admin panel."""
-    # User counts by role
-    total_users = (await session.execute(select(func.count(User.id)))).scalar() or 0
-    student_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.STUDENT)
-        )
-    ).scalar() or 0
-    admin_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.ADMIN)
-        )
-    ).scalar() or 0
-    mentor_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.role == UserRole.MENTOR)
-        )
-    ).scalar() or 0
+    """Get aggregated dashboard statistics for the admin panel in a single query."""
+    # Caching: TTL 30s with explicit invalidation on mutations (P2.6). Max stale window: 30s.
+    async def _compute_dashboard():
+        u = select(
+            func.count(User.id).label("total_users"),
+            func.count(case((User.role == UserRole.STUDENT, 1))).label("student_count"),
+            func.count(case((User.role == UserRole.ADMIN, 1))).label("admin_count"),
+            func.count(case((User.role == UserRole.MENTOR, 1))).label("mentor_count"),
+            func.count(case((User.admission_status.in_([
+                AdmissionStatus.APPLIED.value,
+                AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                AdmissionStatus.DOCUMENTS_VERIFIED.value,
+            ]), 1))).label("applied_count"),
+            func.count(case((User.admission_status.in_([
+                AdmissionStatus.DOCUMENTS_UPLOADED.value,
+                AdmissionStatus.DOCUMENTS_VERIFIED.value,
+            ]), 1))).label("docs_uploaded_count"),
+            func.count(case((User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value, 1))).label("verified_count"),
+            func.count(case((User.admission_status == AdmissionStatus.APPROVED.value, 1))).label("approved_count"),
+            func.count(case((User.admission_status == AdmissionStatus.ENROLLED.value, 1))).label("enrolled_count"),
+        ).subquery("u")
 
-    # Admission funnel
-    applied_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status.in_([
-                    AdmissionStatus.APPLIED.value,
-                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
-                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
-                ])
-            )
-        )
-    ).scalar() or 0
-    approved_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.APPROVED.value)
-        )
-    ).scalar() or 0
-    enrolled_count = (
-        await session.execute(
-            select(func.count(User.id)).where(User.admission_status == AdmissionStatus.ENROLLED.value)
-        )
-    ).scalar() or 0
+        d = select(
+            func.count(Document.id).label("total_docs"),
+            func.count(case((Document.status == "uploaded", 1))).label("pending_docs"),
+        ).subquery("d")
 
-    docs_uploaded_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status.in_([
-                    AdmissionStatus.DOCUMENTS_UPLOADED.value,
-                    AdmissionStatus.DOCUMENTS_VERIFIED.value,
-                ])
-            )
-        )
-    ).scalar() or 0
-    verified_count = (
-        await session.execute(
-            select(func.count(User.id)).where(
-                User.admission_status == AdmissionStatus.DOCUMENTS_VERIFIED.value
-            )
-        )
-    ).scalar() or 0
+        t = select(
+            func.count(UserTask.id).label("total_tasks"),
+            func.count(case((UserTask.status == TaskStatus.COMPLETED, 1))).label("completed_tasks"),
+        ).subquery("t")
 
-    # Document counts
-    total_docs = (await session.execute(select(func.count(Document.id)))).scalar() or 0
-    pending_docs = (
-        await session.execute(
-            select(func.count(Document.id)).where(
-                Document.status == "uploaded"
-            )
-        )
-    ).scalar() or 0
+        k = select(
+            func.count(case((SupportTicket.status == TicketStatus.OPEN, 1))).label("open_tickets"),
+        ).subquery("k")
 
-    # Task completion stats
-    total_tasks = (await session.execute(select(func.count(UserTask.id)))).scalar() or 0
-    completed_tasks = (
-        await session.execute(
-            select(func.count(UserTask.id)).where(
-                UserTask.status == TaskStatus.COMPLETED
-            )
-        )
-    ).scalar() or 0
+        c = select(
+            func.count(Conversation.id).label("total_convs"),
+        ).subquery("c")
 
-    # Ticket stats
-    open_tickets = (
-        await session.execute(
-            select(func.count(SupportTicket.id)).where(
-                SupportTicket.status == TicketStatus.OPEN
-            )
-        )
-    ).scalar() or 0
+        b = select(
+            func.count(KnowledgeEntry.id).label("total_kb"),
+        ).subquery("b")
 
-    # Conversation stats
-    total_convs = (
-        await session.execute(select(func.count(Conversation.id)))
-    ).scalar() or 0
+        stmt = select(
+            u.c.total_users,
+            u.c.student_count,
+            u.c.admin_count,
+            u.c.mentor_count,
+            u.c.applied_count,
+            u.c.docs_uploaded_count,
+            u.c.verified_count,
+            u.c.approved_count,
+            u.c.enrolled_count,
+            d.c.total_docs,
+            d.c.pending_docs,
+            t.c.total_tasks,
+            t.c.completed_tasks,
+            k.c.open_tickets,
+            c.c.total_convs,
+            b.c.total_kb,
+        ).select_from(u).join(d, true()).join(t, true()).join(k, true()).join(c, true()).join(b, true())
 
-    # Knowledge base
-    total_kb = (
-        await session.execute(select(func.count(KnowledgeEntry.id)))
-    ).scalar() or 0
+        row = (await session.execute(stmt)).one()
+        total_tasks = row.total_tasks or 0
+        completed_tasks = row.completed_tasks or 0
 
-    data = {
-        "users": {
-            "total": total_users,
-            "students": student_count,
-            "admins": admin_count,
-            "mentors": mentor_count,
-        },
-        "admissions": {
-            "applied": applied_count,
-            "documents_uploaded": docs_uploaded_count,
-            "verified": verified_count,
-            "approved": approved_count,
-            "enrolled": enrolled_count,
-        },
-        "documents": {
-            "total": total_docs,
-            "pending_verification": pending_docs,
-        },
-        "tasks": {
-            "total": total_tasks,
-            "completed": completed_tasks,
-            "completion_rate": round(completed_tasks / total_tasks * 100, 1)
-            if total_tasks > 0
-            else 0,
-        },
-        "tickets": {
-            "open": open_tickets,
-        },
-        "conversations": {
-            "total": total_convs,
-        },
-        "knowledge_base": {
-            "total_entries": total_kb,
-        },
-    }
-    return data
+        return {
+            "users": {
+                "total": row.total_users or 0,
+                "students": row.student_count or 0,
+                "admins": row.admin_count or 0,
+                "mentors": row.mentor_count or 0,
+            },
+            "admissions": {
+                "applied": row.applied_count or 0,
+                "documents_uploaded": row.docs_uploaded_count or 0,
+                "verified": row.verified_count or 0,
+                "approved": row.approved_count or 0,
+                "enrolled": row.enrolled_count or 0,
+            },
+            "documents": {
+                "total": row.total_docs or 0,
+                "pending_verification": row.pending_docs or 0,
+            },
+            "tasks": {
+                "total": total_tasks,
+                "completed": completed_tasks,
+                "completion_rate": round(completed_tasks / total_tasks * 100, 1)
+                if total_tasks > 0
+                else 0,
+            },
+            "tickets": {
+                "open": row.open_tickets or 0,
+            },
+            "conversations": {
+                "total": row.total_convs or 0,
+            },
+            "knowledge_base": {
+                "total_entries": row.total_kb or 0,
+            },
+        }
+
+    return await cache_service.get_or_set("admin:dashboard", _compute_dashboard, ttl=30)
 
 
 @router.get("/dashboard/refresh")
@@ -181,7 +155,8 @@ async def admin_dashboard_refresh(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Refresh admin dashboard statistics on demand."""
+    """Refresh admin dashboard statistics on demand by invalidating cached dashboard."""
+    await cache_service.delete("admin:dashboard")
     return await admin_dashboard(session=session, _admin=_admin)
 
 
@@ -211,6 +186,16 @@ async def export_data(
         ])
     
     output.seek(0)
+    await audit_service.log(
+        session,
+        action="export.generated",
+        resource="student_data",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        details={"format": "csv", "count": len(students)},
+    )
+    await session.commit()
+
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
@@ -229,9 +214,22 @@ async def list_applications(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all student applications with optional filters."""
+    """List all student applications with optional filters in a single query."""
+    doc_count_subq = (
+        select(func.count(Document.id))
+        .where(Document.user_id == User.id)
+        .correlate(User)
+        .scalar_subquery()
+        .label("document_count")
+    )
     statement = (
-        select(User)
+        select(
+            User,
+            AdmissionApplication.program_choice,
+            AdmissionApplication.pipeline_percent,
+            doc_count_subq,
+        )
+        .outerjoin(AdmissionApplication, AdmissionApplication.user_id == User.id)
         .where(User.role == UserRole.STUDENT)
         .order_by(User.created_at.desc())
     )
@@ -245,25 +243,10 @@ async def list_applications(
             )
         )
     result = await session.execute(statement.offset(skip).limit(limit))
-    students = result.scalars().all()
+    rows = result.all()
 
     applications = []
-    for student in students:
-        # Get application data
-        app_stmt = select(AdmissionApplication).where(
-            AdmissionApplication.user_id == student.id
-        )
-        app_result = await session.execute(app_stmt)
-        app = app_result.scalar_one_or_none()
-
-        # Get document count
-        doc_stmt = select(func.count(Document.id)).where(
-            Document.user_id == student.id
-        )
-        doc_count = (await session.execute(doc_stmt)).scalar() or 0
-
-        # Filter by search done on DB level
-
+    for student, program_choice, pipeline_percent, doc_count in rows:
         applications.append({
             "id": str(student.id),
             "full_name": student.full_name,
@@ -273,9 +256,9 @@ async def list_applications(
             "admission_status": student.admission_status,
             "stage": student.stage,
             "created_at": student.created_at.isoformat() if student.created_at else None,
-            "program_choice": app.program_choice if app else None,
-            "pipeline_percent": app.pipeline_percent if app else 0,
-            "document_count": doc_count,
+            "program_choice": program_choice,
+            "pipeline_percent": pipeline_percent if pipeline_percent is not None else 0,
+            "document_count": doc_count or 0,
             "mentor_id": str(student.mentor_id) if student.mentor_id else None,
         })
 
@@ -367,6 +350,7 @@ async def get_application_detail(
                 "ocr_text": doc.ocr_text,
                 "ocr_confidence": doc.ocr_confidence,
                 "rejection_reason": doc.rejection_reason,
+                "verification_errors": doc.verification_errors,
                 "verified_by": str(doc.verified_by) if doc.verified_by else None,
                 "verified_at": doc.verified_at.isoformat() if doc.verified_at else None,
                 "created_at": doc.created_at.isoformat() if doc.created_at else None,
@@ -396,7 +380,49 @@ async def approve_application(
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    # Precondition 1: Application row must exist
+    app_record = (
+        await session.execute(
+            select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
+        )
+    ).scalars().first()
+    if not app_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot approve: No admission application found for student",
+        )
+
+    # Precondition 2: State machine check (cannot approve if ENROLLED, already APPROVED, or NOT_APPLIED)
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(status_code=409, detail="Cannot approve: Student is already ENROLLED")
+    if student.admission_status == AdmissionStatus.APPROVED:
+        raise HTTPException(status_code=409, detail="Application is already approved")
+    if student.admission_status == AdmissionStatus.NOT_APPLIED:
+        raise HTTPException(status_code=409, detail="Cannot approve: Student has not applied")
+    if student.admission_status == AdmissionStatus.REJECTED:
+        raise HTTPException(status_code=409, detail="Cannot approve a rejected application")
+
+    # Precondition 3: Documents must exist and all uploaded documents must be VERIFIED
+    docs = (
+        await session.execute(
+            select(Document).where(Document.user_id == user_id)
+        )
+    ).scalars().all()
+    if not docs:
+        raise HTTPException(status_code=409, detail="Cannot approve: No documents uploaded")
+
+    unverified = [d for d in docs if d.status != DocumentStatus.VERIFIED]
+    if unverified:
+        names = ", ".join(d.document_type or d.original_filename for d in unverified[:3])
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot approve: Documents not verified ({names})",
+        )
+
+    previous_status = student.admission_status
     student.admission_status = AdmissionStatus.APPROVED
+    student.stage = stage_from_admission_status(AdmissionStatus.APPROVED)
     student.updated_at = datetime.utcnow()
     session.add(student)
     
@@ -412,7 +438,22 @@ async def approve_application(
         body="Your admission application has been approved by the admissions team.",
         payload={"route": "/dashboard"},
     )
+    await audit_service.log(
+        session,
+        action="application.approved",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={
+            "student_id": str(user_id),
+            "previous_status": str(previous_status.value if hasattr(previous_status, "value") else previous_status),
+            "new_status": AdmissionStatus.APPROVED.value,
+            "stage": student.stage.value if hasattr(student.stage, "value") else str(student.stage),
+        },
+    )
     await session.commit()
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
     return {"message": "Application approved", "student_id": str(user_id)}
@@ -428,7 +469,28 @@ async def reject_application(
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
+
+    # Precondition 1: Application row must exist
+    app_record = (
+        await session.execute(
+            select(AdmissionApplication).where(AdmissionApplication.user_id == user_id)
+        )
+    ).scalars().first()
+    if not app_record:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot reject: No admission application found for student",
+        )
+
+    # Precondition 2: State machine check
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(status_code=409, detail="Cannot reject: Student is already ENROLLED")
+    if student.admission_status == AdmissionStatus.REJECTED:
+        raise HTTPException(status_code=409, detail="Application is already rejected")
+
+    previous_status = student.admission_status
     student.admission_status = AdmissionStatus.REJECTED
+    student.stage = stage_from_admission_status(AdmissionStatus.REJECTED)
     student.updated_at = datetime.utcnow()
     session.add(student)
     
@@ -444,42 +506,136 @@ async def reject_application(
         body="Your admission application has been rejected by the admissions team.",
         payload={"route": "/dashboard"},
     )
+    await audit_service.log(
+        session,
+        action="application.rejected",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={
+            "student_id": str(user_id),
+            "previous_status": str(previous_status.value if hasattr(previous_status, "value") else previous_status),
+            "new_status": AdmissionStatus.REJECTED.value,
+            "stage": student.stage.value if hasattr(student.stage, "value") else str(student.stage),
+        },
+    )
     await session.commit()
+    await cache_service.delete("admin:dashboard")
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
     
     return {"message": "Application rejected", "student_id": str(user_id)}
 
 
+class RequestReuploadPayload(BaseModel):
+    document_ids: Optional[List[uuid.UUID]] = None
+    reason: Optional[str] = None
+    errors: Optional[Dict[str, Any]] = None
+
+
 @router.post("/applications/{user_id}/request-reupload")
 async def request_reupload(
     user_id: uuid.UUID,
+    payload: Optional[RequestReuploadPayload] = None,
     session: AsyncSession = Depends(get_session),
     admin: User = Depends(require_admin),
 ):
-    """Request a student to re-upload documents."""
+    """Request a student to re-upload specific documents."""
     student = await session.get(User, user_id)
     if not student:
         raise HTTPException(status_code=404, detail="Student not found")
-    student.admission_status = AdmissionStatus.DOCUMENTS_UPLOADED
-    student.updated_at = datetime.utcnow()
-    session.add(student)
-    
+
+    if student.admission_status == AdmissionStatus.ENROLLED:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot request re-upload: Student is already ENROLLED",
+        )
+
+    reason = (
+        (payload.reason if payload and payload.reason else "Document re-upload requested by admissions team")
+        .strip()
+    )
+    structured_errors = payload.errors if payload and payload.errors else {}
+
+    target_docs: list[Document] = []
+    if payload and payload.document_ids:
+        for did in payload.document_ids:
+            doc = await session.get(Document, did)
+            if not doc:
+                raise HTTPException(status_code=404, detail=f"Document {did} not found")
+            if doc.user_id != user_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Document {did} does not belong to student {user_id}",
+                )
+            target_docs.append(doc)
+    else:
+        # Default: target unverified documents (status != VERIFIED)
+        all_docs = (
+            await session.execute(
+                select(Document).where(Document.user_id == user_id)
+            )
+        ).scalars().all()
+        target_docs = [d for d in all_docs if d.status != DocumentStatus.VERIFIED]
+        if not target_docs and all_docs:
+            target_docs = all_docs
+
+    for doc in target_docs:
+        doc.status = DocumentStatus.REJECTED
+        doc.rejection_reason = reason
+        doc.verification_errors = {
+            "reason": reason,
+            "errors": structured_errors,
+            "requested_by": str(admin.id),
+            "requested_at": datetime.utcnow().isoformat(),
+        }
+        session.add(doc)
+
+    # No whole-account reset: keep DOCUMENTS_UPLOADED and stage DOCUMENTS
+    if student.admission_status != AdmissionStatus.DOCUMENTS_UPLOADED:
+        student.admission_status = AdmissionStatus.DOCUMENTS_UPLOADED
+        student.stage = stage_from_admission_status(AdmissionStatus.DOCUMENTS_UPLOADED)
+        student.updated_at = datetime.utcnow()
+        session.add(student)
+
     from app.services.notification.notification_service import notification_service
     from app.socket.manager import emit_notification, _serialize_notification
-    
+
+    doc_names = [d.document_type or d.original_filename for d in target_docs]
+    doc_str = f": {', '.join(doc_names)}" if doc_names else ""
     notice = await notification_service.create(
         session,
         recipient_id=student.id,
         sender_id=admin.id,
         n_type="system_alert",
         title="Document Re-upload Requested",
-        body="The admissions team has requested you to re-upload some documents. Please check your verification status.",
-        payload={"route": "/documents"},
+        body=f"Please re-upload your document(s){doc_str}. Reason: {reason}",
+        payload={
+            "route": "/documents",
+            "targeted_document_ids": [str(d.id) for d in target_docs],
+        },
+    )
+    await audit_service.log(
+        session,
+        action="application.reupload_requested",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={
+            "student_id": str(user_id),
+            "document_ids": [str(d.id) for d in target_docs],
+            "reason": reason,
+        },
     )
     await session.commit()
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
-    
-    return {"message": "Re-upload requested", "student_id": str(user_id)}
+
+    return {
+        "message": "Re-upload requested",
+        "student_id": str(user_id),
+        "targeted_document_ids": [str(d.id) for d in target_docs],
+    }
 
 
 @router.post("/applications/{user_id}/resolve-discrepancy")
@@ -514,6 +670,20 @@ async def resolve_discrepancy(
 
     application.updated_at = datetime.utcnow()
     session.add(application)
+    await audit_service.log(
+        session,
+        action="application.discrepancy_resolved",
+        resource="application",
+        user_id=admin.id,
+        user_email=admin.email,
+        resource_id=str(user_id),
+        details={
+            "field": field,
+            "resolution_action": action,
+            "override_value": str(override_val) if override_val is not None else None,
+            "document_value": str(doc_val) if doc_val is not None else None,
+        },
+    )
     await session.commit()
     return {
         "success": True,
@@ -643,7 +813,11 @@ async def admin_update_user(
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """Update any user's profile including role changes, mentor assignment (admin only)."""
+    """Update profile and admission fields for any user (admin only).
+
+    Role changes are not accepted here; they go through the system-admin role
+    service.
+    """
     user = await session.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
@@ -693,6 +867,17 @@ async def admin_assign_mentor(
 
         for notice in notices:
             await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
+
+        await audit_service.log(
+            session,
+            action="mentor.assigned",
+            resource="user",
+            user_id=admin.id,
+            user_email=admin.email,
+            resource_id=str(user_id),
+            details={"student_id": str(user_id), "mentor_id": str(mentor_id)},
+        )
+        await session.commit()
     else:
         await session.commit()
 
@@ -742,11 +927,19 @@ async def admin_view_document_file(
 
 @router.get("/mentors", response_model=list[UserRead])
 async def admin_list_mentors(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
-    """List all users with mentor role."""
-    stmt = select(User).where(User.role == UserRole.MENTOR).order_by(User.full_name)
+    """List users with mentor role with pagination."""
+    stmt = (
+        select(User)
+        .where(User.role == UserRole.MENTOR)
+        .order_by(User.full_name)
+        .offset(offset)
+        .limit(limit)
+    )
     result = await session.execute(stmt)
     mentors = result.scalars().all()
 
@@ -891,6 +1084,29 @@ async def admin_delete_user(
         raise HTTPException(status_code=404, detail="User not found")
     if user.role == UserRole.SYSTEM_ADMIN:
         raise HTTPException(status_code=403, detail="Cannot delete system admin accounts")
+    await audit_service.log(
+        session,
+        action="user.deleted",
+        resource="user",
+        user_id=_admin.id,
+        user_email=_admin.email,
+        resource_id=str(user_id),
+        details={"deleted_email": user.email, "deleted_role": user.role},
+    )
+    from app.models.notification import Notification
+    from sqlalchemy import delete as sql_delete, update as sql_update, or_ as sql_or
+
+    await session.execute(
+        sql_update(User).where(User.mentor_id == user_id).values(mentor_id=None)
+    )
+    await session.execute(
+        sql_delete(Notification).where(
+            sql_or(
+                Notification.recipient_id == user_id,
+                Notification.sender_id == user_id,
+            )
+        )
+    )
     await session.delete(user)
     await session.commit()
     return None
@@ -1051,6 +1267,8 @@ async def admin_get_student_documents(
 
 @router.get("/students/document-summary", response_model=list[StudentDocumentSummary])
 async def admin_student_document_summary(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _admin: User = Depends(require_admin),
 ):
@@ -1087,6 +1305,8 @@ async def admin_student_document_summary(
         .where(User.role == UserRole.STUDENT)
         .group_by(User.id)
         .order_by(User.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     out = []
@@ -1296,16 +1516,19 @@ async def admin_list_all_documents(
     _admin: User = Depends(require_admin),
 ):
     """List ALL documents across all students with student info (admin only)."""
-    stmt = select(Document).order_by(Document.created_at.desc())
+    stmt = (
+        select(Document, User)
+        .outerjoin(User, Document.user_id == User.id)
+        .order_by(Document.created_at.desc())
+    )
     if status:
-        stmt = stmt.where(Document.status == status)
+        stmt = stmt.where(Document.status == status.lower())
     stmt = stmt.offset(skip).limit(limit)
     result = await session.execute(stmt)
-    docs = result.scalars().all()
+    rows = result.all()
 
     out = []
-    for doc in docs:
-        student = await session.get(User, doc.user_id)
+    for doc, student in rows:
         out.append({
             "id": str(doc.id),
             "original_filename": doc.original_filename,

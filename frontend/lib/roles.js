@@ -37,9 +37,9 @@ export const ROLE_COLORS = {
 export const ROLE_ROUTES = {
   student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages', '/tickets', '/profile', '/settings'],
   admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets', '/messages', '/profile', '/settings'],
-  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/tickets', '/messages', '/profile', '/settings'],
+  mentor: ['/mentor', '/mentor/students', '/mentor/schedule', '/mentor/notes', '/mentor/tickets', '/messages', '/profile', '/settings'],
   department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/applications', '/coordinator/reports', '/coordinator/interviews', '/profile', '/settings'],
-  system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/profile', '/settings'],
+  system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/permissions', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/profile', '/settings'],
 }
 
 export function isRouteAuthorized(role, pathname) {

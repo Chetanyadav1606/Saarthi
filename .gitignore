@@ -98,3 +98,4 @@ paddle_test/*.json
 # Local PII test documents (real Aadhaar / mark sheets live here;
 # already-tracked copies stay tracked, but nothing new gets added)
 test pdf/
+.claude/

@@ -8,9 +8,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Users, Plus, Loader2, UserPlus } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { withAdminRoute } from '@/lib/protected-route'
 import { admin as adminApi } from '@/lib/api'
 
-export default function AdminMentors() {
+function AdminMentors() {
   return <AppShell><AdminMentorsContent /></AppShell>
 }
 
@@ -171,3 +172,5 @@ function AdminMentorsContent() {
     </div>
   )
 }
+
+export default withAdminRoute(AdminMentors)

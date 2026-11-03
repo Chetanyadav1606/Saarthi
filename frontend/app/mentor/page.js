@@ -12,7 +12,7 @@ import {
   Users, GraduationCap, Clock, BookOpen, Calendar,
   Star, TrendingUp, AlertCircle, ChevronRight, FileText, MessageCircle,
   Heart, Lightbulb, Target, UserCheck, Activity, Award,
-  ArrowUp, ArrowDown, Mail, Phone
+  ArrowUp, ArrowDown, Mail, Phone, Shield
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { mentor as mentorApi } from '@/lib/api'
@@ -106,46 +106,68 @@ function MentorContent() {
   const avgProgress = stats?.avg_progress || 0
 
   return (
-    <motion.div variants={container} initial="hidden" animate="show" className="space-y-8">
-      {/* Welcome Header */}
-      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
+      {/* Institutional Scrutiny Header */}
+      <motion.div variants={fadeUp} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
         <div>
           <div className="flex items-center gap-2.5 mb-1">
             <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center shadow-sm">
-              <Star className="w-4 h-4 text-primary-foreground" />
+              <Award className="w-4 h-4 text-primary-foreground" />
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Mentor Dashboard</h1>
+            <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
+              Faculty Mentor Scrutiny Desk
+            </h1>
           </div>
-          <p className="text-muted-foreground">Guide and support your assigned students through their academic journey.</p>
+          <p className="text-sm text-muted-foreground font-sans">
+            Candidate dossier pre-verification, scrutiny recommendations, and mentee cohort guidance
+          </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button size="sm" onClick={() => router.push('/mentor/students')}>
-            <Users className="w-3.5 h-3.5 mr-1.5" /> View Students
+          <Button size="sm" onClick={() => router.push('/mentor/students')} className="h-9">
+            <Users className="w-3.5 h-3.5 mr-1.5" /> Mentee Directory
           </Button>
-          <Button size="sm" variant="outline" onClick={() => router.push('/mentor/notes')}>
-            <FileText className="w-3.5 h-3.5 mr-1.5" /> Add Notes
+          <Button size="sm" variant="outline" onClick={() => router.push('/mentor/notes')} className="h-9">
+            <FileText className="w-3.5 h-3.5 mr-1.5" /> Scrutiny Notes
           </Button>
         </div>
+      </motion.div>
+
+      {/* Two-Step Verification Operational Banner */}
+      <motion.div variants={fadeUp} className="p-3.5 rounded-xl border border-primary/20 bg-primary/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3">
+          <div className="h-8 w-8 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+            <Shield className="w-4 h-4 text-primary" />
+          </div>
+          <div>
+            <p className="text-xs font-semibold text-foreground">Two-Step Verification Protocol (Rule A-18)</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              Mentor accept records your formal scrutiny recommendation and notes. Final certified status is enacted exclusively at the central admin desk.
+            </p>
+          </div>
+        </div>
+        <Badge variant="outline" className="text-[10px] uppercase font-mono px-2 py-0.5 whitespace-nowrap self-start sm:self-auto">
+          Stage 1 Recommendation
+        </Badge>
       </motion.div>
 
       {/* Mentorship Stats */}
       <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
-          { label: 'Assigned Students', value: totalStudents, icon: Users, trend: '+2 this month', color: 'bg-indigo-100 dark:bg-indigo-500/10 text-indigo-600', href: '/mentor/students' },
-          { label: 'Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600', href: '/mentor/students?status=enrolled' },
-          { label: 'Avg. Progress', value: `${avgProgress}%`, icon: TrendingUp, trend: '+5% this week', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600', href: '/mentor/students' },
-          { label: 'Meetings', value: meetingsScheduled, icon: Calendar, trend: 'This month', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600', href: '/mentor/schedule' },
+          { label: 'Assigned Candidates', value: totalStudents, icon: Users, trend: '+2 this round', color: 'bg-primary/10 text-primary border border-primary/20', href: '/mentor/students' },
+          { label: 'Certified Enrolled', value: enrolledCount, icon: GraduationCap, trend: null, color: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20', href: '/mentor/students?status=enrolled' },
+          { label: 'Cohort Progression', value: `${avgProgress}%`, icon: TrendingUp, trend: 'Mean dossier completion', color: 'bg-muted text-foreground border border-border', href: '/mentor/students' },
+          { label: 'Consultations', value: meetingsScheduled, icon: Calendar, trend: `${notesCount} total notes`, color: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20', href: '/mentor/schedule' },
         ].map((stat) => (
           <div 
             key={stat.label} 
-            className="stats-card cursor-pointer hover:shadow-elevated hover:-translate-y-0.5 transition-all duration-200"
+            className="rounded-xl border border-border bg-card p-4 hover:border-primary/40 hover:bg-accent/30 transition-all cursor-pointer shadow-xs"
             onClick={() => router.push(stat.href)}
           >
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-medium text-muted-foreground">{stat.label}</p>
-                <p className="text-2xl font-bold text-foreground mt-0.5">{stat.value}</p>
-                {stat.trend && <p className="text-xs text-muted-foreground mt-0.5">{stat.trend}</p>}
+                <p className="text-xs font-medium text-muted-foreground">{stat.label}</p>
+                <p className="text-2xl font-display font-bold text-foreground mt-1">{stat.value}</p>
+                {stat.trend && <p className="text-[11px] text-muted-foreground mt-0.5 font-sans">{stat.trend}</p>}
               </div>
               <div className={`h-11 w-11 rounded-xl flex items-center justify-center flex-shrink-0 ${stat.color}`}>
                 <stat.icon className="w-5 h-5" />
@@ -157,14 +179,14 @@ function MentorContent() {
 
       {/* At-risk Alert */}
       {atRiskCount > 0 && (
-        <motion.div variants={fadeUp} className="flex items-center gap-3 p-4 rounded-xl bg-rose-50 dark:bg-rose-500/5 border border-rose-200/50 dark:border-rose-800/50">
-          <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-          <div className="flex-1">
-            <p className="text-sm font-medium text-rose-800 dark:text-rose-300">{atRiskCount} student(s) need your attention</p>
-            <p className="text-xs text-rose-600 dark:text-rose-400">Low progress or pending tasks - schedule a meeting to help them get back on track</p>
+        <motion.div variants={fadeUp} className="flex items-center gap-3 p-4 rounded-xl bg-destructive/10 border border-destructive/20 shadow-xs">
+          <AlertCircle className="w-5 h-5 text-destructive flex-shrink-0" />
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-semibold text-destructive">{atRiskCount} candidate(s) require scrutiny follow-up</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Dossier upload incomplete or milestone pending — schedule a consultation</p>
           </div>
-          <Button size="sm" variant="outline" onClick={() => router.push('/mentor/students')}>
-            View <ChevronRight className="w-3.5 h-3.5 ml-1" />
+          <Button size="sm" variant="outline" onClick={() => router.push('/mentor/students')} className="h-8 text-xs">
+            Review <ChevronRight className="w-3.5 h-3.5 ml-1" />
           </Button>
         </motion.div>
       )}
@@ -173,43 +195,45 @@ function MentorContent() {
       <motion.div variants={fadeUp}>
         <div className="flex items-center justify-between mb-3">
           <div>
-            <h2 className="section-title">Assigned Students</h2>
-            <p className="section-desc">Students under your mentorship</p>
+            <h2 className="text-base font-display font-semibold text-foreground tracking-tight">Active Mentee Cohort</h2>
+            <p className="text-xs text-muted-foreground">Candidates currently allocated for academic scrutiny & guidance</p>
           </div>
-          <Button variant="outline" size="sm" onClick={() => router.push('/mentor/students')}>
-            View All <ChevronRight className="w-3.5 h-3.5 ml-1" />
+          <Button variant="outline" size="sm" onClick={() => router.push('/mentor/students')} className="h-8 text-xs">
+            Full Mentee Directory <ChevronRight className="w-3.5 h-3.5 ml-1" />
           </Button>
         </div>
-        <Card>
+        <Card className="border-border shadow-xs">
           <CardContent className="p-0">
             {students.length === 0 ? (
               <div className="py-12 text-center">
                 <Users className="w-12 h-12 text-muted-foreground/30 mx-auto mb-3" />
-                <p className="text-sm text-muted-foreground">No students assigned to you yet</p>
+                <p className="text-xs text-muted-foreground">No candidate dossiers assigned to this mentor desk</p>
               </div>
             ) : (
-              <div className="divide-y divide-border">
+              <div className="divide-y divide-border/60">
                 {students.slice(0, 5).map((s, index) => (
                   <div
                     key={s.id ? `student-${s.id}-${index}` : `student-${index}`}
-                    className="flex items-center justify-between p-4 hover:bg-accent/30 transition-colors cursor-pointer"
+                    className="flex items-center justify-between p-3.5 hover:bg-accent/40 transition-colors cursor-pointer"
                     onClick={() => router.push(`/mentor/students?id=${s.id}`)}
                   >
                     <div className="flex items-center gap-3">
-                      <div className="h-10 w-10 rounded-full bg-primary flex items-center justify-center text-primary-foreground font-semibold">
-                        {(s.full_name || s.name || '?')[0]}
+                      <div className="h-9 w-9 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold font-mono text-xs">
+                        {(s.full_name || s.name || '?')[0].toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-sm font-medium text-foreground">{s.full_name || s.name}</p>
-                        <p className="text-xs text-muted-foreground">{s.email}{s.department ? ` \u00b7 ${s.department}` : ''}</p>
+                        <p className="text-xs font-semibold text-foreground">{s.full_name || s.name}</p>
+                        <p className="text-[11px] text-muted-foreground">{s.email}{s.department ? ` \u00b7 ${s.department}` : ''}</p>
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
-                      <div className="flex items-center gap-1.5">
-                        <div className={`w-1.5 h-1.5 rounded-full ${s.progress > 50 ? 'bg-emerald-500' : s.progress > 25 ? 'bg-amber-500' : 'bg-rose-500'}`} />
-                        <span className="text-xs text-muted-foreground">{s.progress || 0}%</span>
+                      <div className="flex items-center gap-2">
+                        <div className="w-14 h-1.5 rounded-full bg-muted overflow-hidden">
+                          <div className={`h-full rounded-full transition-all ${s.progress > 50 ? 'bg-emerald-600' : s.progress > 25 ? 'bg-amber-500' : 'bg-destructive'}`} style={{ width: `${s.progress || 0}%` }} />
+                        </div>
+                        <span className="text-[11px] font-mono text-muted-foreground">{s.progress || 0}%</span>
                       </div>
-                      <Badge variant={s.status === 'enrolled' ? 'success' : s.status === 'pending' ? 'warning' : 'secondary'} className="capitalize">
+                      <Badge variant={s.status === 'enrolled' ? 'success' : s.status === 'pending' ? 'warning' : 'secondary'} className="capitalize text-[10px]">
                         {s.status || 'active'}
                       </Badge>
                       <ChevronRight className="w-4 h-4 text-muted-foreground" />
@@ -223,52 +247,50 @@ function MentorContent() {
       </motion.div>
 
       {/* Tools & Actions */}
-      <motion.div variants={fadeUp} className="grid gap-6 lg:grid-cols-3">
+      <motion.div variants={fadeUp} className="grid gap-4 sm:grid-cols-2">
         {[
-          { href: '/mentor/notes', icon: FileText, label: 'Mentor Notes', desc: 'Add & review notes' },
-          { href: '/mentor/students', icon: Activity, label: 'Track Progress', desc: 'Student performance' },
+          { href: '/mentor/notes', icon: FileText, label: 'Candidate Scrutiny Notes', desc: 'Record dossier findings & consultation logs' },
+          { href: '/mentor/students', icon: Activity, label: 'Track Cohort Progress', desc: 'Inspect CAP completion & marksheet status' },
         ].map((action) => {
           const Icon = action.icon
           return (
             <button
               key={action.href}
               onClick={() => router.push(action.href)}
-              className="flex items-center gap-3 p-4 bg-card rounded-xl border border-border hover:shadow-elevated hover:-translate-y-0.5 transition-all text-left"
+              className="flex items-center gap-3.5 p-3.5 bg-card rounded-xl border border-border hover:border-primary/40 hover:bg-accent/40 transition-all text-left shadow-xs group"
             >
-              <div className={`h-10 w-10 rounded-lg bg-primary flex items-center justify-center flex-shrink-0`}>
-                <Icon className="w-5 h-5 text-primary-foreground" />
+              <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0 group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
+                <Icon className="w-5 h-5 text-primary group-hover:text-primary-foreground transition-colors" />
               </div>
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-foreground">{action.label}</p>
-                <p className="text-xs text-muted-foreground">{action.desc}</p>
+              <div className="flex-1 min-w-0">
+                <p className="text-xs font-semibold text-foreground">{action.label}</p>
+                <p className="text-[11px] text-muted-foreground truncate mt-0.5">{action.desc}</p>
               </div>
-              <ChevronRight className="w-4 h-4 text-muted-foreground" />
+              <ChevronRight className="w-4 h-4 text-muted-foreground flex-shrink-0" />
             </button>
           )
         })}
       </motion.div>
 
-      {/* Mentor Tips */}
+      {/* Institutional Mentorship Guidance */}
       <motion.div variants={fadeUp}>
-        <Card className="bg-card border-amber-200/50 dark:border-amber-800/50">
+        <Card className="bg-card border-border shadow-xs">
           <CardContent className="p-5">
             <div className="flex items-start gap-4">
-              <div className="h-10 w-10 rounded-xl bg-primary flex items-center justify-center flex-shrink-0">
-                <Lightbulb className="w-5 h-5 text-primary-foreground" />
+              <div className="h-10 w-10 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center flex-shrink-0">
+                <Lightbulb className="w-5 h-5 text-primary" />
               </div>
               <div>
-                <h3 className="text-sm font-semibold text-foreground">Mentorship Tips</h3>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Regular check-ins with your assigned students can improve their engagement and success rate.
-                  Schedule at least one meeting per month and keep detailed notes on student progress.
-                  Reach out immediately if you notice a drop in performance.
+                <h3 className="text-xs font-display font-bold text-foreground">Scrutinizer Quality Guidelines</h3>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  Verify domicile documents against State Board division criteria. For candidates with discrepancies in marksheet or caste validity certificates, enter explicit defect notes before forwarding recommendations to central administration.
                 </p>
-                <div className="flex gap-3 mt-3">
-                  <Badge variant="success" className="gap-1">
-                    <CheckCircle className="w-3 h-3" /> {notesCount} notes
+                <div className="flex gap-2.5 mt-3">
+                  <Badge variant="outline" className="gap-1 text-[10px] font-mono">
+                    <CheckCircle className="w-3 h-3 text-emerald-600" /> {notesCount} notes logged
                   </Badge>
-                  <Badge variant="info" className="gap-1">
-                    <Calendar className="w-3 h-3" /> {meetingsScheduled} meetings
+                  <Badge variant="outline" className="gap-1 text-[10px] font-mono">
+                    <Calendar className="w-3 h-3 text-primary" /> {meetingsScheduled} sessions scheduled
                   </Badge>
                 </div>
               </div>

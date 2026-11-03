@@ -1,5 +1,5 @@
 'use client'
-import { withStudentRoute } from '@/lib/protected-route'
+import { withProtectedRoute } from '@/lib/protected-route'
 
 import { useState, useEffect, useRef, useCallback } from 'react'
 import AppShell from '@/components/AppShell'
@@ -538,4 +538,4 @@ function MessagesPage() {
   )
 }
 
-export default withStudentRoute(MessagesPage)
+export default withProtectedRoute(MessagesPage)

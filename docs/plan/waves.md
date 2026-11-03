@@ -13,6 +13,7 @@ How to read a story:
 - **Size**: `S` ≤ 2 h, `M` ≈ half day, `L` ≈ 1–2 days (`PERF §6`; agent-assisted).
 - Every story also meets the **Definition of Done** in `PLAN §11.4`.
 - Every wave ends with the **wave gate** (`PLAN §10`): the full suite over Phase 0 and all earlier waves, plus the wave's **Exit** line. The next wave does not start until the gate passes.
+- **Continuous execution within waves**: Do not stop or wait for user approval between individual stories within an active wave. Autonomously implement, test, commit, and advance from story to story. Only pause to solicit user approval at the wave exit gate before starting the next wave.
 
 ### Definition of Done (every story)
 
@@ -186,6 +187,7 @@ How to read a story:
 | H-06 | Fresh-clone bootstrap against a clean DB (README steps, Ollama pull, seed, migrations) | DOC/TEST | README; seed; Alembic | `PERF` P6.6 | M | Clean-machine log; no manual undocumented step |
 | H-07 | Multi-worker mode: remove/replace process-local state; document single-worker worker constraint | API | `main.py`; Redis; document worker | F-F49; `PERF` P6.1 | M | 2-worker smoke; shared limits; constraint written |
 | H-08 | Final report + docs update (`docs/PERF_LOG.md`, tracker, plan deviations) | DOC | `docs/PERF_LOG.md`; `TRACKER.md` | `PERF` P6.7 | S | Before/after table; known issues; next programme |
+| H-09 | Admission assistant active-slot filling, extraction/chatbot regex cross-check, session-scoped chat history (added 2026-11-03, after H-08) | API/UI | `admission_assistant_service.py`; `services/extraction/*`; `frontend/lib/session-chat.js` | TRACKER §4/§6 | M | `test_document_regex.py` + `test_admission_assistant_two_tier.py` green; tier order/engine labels/key mapping unchanged |
 
 **Hardening exit:** CI green, staging event captured, load thresholds met, fresh clone works, final report committed. Tag `v1.1-docs-and-hardening`.
 

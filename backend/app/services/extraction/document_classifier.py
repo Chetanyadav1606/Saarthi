@@ -266,7 +266,7 @@ class DocumentClassifier:
             return "aadhaar", 0.95, TYPE_DISPLAY_NAMES["aadhaar"]
             
         # PAN Card
-        if re.search(r"\b[A-Z]{5}\d{4}[A-Z]\b", text_lower) or "permanent account number" in text_lower:
+        if re.search(r"\b[A-Z]{5}\d{4}[A-Z]\b", ocr_text) or "permanent account number" in text_lower:
             return "pan_card", 0.95, TYPE_DISPLAY_NAMES["pan_card"]
 
         # Leaving Certificate Disambiguation
@@ -485,7 +485,7 @@ def score_ocr_text(ocr_text: str) -> Dict[str, int]:
     # --- SSC Result specific discriminators ---
     if re.search(r"(?<!higher\s)secondary school certificate", text_lower):
         scores["ssc_result"] += 3
-    if re.search(r"\bssc\b", text_lower) or re.search(r"s\.?\s*s\.?\s*c\.?", text_lower):
+    if re.search(r"\bssc\b", text_lower) or re.search(r"\bs\.\s?s\.\s?c\b", text_lower):
         scores["ssc_result"] += 3
     if re.search(r"\b(std\s*:\s*x|class\s+x|10th)\b", text_lower):
         scores["ssc_result"] += 2
@@ -499,7 +499,7 @@ def score_ocr_text(ocr_text: str) -> Dict[str, int]:
     # --- HSC Result specific discriminators ---
     if "higher secondary certificate" in text_lower:
         scores["hsc_result"] += 3
-    if re.search(r"\bhsc\b", text_lower) or re.search(r"h\.?\s*s\.?\s*c\.?", text_lower):
+    if re.search(r"\bhsc\b", text_lower) or re.search(r"\bh\.\s?s\.\s?c\b", text_lower):
         scores["hsc_result"] += 3
     if re.search(r"\b(std\s*:\s*xii|class\s+xii|12th)\b", text_lower):
         scores["hsc_result"] += 2

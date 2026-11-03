@@ -85,14 +85,18 @@ async def create_ticket(
 
 @router.get("/my-tickets", response_model=List[SupportTicketRead])
 async def list_my_tickets(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     current_user: User = Depends(get_current_user),
 ):
-    """List all tickets created by the current user."""
+    """List tickets created by the current user with pagination."""
     statement = (
         select(SupportTicket)
         .where(SupportTicket.user_id == current_user.id)
         .order_by(SupportTicket.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     tickets = result.scalars().all()
@@ -103,10 +107,12 @@ async def list_my_tickets(
 async def list_all_tickets(
     status_filter: Optional[str] = Query(default=None, alias="status"),
     department: Optional[str] = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     _staff: User = Depends(require_admin_or_mentor),
 ):
-    """List all tickets (admin/mentor only). Optionally filter by status or department."""
+    """List all tickets (admin/mentor only) with pagination. Optionally filter by status or department."""
     statement = select(SupportTicket)
 
     if status_filter:
@@ -114,7 +120,7 @@ async def list_all_tickets(
     if department:
         statement = statement.where(SupportTicket.department == department)
 
-    statement = statement.order_by(SupportTicket.created_at.desc())
+    statement = statement.order_by(SupportTicket.created_at.desc()).offset(offset).limit(limit)
     result = await session.execute(statement)
     tickets = result.scalars().all()
     return await _with_names(session, tickets)
@@ -122,14 +128,18 @@ async def list_all_tickets(
 
 @router.get("/assigned-to-me", response_model=List[SupportTicketRead])
 async def list_my_assigned_tickets(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
     staff: User = Depends(require_admin_or_mentor),
 ):
-    """List tickets assigned to the current staff member (mentor/admin)."""
+    """List tickets assigned to the current staff member (mentor/admin) with pagination."""
     statement = (
         select(SupportTicket)
         .where(SupportTicket.assigned_to == staff.id)
         .order_by(SupportTicket.created_at.desc())
+        .offset(offset)
+        .limit(limit)
     )
     result = await session.execute(statement)
     tickets = result.scalars().all()

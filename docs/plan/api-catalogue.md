@@ -70,7 +70,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | PATCH | `/documents/{doc_id}/verify` | SCR-31 | admin | **Only path that sets `VERIFIED`** |
 | GET | `/documents/diag-engines` | SCR-41 | auth | OCR engine diagnostics |
 | GET | `/documents/{doc_id}` | SCR-08, SCR-31 | auth | Ownership/admin check |
-| GET | `/documents/{doc_id}/file` | SCR-08, SCR-31 | auth | Ownership/admin check; no path exposure |
+| GET | `/documents/{doc_id}/file` | SCR-08, SCR-31 | auth | Owner or admin/system admin only; staff use their own routes (P0-08); no path exposure |
 | DELETE | `/documents/clear` | SCR-08 | auth | Clears current user's docs; audit in P0-12 |
 | DELETE | `/documents/{doc_id}` | SCR-08 | auth | Ownership checked; hard delete |
 | POST | `/documents/{doc_id}/process-ocr` | SCR-08, SCR-31 | auth | Synchronous today; stays debug-only after W3 |
@@ -158,7 +158,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | POST | `/chat` | SCR-06, SCR-09 | auth | LangGraph supervisor; deterministic; one response |
 | POST | `/chat/direct` | — | auth | **Debug only**; bypasses the graph (A-26) |
 | POST | `/chat/search` | SCR-09 | auth | Knowledge search with sources |
-| GET | `/chat/health` | SCR-41 | public | Ollama/vector/graph health; deepest check |
+| GET | `/chat/health` | SCR-41 | public | Bounded Ollama/vector/graph probes; returns `healthy` or `degraded`, never 500 |
 
 ## 13. Knowledge — `/knowledge` (8)
 
@@ -197,7 +197,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | GET | `/coordinator/dashboard` | SCR-22 | coordinator | All students today; no department scope (W6-01); concurrent session use (W6-01) |
 | GET | `/coordinator/students` | SCR-23 | coordinator | Status filter only; no department filter yet |
 | GET | `/coordinator/students/{student_id}` | SCR-23, SCR-24 | coordinator | Any student today; scoped in W6-01 |
-| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Can set `VERIFIED`/`ENROLLED` today → remove (P0-08) |
+| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Blocks `DOCUMENTS_VERIFIED`/`ENROLLED` with 403 (P0-08); `APPROVED`/`REJECTED` remain screening actions |
 | GET | `/coordinator/interviews` | SCR-25 | coordinator | All interviews |
 | POST | `/coordinator/interviews` | SCR-25 | coordinator | String date/time; no conflict check; no notification (W6-04) |
 | PATCH | `/coordinator/interviews/{interview_id}/status` | SCR-25 | coordinator | `scheduled/pending/completed/cancelled` |
@@ -263,7 +263,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | Method | Path | Screen | Guard | Notes |
 |---|---|---|---|---|
 | GET | `/` | SCR-01 | public | Service welcome |
-| GET | `/api/v1/health` | SCR-36, SCR-41 | public | Full probe today; kept as alias after split |
+| GET | `/api/v1/health` | SCR-36, SCR-41 | public | Concurrent bounded DB/Redis/Ollama/Chroma probes; `degraded` instead of 500; kept as alias after split |
 
 ---
 
