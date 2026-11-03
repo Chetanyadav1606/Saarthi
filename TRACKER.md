@@ -274,7 +274,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 3. Next up
 
-1. **Wave Exit Gate & Production Release**: User sign-off and final tag release (`optimization-complete`).
+1. **Wave Exit Gate & Production Release**: user sign-off, push `perf/optimization`, rotate the Razorpay test keys, then tag `optimization-complete`.
+2. Follow-ups (new stories): Aadhaar-first classifier on leaving certificates (§6); real Playwright login fixture (B-002); pytest pooled-connection isolation (§6).
 
 
 
@@ -342,7 +343,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 | ID | Blocked story | Description | Unblock condition |
 |---|---|---|---|
-| B-002 | H-05 E2E | The Playwright spec injects a fake token; there is no valid login/storage-state fixture | Build a real login fixture (H-05) |
+| B-002 | Browser E2E (not in any story) | `frontend/tests/onboarding.spec.js` still injects a fake token; there is no valid login/storage-state fixture. H-05 signed off the role matrix without it | Build a real login fixture in a new story |
 
 **B-001 resolved 2026-10-23:** D-001 applied; `git status` is clean on `perf/optimization`, and `main` contains the merged OCR/docs work at `c00b168`.
 
@@ -350,7 +351,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 
 ## 6. Known issues / notes for the next session
 
-- **Branch state:** `perf/optimization` is the active branch, created from `main` at `c00b168`. The tree is clean; `project-docs-template/` is a separate nested git repo and is ignored locally.
+- **Branch state:** `perf/optimization` is the active branch, created from `main` at `c00b168`. It has **not been pushed** to `origin` yet. `project-docs-template/` is a separate nested git repo and is ignored locally.
+- **Razorpay keys:** the exposed test keys are still in git history and the local `.env`; rotate them before release.
 - **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
 - **Role escalation paths are closed:** `/auth/register` is allowlisted (P0-02), `PATCH /users/me` is allowlisted (P0-03), and role changes now go only through the system-admin service (P0-04). Keep all three regression suites.
 - **Token confusion is closed:** access and refresh JWTs have separate decoders (P0-05); refresh tokens only work at `/auth/refresh`, including over sockets. `dev-token` is off unless development + `ALLOW_DEV_TOKEN=true`.
@@ -360,18 +362,17 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`. Extraction never auto-verifies.
 - **Document access is policy-checked:** general `/documents/{id}` and `/file` allow the owner or admin/system admin; mentors use `/mentor/students/{student_id}/documents/{doc_id}/file` and must be assigned; coordinators have no direct document route.
 - **Seeds:** `app.seed` creates admin + student; `app.dev_seed` (dev only) adds mentor/coordinator/sysadmin personas and the 500-student volume fixture. Volume documents are metadata-only, so their file routes return 404.
-- **Pytest isolation:** running several Phase 0 suites in **one** pytest process fails with `asyncpg InterfaceError: another operation is in progress`. The cause is pooled connections reused across per-test event loops; it starts in `test_registration_roles.py` and reproduces without the P0-14 files. Every suite passes in its own process (124 tests). Fix before CI (H-01), e.g. a session-scoped loop or `NullPool` in tests.
-- **Rate limiter vs probes:** the 200 req/60 s per-IP limiter is per-process and trusts `X-Forwarded-For` (S9, W2-07). Use `perf_probe.py --suite-pause 61` for `--suite all`.
-- **`/health` takes ≥3 s when Redis is absent:** the Redis probe waits for the full timeout instead of failing fast (W1-06).
-- **Health is bounded, not split:** `/health` probes every dependency with a timeout and returns `degraded` instead of 500; a cheap liveness/readiness split is still planned for W1-06.
+- **Pytest isolation:** running several Phase 0 suites in **one** pytest process fails with `asyncpg InterfaceError: another operation is in progress`. The cause is pooled connections reused across per-test event loops; it starts in `test_registration_roles.py` and reproduces without the P0-14 files. Every suite passes in its own process. **Still open:** no `NullPool` or session-scoped loop exists yet; CI (H-01) groups only suites that pass together. Run large combinations one file per process.
+- **Rate limiter vs probes:** the limiter is Redis-backed (in-memory fallback) and only trusts `X-Forwarded-For` from `TRUSTED_PROXIES` (W2-07). Use `perf_probe.py --suite-pause 61` for `--suite all`.
+- **Health:** `/health/live` does no I/O; `/health/ready` and `/health` probe dependencies with timeouts and return `degraded`, never 500. The Redis probe fails fast (W1-06).
 - **Dossier assistant slots (2026-10-26):** the dashboard "Nationality" card is bound to `country`. `_resolve_active_slot` fills the asked slot from a bare answer (nationality/country, guardian name, guardian phone) and stops it leaking into `full_name`/`phone`. Regression: `test_admission_assistant_two_tier.py::TestActiveSlotResolution`.
 - **Regex cross-check (2026-10-26):** fixed 15 extraction and 21 chatbot mis-parses. Extraction: values ran onto the next line; board was read as "OF"; percentages ignored the printed maximum (520/650 gave 104%); HSC grace totals used /500; Aadhaar gender came from "F/O"; Aadhaar last four came from the VID; d/m/yyyy and dotted dates failed; "high school" scored as HSC; PAN regex ran on lowercased text; "ap" matched "application" as the Andhra board. Chatbot: the sanitiser dropped `address_line1`/`date_of_birth`; dates were read as phone numbers; "I am from Pune" became a name; "it" was read as the IT branch; marks went into the wrong field. Regression suites: `test_document_regex.py` and `test_admission_assistant_two_tier.py`. Tier order, engine labels and key mapping are untouched. **Still open:** the classifier checks Aadhaar first on any 12-digit number, so a leaving certificate with a printed Aadhaar no. classifies as `aadhaar` unless the filename says otherwise.
 - **Assistant chat history is per session (2026-10-26):** `frontend/lib/session-chat.js` keeps the dossier, AI-assistant and admission transcripts in `sessionStorage` (per user + scope, last 100 messages). They are wiped on logout, on forced session expiry in `lib/api.js`, and when the tab closes. Nothing is stored server-side.
 - **Nested routes 404 in dev (2026-10-26):** every two-level route (`/system-admin/users`, `/admin/*` …) returned 404 from a long-running `next dev` while `next build` listed all 44 routes. The Turbopack dev cache (`.next/dev/cache`, 4.5 GB, July) was stale. Fix: stop dev, delete `frontend/.next/dev`, restart.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
-- **Tests:** 33 standalone scripts, multiple pytest suites (P0-02…P0-10 regressions plus admin/sysadmin), a frontend route-map guard (`npm run check:routes`), 5 benchmarks, 1 Playwright spec that injects a fake token and is not a valid E2E. CI does not exist (H-01).
+- **Tests:** 94 `backend/test_*.py` files (pytest suites plus legacy standalone scripts), a frontend route-map guard (`npm run check:routes`), benchmark/load scripts, and 1 Playwright spec that injects a fake token and is not a valid E2E (B-002). CI runs in `.github/workflows/ci.yml` (H-01).
 - **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
-- **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s. `rag_service.query()` swallows Chroma failures.
+- **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s; the model is warmed in the background at startup (W5-05). Retrieval failures are logged and reported under `rag_retrieval` in `/chat/health` (W5-02).
 - **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.
 
 ---
@@ -379,6 +380,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 ## 7. Legacy PERF detail (preserved)
 
 > The tables below are the original `tracker.md` phase detail for `plan.md` P0.1–P6.7. They remain valid evidence/acceptance criteria; tick the new story IDs in §2 and use this section for the detailed gate. Where an old row says `P0.2`, the executing story is `P0-13`; see the mapping at the end of `docs/plan/waves.md`.
+>
+> **Status columns here are frozen (2026-11-03).** Rows still marked `[ ]` were delivered under their W/H story IDs; §2 is the only authoritative status.
 
 ### Phase 0 — Baseline and preflight
 

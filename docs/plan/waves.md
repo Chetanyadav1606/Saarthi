@@ -187,6 +187,7 @@ How to read a story:
 | H-06 | Fresh-clone bootstrap against a clean DB (README steps, Ollama pull, seed, migrations) | DOC/TEST | README; seed; Alembic | `PERF` P6.6 | M | Clean-machine log; no manual undocumented step |
 | H-07 | Multi-worker mode: remove/replace process-local state; document single-worker worker constraint | API | `main.py`; Redis; document worker | F-F49; `PERF` P6.1 | M | 2-worker smoke; shared limits; constraint written |
 | H-08 | Final report + docs update (`docs/PERF_LOG.md`, tracker, plan deviations) | DOC | `docs/PERF_LOG.md`; `TRACKER.md` | `PERF` P6.7 | S | Before/after table; known issues; next programme |
+| H-09 | Admission assistant active-slot filling, extraction/chatbot regex cross-check, session-scoped chat history (added 2026-11-03, after H-08) | API/UI | `admission_assistant_service.py`; `services/extraction/*`; `frontend/lib/session-chat.js` | TRACKER §4/§6 | M | `test_document_regex.py` + `test_admission_assistant_two_tier.py` green; tier order/engine labels/key mapping unchanged |
 
 **Hardening exit:** CI green, staging event captured, load thresholds met, fresh clone works, final report committed. Tag `v1.1-docs-and-hardening`.
 
