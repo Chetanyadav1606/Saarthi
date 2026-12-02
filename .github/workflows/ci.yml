@@ -57,6 +57,10 @@ jobs:
       OLLAMA_MODEL: nomic-embed-text
       EMBEDDING_MODEL_NAME: nomic-embed-text
       PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION: python
+      # No OCR models on the runner. A document job queued by a test can still be
+      # running Tier 2 when pytest exits; loading PaddleOCR then segfaults during
+      # interpreter teardown (exit 139). OCR suites use fixtures and do not need it.
+      ENABLE_OCR: "false"
 
     steps:
       - name: Check out repository

@@ -69,6 +69,8 @@ def test_ocr_disabled_via_flag():
 def test_ensure_engine_idempotent():
     """_ensure_engine() should be idempotent and return the exact same instance."""
     service = OCRService()
+    # Exercise the init path whatever ENABLE_OCR says (CI sets it false).
+    service.enable_ocr = True
     fake_engine = object()
 
     def mock_class(**kw):

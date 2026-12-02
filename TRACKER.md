@@ -309,6 +309,7 @@ Source: the workflow review of 2026-12-02 (admission, payment, document pipeline
 >   - It also triggers on `wave-*` branches and sets `DATABASE_URL_SYNC`.
 > - **Pool isolation:** the asyncpg "another operation is in progress" error did not reproduce in any full single-process run. The existing `reset_engine_pool` fixture covers it.
 > - **Known divergence (in `schema-usage.md`):** on a bootstrapped database, `document_jobs` timestamps are naive (from the model), not `timestamptz` (from `0014`).
+> - **Second CI run (`46834249437`):** 418 passed, then the process segfaulted at exit (139). A document job queued by a test was still running Tier 2 after pytest finished; PaddleOCR downloaded its models and crashed during interpreter teardown. CI now sets `ENABLE_OCR=false` (no OCR models on the runner, and no test needs Paddle output; the full suite passes locally with it).
 > - **First real CI run (`46833467186`):** bootstrap and seeds passed; 415 passed and 3 failed in `test_rate_limiter.py`. Those tests pass `redis_client=None` to mean the in-memory store, but `None` falls back to `app.database.redis_client`, and CI has Redis (its async client was bound to a closed loop). An autouse fixture in that module now pins the global client to `None`; the Redis-path tests still use their explicit `MockRedisZSet`. Local runs never hit this because there is no local Redis.
 
 ### Wave 8 — AWS deployment and Amazon Bedrock (0/14)
