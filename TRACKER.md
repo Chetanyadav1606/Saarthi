@@ -271,10 +271,10 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **H-10 evidence:** The first GitHub Actions runs (2026-11-03, after `main` was pushed) failed in the backend job at "Initialize Database Schema": `SettingsError: error parsing value for field "CORS_ORIGINS"`. CI sets `CORS_ORIGINS` comma-separated; pydantic-settings 2.5.2 JSON-decodes `list[str]` env values before `_parse_cors_origins` runs. The existing test passed the value as a kwarg, so it never hit the env path. Fix: `CORS_ORIGINS: list[str] | str` (pydantic-settings tolerates the JSON failure for unions containing `str`; the validator still produces a list). Added `test_cors_origins_env_var_comma_separated` (failed before the fix with the CI error) and `test_cors_origins_env_var_json_list`. `pytest test_csrf_and_config.py` → 25 passed; `ruff check app` → clean. Local replay of the CI backend job on a fresh `saarthi_ci` database with the CI env: `alembic upgrade head` fails (see §6), the `python -m app.seed` fallback succeeds, step 1 (admin/sysadmin/OpenAPI/Sentry) → 15 passed, step 2 (registration/self-service/token types) → 16 passed.
 
-### Wave 7 — Workflow integrity (1/17, W7-07 deferred)
+### Wave 7 — Workflow integrity (2/17, W7-07 deferred)
 Source: the workflow review of 2026-12-02 (admission, payment, document pipeline, chat, CI). Stories and done-when criteria are in `docs/plan/waves.md` § Wave 7.
 - [x] W7-01 Full backend suite in CI (pool isolation, Alembic baseline, no seed fallback)
-- [ ] W7-02 Enrollment authority (coordinator = screening; admin approval + all required docs VERIFIED)
+- [x] W7-02 Enrollment authority (coordinator = screening; admin approval + all required docs VERIFIED)
 - [ ] W7-03 Document mutability guard (verified docs frozen; verify/reject source-state checks; conditional worker write)
 - [ ] W7-04 Admission transition service (allowed map, CAS, stage sync, audit, notify; strip status fields from `UserUpdate`)
 - [ ] W7-05 Application submit endpoint, department derivation, `DOCUMENTS_UPLOADED`/`DOCUMENTS_VERIFIED`, student status card
@@ -291,6 +291,20 @@ Source: the workflow review of 2026-12-02 (admission, payment, document pipeline
 - [ ] W7-16 RAG robustness (fail-closed embeddings, safe reset, no failure caching, deactivation, doc-agent statuses)
 - [ ] W7-17 Workflow notifications (review-ready, coordinator decisions, mentor unassign)
 - [ ] W7-18 Real Playwright login fixture + E2E happy path (closes B-002)
+
+> **W7-02 evidence:**
+> - **Tests:** `pytest test_enrollment_authority.py` → 9 passed. Related suites (`test_audit_coverage`, `test_coordinator_department`, `test_document_verification`, `test_payment_integrity`, `test_approval_state_machine`, `test_fee_consolidation`) → 51 passed. Full local suite → 427 passed with `ENABLE_OCR=false`. `ruff check` on changed backend files → clean; `npm run lint` → 0 errors (2 existing warnings); `npm run build` → compiled.
+> - **Bug closed:** a coordinator PATCH `APPROVED` wrote the same `admission_status` as admin approve, and `_can_enroll` needed only one VERIFIED document (`LIMIT 1`). So coordinator approval + one verified photo + full fee enrolled a student with no admin action. `test_coordinator_approval_plus_full_fee_does_not_enroll` covers it.
+> - **Changes:**
+>   - Coordinator `APPROVED`/`REJECTED` now writes the new `users.screening_status`, `screened_by` and `screened_at` (migration `20261202_0017`, idempotent), never `admission_status`, and logs `coordinator.screening_recorded`. Other coordinator statuses are unchanged until W7-04.
+>   - New `services/admission/enrollment_rules.document_gate` (two bounded queries) is shared by admin approve (same 409 messages) and `_can_enroll`: at least one document and **every** uploaded document VERIFIED. `_has_verified_document` is removed.
+>   - Admin list and detail payloads, and `UserRead`, expose `screening_status`.
+>   - Coordinator "Pending Approvals" drops screened students and explains that the decision is a recommendation. The admin detail page shows a "Coordinator: recommended / not recommended" badge.
+> - **Contract updates (not weakened):**
+>   - `test_audit_coverage::test_coordinator_status_and_interviews_audit` now asserts the screening audit action and that `admission_status` is not `APPROVED` (it previously asserted the old behaviour).
+>   - `test_list_applications_query_budget` keeps its exact key-set check, now with `screening_status`.
+> - **Deviation from the backlog wording:** "every required document" means every *uploaded* document, as admin approve already applied. The `REQUIRED_DOCUMENTS` catalogue includes `fee_receipt`, which exists only after payment, so it cannot gate enrollment.
+> - **Data note:** students a coordinator set to `APPROVED` before this change keep that status. No backfill was written because the system is not live; re-check them if any real data exists.
 
 > **W7-01 evidence:**
 > - **CI simulation:** on an empty database with Ollama unreachable, `python -m app.db_bootstrap && python -m app.seed && python -m app.dev_seed`, then `pytest -m "not live" -p no:cacheprovider` → **418 passed, 2 deselected** (414 existing + 6 new). `python test_pymupdf_capability.py` → PASS.

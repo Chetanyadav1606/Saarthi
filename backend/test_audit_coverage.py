@@ -334,11 +334,15 @@ async def test_coordinator_status_and_interviews_audit(client, accounts):
         json={"status": "APPROVED"},
     )
     assert resp.status_code == 200, resp.text
-    logs = await _get_audit_logs("coordinator.status_updated", student_id)
+    # W7-02: a coordinator "APPROVED" is a screening decision with its own audit
+    # action; it must not change admission_status (only admin approve does).
+    logs = await _get_audit_logs("coordinator.screening_recorded", student_id)
     assert len(logs) == 1
     assert logs[0].user_id == uuid.UUID(coord["id"])
     details = json.loads(logs[0].details)
-    assert details["new_status"] == AdmissionStatus.APPROVED.value
+    assert details["decision"] == AdmissionStatus.APPROVED.value
+    assert details["admission_status"] != AdmissionStatus.APPROVED.value
+    assert await _get_audit_logs("coordinator.status_updated", student_id) == []
 
     # 2. Schedule interview
     resp = await client.post(

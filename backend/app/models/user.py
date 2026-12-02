@@ -83,6 +83,13 @@ class User(SQLModel, table=True):
     # Admission flow
     admission_status: AdmissionStatus = Field(default=AdmissionStatus.NOT_APPLIED, sa_type=AutoString)
 
+    # Coordinator screening (W7-02). A department coordinator's approve/reject is a
+    # recommendation recorded here; it never writes admission_status. Only the
+    # admin approve endpoint sets APPROVED, which enrollment requires (A-18/A-23).
+    screening_status: Optional[str] = Field(default=None, max_length=16)  # APPROVED | REJECTED
+    screened_by: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id", ondelete="SET NULL")
+    screened_at: Optional[datetime] = Field(default=None)
+
     # Mentor assignment (FK to another user)
     mentor_id: Optional[uuid.UUID] = Field(default=None, foreign_key="users.id", index=True)
 

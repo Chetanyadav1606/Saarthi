@@ -28,6 +28,15 @@ COORDINATOR_FORBIDDEN_STATUSES = frozenset(
     {AdmissionStatus.DOCUMENTS_VERIFIED, AdmissionStatus.ENROLLED}
 )
 
+# Recorded as users.screening_status, never as admission_status (W7-02).
+COORDINATOR_SCREENING_DECISIONS = frozenset(
+    {AdmissionStatus.APPROVED, AdmissionStatus.REJECTED}
+)
+
+
+def _enum_text(value) -> str:
+    return value.value if hasattr(value, "value") else str(value)
+
 # Guardrail: accept case-insensitive admission statuses from the frontend
 # (frontend sends lowercase e.g. "approved"; enum values are UPPERCASE).
 class StatusUpdate(BaseModel):
@@ -220,6 +229,41 @@ async def update_student_status(
                 "this requires an admin action"
             ),
         )
+    if payload.status in COORDINATOR_SCREENING_DECISIONS:
+        # W7-02: a coordinator's approve/reject is a screening recommendation.
+        # It never writes admission_status, so it cannot satisfy the admin
+        # approval that enrollment requires (A-18, A-23).
+        previous_screening = student.screening_status
+        decision = payload.status.value
+        student.screening_status = decision
+        student.screened_by = _coordinator.id
+        student.screened_at = datetime.utcnow()
+        student.updated_at = student.screened_at
+        session.add(student)
+        await audit_service.log(
+            session,
+            action="coordinator.screening_recorded",
+            resource="student",
+            user_id=_coordinator.id,
+            user_email=_coordinator.email,
+            resource_id=str(student_id),
+            details={
+                "decision": decision,
+                "previous_screening": previous_screening,
+                "admission_status": _enum_text(student.admission_status),
+                "department": _coordinator.department,
+            },
+        )
+        await session.commit()
+        await cache_service.delete(f"coordinator:dashboard:{_coordinator.id}")
+        await cache_service.delete("admin:dashboard")
+        return {
+            "message": f"Screening recorded as {decision}; final approval is an admin action",
+            "student_id": str(student_id),
+            "screening_status": decision,
+            "admission_status": _enum_text(student.admission_status),
+        }
+
     old_status = student.admission_status
     student.admission_status = payload.status
     student.updated_at = datetime.utcnow()

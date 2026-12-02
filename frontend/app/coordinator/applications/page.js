@@ -16,6 +16,13 @@ import { coordinator as coordinatorApi } from '@/lib/api'
 /// `UserRead` exposes `admission_status`, not `status`.
 const REVIEWABLE = new Set(['DOCUMENTS_UPLOADED', 'APPLIED'])
 
+// W7-02: Approve/Reject here records a screening recommendation
+// (`screening_status`); it does not change `admission_status`. Final approval
+// is an admin action, so screened students leave this queue.
+function getScreening(a) {
+  return (a.screening_status || '').toString().toUpperCase()
+}
+
 function getAdmissionStatus(a) {
   return (a.admission_status || a.status || '').toString().toUpperCase()
 }
@@ -49,8 +56,14 @@ function CoordinatorApplications() {
     try {
       // Guardrail: backend accepts case-insensitive values, but always send
       // canonical UPPERCASE enum members.
-      await coordinatorApi.updateStudentStatus(id, status)
-      setApplications(prev => prev.map(a => a.id === id ? { ...a, admission_status: status } : a))
+      const res = await coordinatorApi.updateStudentStatus(id, status)
+      setApplications(prev => prev.map(a => a.id === id
+        ? {
+            ...a,
+            screening_status: res?.screening_status ?? a.screening_status,
+            admission_status: res?.admission_status ?? a.admission_status,
+          }
+        : a))
     } catch (e) {
       console.error(e)
       setActionError(e.message || 'Failed to update status')
@@ -69,14 +82,18 @@ function CoordinatorApplications() {
     NOT_APPLIED: 'secondary',
   }
 
-  const pending = applications.filter((a) => REVIEWABLE.has(getAdmissionStatus(a)))
+  const pending = applications.filter((a) => REVIEWABLE.has(getAdmissionStatus(a)) && !getScreening(a))
+  const screenedCount = applications.filter((a) => getScreening(a)).length
 
   return (
     <AppShell>
       <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Pending Approvals</h1>
-        <p className="text-sm text-slate-500 dark:text-slate-400">Review and approve applications</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">
+          Screen applications in your department. Your decision is a recommendation; an admin gives final approval.
+          {screenedCount > 0 && ` ${screenedCount} already screened.`}
+        </p>
       </div>
       {actionError && (
         <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/20">
@@ -148,7 +165,7 @@ function CoordinatorApplications() {
                   )
                 })}
                 {!loading && !error && pending.length === 0 && (
-                  <tr><td colSpan={4} className="py-8 text-center text-slate-500">No pending applications</td></tr>
+                  <tr><td colSpan={4} className="py-8 text-center text-slate-500">No applications waiting for screening</td></tr>
                 )}
               </tbody>
             </table>
