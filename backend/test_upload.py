@@ -1,6 +1,11 @@
 import httpx
 import uuid
 
+import pytest
+
+# Talks to a running backend on localhost:8000; excluded from CI with -m "not live".
+pytestmark = pytest.mark.live
+
 API_BASE = "http://localhost:8000/api/v1"
 
 def test_upload():

@@ -11,6 +11,9 @@ Verifies:
 6. Route exemptions: health checks and docs are never blocked.
 """
 
+import asyncio
+
+import httpx
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -230,6 +233,26 @@ def test_fallback_when_redis_fails():
 # 5. Trusted Proxy Protection (S9)
 # ============================================================================
 
+class _PeerClient:
+    """Sync client whose ASGI scope reports a chosen peer address.
+
+    Starlette 0.38's TestClient has no ``client=`` argument (it always reports
+    "testclient"), so the peer is set through httpx.ASGITransport instead.
+    """
+
+    def __init__(self, app, peer: tuple[str, int]):
+        self._app = app
+        self._peer = peer
+
+    def get(self, url: str, headers: dict | None = None) -> httpx.Response:
+        async def _send() -> httpx.Response:
+            transport = httpx.ASGITransport(app=self._app, client=self._peer)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+                return await c.get(url, headers=headers)
+
+        return asyncio.run(_send())
+
+
 def test_trusted_proxy_ip_spoofing_prevented():
     """
     Untrusted direct clients cannot spoof their IP via X-Forwarded-For.
@@ -244,7 +267,7 @@ def test_trusted_proxy_ip_spoofing_prevented():
     )
 
     # 1. Direct client (e.g. 198.51.100.5) attempts to spoof different IPs
-    client_untrusted = TestClient(app, client=("198.51.100.5", 50000))
+    client_untrusted = _PeerClient(app, ("198.51.100.5", 50000))
 
     # Request 1 with spoofed IP A
     r1 = client_untrusted.get("/api/v1/test", headers={"X-Forwarded-For": "1.1.1.1"})
@@ -259,7 +282,7 @@ def test_trusted_proxy_ip_spoofing_prevented():
     assert r3.status_code == 429
 
     # 2. Trusted proxy (10.0.0.1) forwards legitimate distinct clients
-    client_trusted = TestClient(app, client=("10.0.0.1", 50000))
+    client_trusted = _PeerClient(app, ("10.0.0.1", 50000))
 
     # Client X through trusted proxy gets its own limit
     for _ in range(2):

@@ -33,8 +33,10 @@ class DocumentJob(SQLModel, table=True):
     __tablename__ = "document_jobs"
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    document_id: uuid.UUID = Field(foreign_key="documents.id", index=True)
-    user_id: uuid.UUID = Field(foreign_key="users.id", index=True)
+    # ON DELETE CASCADE matches migration 20261024_0014; without it a DB built by
+    # create_all (app.db_bootstrap) cannot delete or replace a document that has jobs.
+    document_id: uuid.UUID = Field(foreign_key="documents.id", index=True, ondelete="CASCADE")
+    user_id: uuid.UUID = Field(foreign_key="users.id", index=True, ondelete="CASCADE")
 
     status: DocumentJobStatus = Field(
         default=DocumentJobStatus.PENDING,
