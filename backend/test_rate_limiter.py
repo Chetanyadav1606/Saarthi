@@ -14,13 +14,27 @@ Verifies:
 import asyncio
 
 import httpx
+import pytest
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.testclient import TestClient
 
+import app.database as app_database
 from app.middleware.ratelimit import RateLimitMiddleware
+
+
+@pytest.fixture(autouse=True)
+def no_global_redis(monkeypatch):
+    """`redis_client=None` means "fall back to app.database.redis_client".
+
+    These tests build their own middleware: those that want Redis pass a
+    MockRedisZSet, and `None` is meant as the in-memory store. When REDIS_URL
+    is set (CI runs a Redis service) the global client would be used instead,
+    bound to another event loop, so pin it to None here.
+    """
+    monkeypatch.setattr(app_database, "redis_client", None)
 
 
 class MockRedisZSet:
