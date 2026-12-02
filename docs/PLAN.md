@@ -10,7 +10,7 @@
 | **Product** | Saarthi — AI-assisted engineering-college admission and onboarding platform |
 | **Stack** | Next.js 16.2.6 → FastAPI 0.115 / SQLModel 0.0.22 → PostgreSQL + ChromaDB + Ollama; Socket.IO; Razorpay |
 | **Data / source of truth** | The running PostgreSQL database and the code in this repository. The legacy docs in `docs/source/` are frozen inputs; where they disagree with code, code wins (F-F57). Demo data comes from `backend/app/seed.py` plus the dev seed in §8.3. |
-| **Open questions** | None blocking. Every gap is settled by an assumption in §3 (A-01…A-42). |
+| **Open questions** | None blocking. Every gap is settled by an assumption in §3 (A-01…A-48; A-43…A-48 were added 2026-12-02 for Waves 7–8). |
 | **Plan version** | v1.0 — 2026-10-22 |
 
 ### Document map
@@ -129,8 +129,8 @@ Every open question from `docs/analysis/` resolves here. Each assumption is a se
 | A-31 | Legacy user routes and deletion | Deprecate `GET /users/` (unpaginated); `/admin/users` is the list. Deletion guards check both `role == SYSTEM_ADMIN` and `is_system_admin`. | E-F32, E-F36, E-Q7, E-Q8 |
 | A-32 | Mentor task visibility | Mentors get a read-only task list on the assigned-student detail. Mentor notes are paginated. | E-F4, E-F9, E-Q1 |
 | A-33 | “Pending verification” definition | Pending = `UPLOADED`, `PROCESSING`, `EXTRACTION_COMPLETED` and `FAILED`. The dashboard badge and the verification queue use the same predicate. | E-F22, E-G4 |
-| A-34 | Deployment target | Docker/Kubernetes assets are the supported path; no cloud-provider-specific work this phase. Local Windows remains the dev target. | F-F4, F-F43, F-Q1 |
-| A-35 | CI/CD | Add a minimal GitHub Actions gate in Hardening: backend lint + two pytest suites + import/OpenAPI smoke, frontend lint + build. No deployment automation. | F-F32, F-Q2 |
+| A-34 | Deployment target | Docker/Kubernetes assets are the supported path; no cloud-provider-specific work this phase. Local Windows remains the dev target. **Superseded for Wave 8 by A-43 (2026-12-02).** | F-F4, F-F43, F-Q1 |
+| A-35 | CI/CD | Add a minimal GitHub Actions gate in Hardening: backend lint + two pytest suites + import/OpenAPI smoke, frontend lint + build. No deployment automation. **Extended by W7-01 (full suite in CI) and W8-10 (deployment automation).** | F-F32, F-Q2 |
 | A-36 | Migration discipline | Forward-only, one revision per change group, `IF NOT EXISTS` DDL, never edit history. Verify `alembic_version` has one row before/after. `create_all` is not a schema authority. | F-F21, F-F22, F-Q3; `AGENTS:Alembic` |
 | A-37 | Merge-blocking tests | The two pytest suites, backend import + OpenAPI smoke, frontend lint/build, and the new security regression suite block merge. Query budgets and E2E are added in Hardening. | F-F28–F-F32, F-Q4 |
 | A-38 | Observability | Sentry is env-gated (`SENTRY_DSN`); logs become JSON with token/password scrubbing. No full APM/metrics stack this phase. | F-F40–F-F42, F-Q5 |
@@ -138,6 +138,12 @@ Every open question from `docs/analysis/` resolves here. Each assumption is a se
 | A-40 | PII and retention | No deletion pipeline this phase. Document retention; mask Aadhaar in extracted/OCR payloads where feasible; rotate/remove the committed Razorpay test keys. | B-F24, F-F45, F-F52, F-Q7 |
 | A-41 | Performance gates | `PERF §5` targets are the gate, measured by `backend/scripts/perf_probe.py`: 16→≤3, 101→≤4, 501→≤3, 1+N+1→≤3, OCR 202≤500 ms, cached chat≤50 ms. | F-F53–F-F55, F-Q8 |
 | A-42 | Dev seed for roles and volume | Add a dev-only seed command for mentor/coordinator/sysadmin accounts and a volume fixture (students/documents/tickets). Never run outside development. | F-F23, F-F26, F-Q9 |
+| A-43 | AWS deployment (Wave 8) | Production runs on AWS: EC2 containers (API, worker, frontend) behind an ALB, with RDS PostgreSQL, ElastiCache Redis, S3, Secrets Manager and CloudWatch. **Not Lambda.** Region `ap-south-1` unless D-008 says otherwise. Local Windows stays the dev target. | Owner, 2026-12-02; `docs/DEPLOYMENT_AWS.md` §2 |
+| A-44 | LLM provider | All model calls go through one provider layer (`ollama` \| `bedrock` \| `stub`). Production uses Amazon Bedrock through the Anthropic SDK with IAM-role credentials; CI uses `stub`; offline dev may use `ollama`. Model IDs are settings. | Owner, 2026-12-02; W8-01 |
+| A-45 | Document extraction on Bedrock | Tier 0 (PyMuPDF text layer) is unchanged. Tier 1 = one Claude vision/PDF call with a structured-output schema for the expected type; Tier 2 = PaddleOCR + regex. Labels `Claude (Bedrock)` and `PaddleOCR + regex`. Takes effect only after D-005 is approved and the W8-02 eval gate passes; hard rule 3 is amended in the same commit. Flat→nested mapping stays by key casing. | D-005; W8-02/W8-03 |
+| A-46 | Generative, grounded chat | The FAQ path generates answers only from retrieved knowledge entries, cites source IDs and streams over SSE. When nothing passes the relevance floor it returns the "not found" reply without generating. Routing stays deterministic. Supersedes ADR-08/ADR-09 once D-011 is approved. | D-011; W8-04 |
+| A-47 | Vector store | pgvector on RDS replaces embedded ChromaDB; embeddings come from Bedrock Titan Text Embeddings V2. | D-007; W8-05 |
+| A-48 | File storage | Uploaded documents live in a private S3 bucket (SSE-KMS). File routes keep their ownership/assignment checks and return short-lived presigned URLs. `local` storage stays for dev. | W8-06 |
 
 ---
 
@@ -276,8 +282,8 @@ This phase requires no new cloud services: one application host (or the existing
 | ADR-05 | In-process `document_jobs` worker first, broker later | A broker adds deployment complexity before the job contract exists; document the single-worker constraint (PERF P6.1) |
 | ADR-06 | Add `users.department` rather than a department table this phase | One nullable column unblocks scoping; a full org model is a later programme (A-28) |
 | ADR-07 | Keep `user.role` as guard authority and sync RBAC links | Changing the guard source would touch every router; sync gives consistency with minimal blast radius (A-06) |
-| ADR-08 | Keep the deterministic LangGraph; no generative chat | Product choice, fast and testable; RAG only retrieves stored answers (D-F39/D-F42) |
-| ADR-09 | Remove fake streaming instead of implementing tokens | No token source exists; honest JSON is cheaper and clearer (A-24) |
+| ADR-08 | Keep the deterministic LangGraph; no generative chat | Product choice, fast and testable; RAG only retrieves stored answers (D-F39/D-F42). **Proposed to be superseded in Wave 8 by A-46 (routing stays deterministic; answers become grounded generation). Pending D-011.** |
+| ADR-09 | Remove fake streaming instead of implementing tokens | No token source exists; honest JSON is cheaper and clearer (A-24). **Proposed to be superseded in Wave 8 by A-46: Bedrock provides a real token stream. Pending D-011.** |
 | ADR-10 | Docs live in-repo and cite code; source pack is frozen | Prevents doc drift from silently rewriting history (F-F57) |
 
 ---
@@ -579,6 +585,9 @@ gantt
   section Correctness
   Wave 6 integrity             :w6, after w5, 10d
   Hardening                    :h, after w6, 7d
+  section Programme 2
+  Wave 7 workflow integrity    :w7, after h, 12d
+  Wave 8 AWS and Bedrock       :w8, after w7, 15d
 ```
 
 ### 11.2 Waves and exit criteria
@@ -593,6 +602,8 @@ gantt
 | **Wave 5** — RAG and chat | Cache, surfaced failures, batch embeddings, warm-up, remove fake stream | Repeated query ≤50 ms; failure visible in health; chat flows green |
 | **Wave 6** — Correctness | Coordinator scope, approval preconditions, structured errors, interviews, fee consolidation, task job, OCR defects | Department isolation test; approval state machine; OCR fixtures improved; no regressions |
 | **Hardening** — Production | CI, Sentry/logs, load tests, security pass, full regression, fresh clone, multi-worker | CI green; staging event; load thresholds; fresh-clone log; final report |
+| **Wave 7** — Workflow integrity | Full suite in CI, enrollment authority, document mutability, transition service, submit, payment lock/webhook, worker reliability, tier gating, chat safety, interview, RAG robustness, E2E | CI runs every suite + E2E; admin approval + all docs verified required to enroll; no status write outside the service; webhook verified |
+| **Wave 8** — AWS + Bedrock | Provider layer, Bedrock extraction/chat/embeddings, pgvector, S3, multi-instance, containers, IaC, CD, prod config, DR, load/cost | Staging + prod from CI; extraction eval gate met; grounded streaming chat; 2-instance smoke; restore drill; costs measured |
 
 ### 11.3 Commit convention
 

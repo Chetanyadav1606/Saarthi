@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.config import get_settings
+from app.services.admission.enrollment_rules import document_gate
 from app.models.document import Document, DocumentStatus
 from app.models.payment import FeePayment, FeeType, PaymentStatus
 from app.models.task import OnboardingTask, TaskStatus, UserTask
@@ -408,20 +409,6 @@ class PaymentService:
         result = await session.execute(stmt)
         return result.scalars().first()
 
-    async def _has_verified_document(
-        self, session: AsyncSession, user_id: uuid.UUID
-    ) -> bool:
-        stmt = (
-            select(Document.id)
-            .where(
-                Document.user_id == user_id,
-                Document.status == DocumentStatus.VERIFIED,
-            )
-            .limit(1)
-        )
-        result = await session.execute(stmt)
-        return result.first() is not None
-
     async def _can_enroll(
         self,
         session: AsyncSession,
@@ -443,9 +430,11 @@ class PaymentService:
             return False, "a completed admission fee payment"
 
         missing: list[str] = []
+        # APPROVED is written only by the admin approve endpoint; a coordinator's
+        # decision is recorded as screening_status and never counts here (W7-02).
         if status != AdmissionStatus.APPROVED.value:
             missing.append("admin approval")
-        if not await self._has_verified_document(session, user.id):
+        if not (await document_gate(session, user.id)).ok:
             missing.append("verified documents")
         if payment:
             paid = await self._captured_total(

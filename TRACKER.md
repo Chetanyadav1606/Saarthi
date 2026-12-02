@@ -5,11 +5,11 @@
 
 | | |
 |---|---|
-| Last updated | 2026-11-03 |
-| Current phase | **Hardening wave complete (H-01–H-10 signed off, Wave Exit Gate)** |
-| Next milestone | Wave Exit Gate & Production Release |
+| Last updated | 2026-12-02 |
+| Current phase | **Hardening complete (H-01–H-10). Programme 2 planned: Wave 7 (workflow integrity) and Wave 8 (AWS + Bedrock)** |
+| Next milestone | Owner decisions D-005…D-012, then start W7-01 |
 
-| Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) |
+| Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) · **AWS/Bedrock: [`docs/DEPLOYMENT_AWS.md`](docs/DEPLOYMENT_AWS.md)** |
 
 | Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
 | Baseline | `c00b168 merge: integrate working-ocr Tier 0 and docs into main` |
@@ -271,14 +271,88 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **H-10 evidence:** The first GitHub Actions runs (2026-11-03, after `main` was pushed) failed in the backend job at "Initialize Database Schema": `SettingsError: error parsing value for field "CORS_ORIGINS"`. CI sets `CORS_ORIGINS` comma-separated; pydantic-settings 2.5.2 JSON-decodes `list[str]` env values before `_parse_cors_origins` runs. The existing test passed the value as a kwarg, so it never hit the env path. Fix: `CORS_ORIGINS: list[str] | str` (pydantic-settings tolerates the JSON failure for unions containing `str`; the validator still produces a list). Added `test_cors_origins_env_var_comma_separated` (failed before the fix with the CI error) and `test_cors_origins_env_var_json_list`. `pytest test_csrf_and_config.py` → 25 passed; `ruff check app` → clean. Local replay of the CI backend job on a fresh `saarthi_ci` database with the CI env: `alembic upgrade head` fails (see §6), the `python -m app.seed` fallback succeeds, step 1 (admin/sysadmin/OpenAPI/Sentry) → 15 passed, step 2 (registration/self-service/token types) → 16 passed.
 
+### Wave 7 — Workflow integrity (2/17, W7-07 deferred)
+Source: the workflow review of 2026-12-02 (admission, payment, document pipeline, chat, CI). Stories and done-when criteria are in `docs/plan/waves.md` § Wave 7.
+- [x] W7-01 Full backend suite in CI (pool isolation, Alembic baseline, no seed fallback)
+- [x] W7-02 Enrollment authority (coordinator = screening; admin approval + all required docs VERIFIED)
+- [ ] W7-03 Document mutability guard (verified docs frozen; verify/reject source-state checks; conditional worker write)
+- [ ] W7-04 Admission transition service (allowed map, CAS, stage sync, audit, notify; strip status fields from `UserUpdate`)
+- [ ] W7-05 Application submit endpoint, department derivation, `DOCUMENTS_UPLOADED`/`DOCUMENTS_VERIFIED`, student status card
+- [ ] W7-06 Payment integrity (student row lock, order reuse, over-balance → refund flag, `try_enroll`)
+- [-] W7-07 Razorpay webhook + stale-order reconcile job (deferred: D-013, Razorpay stays in test mode)
+- [ ] W7-08 Remove legacy `/payments/pay` and `/payments/fees`
+- [ ] W7-09 Admin applications status casing (UI uppercase; backend parse + 422)
+- [ ] W7-10 Document worker reliability (`rawText`, one stored shape, atomic claim, retry/backoff, heartbeat, deadline)
+- [ ] W7-11 Tier gating and extraction defects (Tier 1 min fields, raster-only Tier 2, GLM invented values, EXIF, PII prints, Aadhaar-first classifier)
+- [ ] W7-12 Cross-doc validation persisted; `cross_verifier` filters; `/process-ocr` via worker
+- [ ] W7-13 Re-upload duplicate check; task checklist reflects REJECTED; batched sweep
+- [ ] W7-14 Chat safety (conversation ownership, sanitizer, error leakage, escalation dedupe, short transaction)
+- [ ] W7-15 Guided interview fix (graph loop, persisted state, full-graph test)
+- [ ] W7-16 RAG robustness (fail-closed embeddings, safe reset, no failure caching, deactivation, doc-agent statuses)
+- [ ] W7-17 Workflow notifications (review-ready, coordinator decisions, mentor unassign)
+- [ ] W7-18 Real Playwright login fixture + E2E happy path (closes B-002)
+
+> **W7-02 evidence:**
+> - **Tests:** `pytest test_enrollment_authority.py` → 9 passed. Related suites (`test_audit_coverage`, `test_coordinator_department`, `test_document_verification`, `test_payment_integrity`, `test_approval_state_machine`, `test_fee_consolidation`) → 51 passed. Full local suite → 427 passed with `ENABLE_OCR=false`. `ruff check` on changed backend files → clean; `npm run lint` → 0 errors (2 existing warnings); `npm run build` → compiled.
+> - **Bug closed:** a coordinator PATCH `APPROVED` wrote the same `admission_status` as admin approve, and `_can_enroll` needed only one VERIFIED document (`LIMIT 1`). So coordinator approval + one verified photo + full fee enrolled a student with no admin action. `test_coordinator_approval_plus_full_fee_does_not_enroll` covers it.
+> - **Changes:**
+>   - Coordinator `APPROVED`/`REJECTED` now writes the new `users.screening_status`, `screened_by` and `screened_at` (migration `20261202_0017`, idempotent), never `admission_status`, and logs `coordinator.screening_recorded`. Other coordinator statuses are unchanged until W7-04.
+>   - New `services/admission/enrollment_rules.document_gate` (two bounded queries) is shared by admin approve (same 409 messages) and `_can_enroll`: at least one document and **every** uploaded document VERIFIED. `_has_verified_document` is removed.
+>   - Admin list and detail payloads, and `UserRead`, expose `screening_status`.
+>   - Coordinator "Pending Approvals" drops screened students and explains that the decision is a recommendation. The admin detail page shows a "Coordinator: recommended / not recommended" badge.
+> - **Contract updates (not weakened):**
+>   - `test_audit_coverage::test_coordinator_status_and_interviews_audit` now asserts the screening audit action and that `admission_status` is not `APPROVED` (it previously asserted the old behaviour).
+>   - `test_list_applications_query_budget` keeps its exact key-set check, now with `screening_status`.
+> - **Deviation from the backlog wording:** "every required document" means every *uploaded* document, as admin approve already applied. The `REQUIRED_DOCUMENTS` catalogue includes `fee_receipt`, which exists only after payment, so it cannot gate enrollment.
+> - **Data note:** students a coordinator set to `APPROVED` before this change keep that status. No backfill was written because the system is not live; re-check them if any real data exists.
+
+> **W7-01 evidence:**
+> - **CI simulation:** on an empty database with Ollama unreachable, `python -m app.db_bootstrap && python -m app.seed && python -m app.dev_seed`, then `pytest -m "not live" -p no:cacheprovider` → **418 passed, 2 deselected** (414 existing + 6 new). `python test_pymupdf_capability.py` → PASS.
+> - **Local database (migrated path):** fast gates plus job/upload suites → 18 passed; `python -c "import app.main"` → OK; `ruff check app` → clean. `test_db_bootstrap.py` → 6 passed.
+> - **Before this story, CI ran 28 tests (7 files).** One process over the whole suite gave 22 failures, and a fresh database gave a further 20. Causes and fixes:
+>   1. **Rate-limit quota leaked between tests** (every TestClient shares one peer IP, giving 429s). Fixed with an autouse `reset_rate_limits` fixture in `conftest.py` that clears the app limiter's in-memory store and the Redis `saarthi:ratelimit:*` keys. The limiter itself is unchanged and still tested.
+>   2. **`test_rate_limiter.py::test_trusted_proxy_ip_spoofing_prevented` was already failing on its own:** Starlette 0.38's `TestClient` has no `client=` argument. It now sets the peer through `httpx.ASGITransport(client=...)`, with the assertions unchanged.
+>   3. **`test_upload.py` and `test_upload_pdf.py` call a running server on :8000.** They are marked `live` (registered in the new `pytest.ini`) and CI runs `-m "not live"`.
+>   4. **Legacy `payments.status` rows were unreadable.** Migration `0012` defaulted the column to `'success'` (the enum value) while SQLAlchemy stores names (`SUCCESS`), so 7 local rows raised `LookupError` and `GET /payments/payments` returned 500. The new idempotent, type-guarded revision `20261202_0016` upper-cases the values and fixes the default.
+>   5. **`alembic upgrade head` could not build an empty database.** The new `app/db_bootstrap.py` runs `create_all`, stamps `20260805_0010`, then upgrades to head (`0011`+ are idempotent and add `pg_trgm` plus 21 migration-only indexes). On an existing database it is a plain upgrade, and it refuses tables without `alembic_version`. No migration history was edited. `alembic/env.py` accepts a target URL through `config.attributes` so tests can use scratch databases.
+>   6. **`DocumentJob` foreign keys lacked `ON DELETE CASCADE`** (migration `0014` has it), so on a `create_all` database deleting or replacing a document with jobs failed. The model now matches.
+>   7. **Query-budget, caching and dedup suites need the dev personas and volume fixture.** CI now runs `app.dev_seed` (A-42; development only).
+>   8. **Alembic's `fileConfig` disabled existing loggers.** It runs in-process from `init_db` and the bootstrap, which muted the `saarthi.*` loggers (caplog tests failed, and app warnings were lost after startup). It now passes `disable_existing_loggers=False`.
+> - **CI changes:**
+>   - `.github/workflows/ci.yml` runs `db_bootstrap` → `seed` → `dev_seed`, with no `|| python -m app.seed` fallback, then the full suite and the PyMuPDF gate.
+>   - It also triggers on `wave-*` branches and sets `DATABASE_URL_SYNC`.
+> - **Pool isolation:** the asyncpg "another operation is in progress" error did not reproduce in any full single-process run. The existing `reset_engine_pool` fixture covers it.
+> - **Known divergence (in `schema-usage.md`):** on a bootstrapped database, `document_jobs` timestamps are naive (from the model), not `timestamptz` (from `0014`).
+> - **Second CI run (`46834249437`):** 418 passed, then the process segfaulted at exit (139). A document job queued by a test was still running Tier 2 after pytest finished; PaddleOCR downloaded its models and crashed during interpreter teardown. CI now sets `ENABLE_OCR=false` (no OCR models on the runner, and no test needs Paddle output; the full suite passes locally with it).
+> - **First real CI run (`46833467186`):** bootstrap and seeds passed; 415 passed and 3 failed in `test_rate_limiter.py`. Those tests pass `redis_client=None` to mean the in-memory store, but `None` falls back to `app.database.redis_client`, and CI has Redis (its async client was bound to a closed loop). An autouse fixture in that module now pins the global client to `None`; the Redis-path tests still use their explicit `MockRedisZSet`. Local runs never hit this because there is no local Redis.
+
+### Wave 8 — AWS deployment and Amazon Bedrock (0/14)
+Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are blocked by D-005, W8-04 by D-011 and W8-05 by D-007 (§5.4 B-003).
+- [ ] W8-01 LLM provider layer (`ollama` | `bedrock` | `stub`), IAM credentials, refusal/throttle handling, token logging
+- [ ] W8-02 Bedrock Tier 1 extraction (structured outputs) + eval gate (blocked: D-005)
+- [ ] W8-03 Tier 2 = PaddleOCR + regex, no Ollama (blocked: D-005)
+- [ ] W8-04 Grounded chat generation + `/chat/stream` SSE + assistant on Bedrock (blocked: D-011)
+- [ ] W8-05 Titan v2 embeddings + pgvector; remove ChromaDB (blocked: D-007)
+- [ ] W8-06 S3 storage abstraction + presigned downloads + file migration
+- [ ] W8-07 Multi-instance safety (Socket.IO Redis manager, Redis RAG cache, seed lock, separate worker entrypoint)
+- [ ] W8-08 Production containers + `docker-compose.prod.yml` + dev compose model fix
+- [ ] W8-09 Infrastructure as code (VPC, ALB/ACM/WAF, EC2, RDS, Redis, S3, ECR, IAM, alarms)
+- [ ] W8-10 CD pipeline (OIDC → ECR → migrate → deploy → smoke → promote/rollback)
+- [ ] W8-11 Production config and security (Secrets Manager, live Razorpay + webhook, key rotation, WAF, Sentry)
+- [ ] W8-12 Data protection and DR (region, encryption, lifecycle, PITR, restore drill, DPDP checklist)
+- [ ] W8-13 Staging load + cost test, runbook
+- [ ] W8-14 No-domain hosting: Vercel frontend + CloudFront in front of the backend; env-driven `next.config.mjs` rewrite; real client IP for the rate limiter
+
 > Detailed checklists, evidence fields and phase gates for the original PERF tasks are preserved in **§7 Legacy PERF detail**. The ID mapping is in `docs/plan/waves.md` (end table).
 
 ---
 
 ## 3. Next up
 
-1. **Wave Exit Gate & Production Release**: confirm CI is green on `main`, rotate the Razorpay test keys, then tag `optimization-complete`.
-2. Follow-ups (new stories): Aadhaar-first classifier on leaving certificates (§6); real Playwright login fixture (B-002); pytest pooled-connection isolation (§6); Alembic baseline for a fresh database (§6).
+1. **Owner decisions** D-005…D-012 (§5.3): Bedrock tiers and labels, EC2 over Lambda, pgvector, region, models, IaC tool, generative chat. Only W8-02…W8-05 wait on them; Wave 7 can start now.
+2. **Start Wave 7 with W7-01** (full suite in CI). The earlier follow-ups are now stories: Aadhaar-first classifier → W7-11; Playwright fixture (B-002) → W7-18; pytest pool isolation and Alembic baseline → W7-01.
+3. **Tag `optimization-complete`** on the current `main` before W7-01 lands. CI went green on `main` on 2026-11-03 (H-10). Razorpay stays in test mode (D-013); still rotate the leaked test keys.
+4. **Cleanup of 2026-12-02** committed as `H-11` (dead debug scripts and root files) plus a docs commit (stale audits and reports). The five registered source docs (`FEAT`, `BRAIN`, `PIPE`, `AUDIT`, `TODO`) were kept because `docs/source/MANIFEST.md` cites them.
 
 
 
@@ -303,6 +377,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 | 2026-10-23 | P0-14 done-when: baseline "reproduced twice within 10%" | Gate is **exact SQL query counts** (identical on 22/22 endpoints across 5 runs); latency is recorded as two warm runs with their spread. `PERF_LOG.md` treats a p50 change under ~15% or ~2 ms as noise | Two attempts (`-n 10`, `-n 20`) matched only 9/22 and 11/22 p50s within 10%. Noise on the dev laptop (OneDrive, single worker, SQL echo) gave 5–10× outliers with no code change. User approved the re-scope |
 | 2026-10-23 | P0-13 delivered a working probe | P0-14 fixed the probe: 6 non-existent paths, form login against a JSON endpoint, missing mentor/coordinator/sysadmin roles, no `all-documents`/`mentor/stats` coverage, plus a `--suite-pause` option for the limiter | The baseline could not be captured otherwise. A route-resolution test now guards the suite definitions |
 | 2026-10-23 | PLAN §8.4 query counts 16 / 101 / 501 / 1+N+1 | Measured 17 / 102 / 477 / 103 (N=100) | Code is authoritative. The targets (≤3/≤4/≤3/≤3) are unchanged |
+| 2026-12-02 | The programme ends with Hardening (`PLAN §11`); A-34 means no cloud-provider work | Added Programme 2: Wave 7 (18 workflow-integrity stories from the 2026-12-02 review) and Wave 8 (13 AWS + Bedrock stories). New assumptions A-43…A-48; A-34 superseded; ADR-08/ADR-09 proposed for supersession | The review found enrollment, payment and document-integrity defects that break hard rules 2, 4, 5 and 6. The owner chose AWS (EC2) and Amazon Bedrock for OCR and chat |
 | 2026-11-03 | Hardening ends at H-08; every commit is `<ID>: <title>` | Added H-09 for the admission-assistant/regex/session-chat work; `3881172` (two-tier assistant) landed without a story ID and is left as is | The work was done after the H-08 sign-off and had no backlog row; rewriting history on a local branch was not worth the risk |
 
 ---
@@ -341,12 +416,22 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 | D-002 | 2026-10-22 | Docs-only work lands on `working-ocr`; code work waits for D-001 | Avoid mixing this scaffold with in-flight OCR changes |
 | D-003 | 2026-10-22 | Phase 0 includes security/correctness before any PERF task | Three escalation paths and payment bypass are live |
 | D-004 | 2026-10-22 | Code, `ROUTES`, `SCHEMA` are authoritative over `docs/source/` | Source pack is stale in 15+ places (F-F57) |
+| D-005 | 2026-12-02 | **Proposed (owner sign-off needed):** Tier 1 becomes one Claude call on Bedrock (label `Claude (Bedrock)`); Tier 2 becomes PaddleOCR + regex (label `PaddleOCR + regex`). Tier order and the key-casing mapping rule are unchanged. Amend CLAUDE.md hard rule 3 in the W8-02 commit | Owner plans Bedrock for image OCR. One call replaces 3 Ollama steps and the separate classifier. Switch-over requires the W8-02 eval gate |
+| D-006 | 2026-12-02 | **Proposed:** deploy on EC2 (containers behind an ALB), not Lambda | Socket.IO, the in-process worker and lifespan loops, PaddleOCR image size and ~30 s gateway timeouts make Lambda a rewrite (`DEPLOYMENT_AWS.md` §2) |
+| D-007 | 2026-12-02 | **Proposed:** pgvector on RDS replaces embedded ChromaDB; Bedrock Titan Text Embeddings V2 | One fewer stateful store; fixes multi-instance RAG and the startup reset risk |
+| D-008 | 2026-12-02 | **Open:** region. Default `ap-south-1` if the chosen Bedrock models are offered there; any other region needs explicit owner approval for DPDP | Aadhaar and marksheet images are sent for extraction |
+| D-009 | 2026-12-02 | **Open:** Bedrock models. Default Claude Opus 5.5 for OCR and chat (low effort); Sonnet 5.5 or Haiku 5.5 are cheaper options, decided by measurement on the eval sets | Model IDs are settings, so switching is configuration only |
+| D-010 | 2026-12-02 | **Open:** IaC tool, Terraform or AWS CDK (Python) | Either works; CDK fits a Python team |
+| D-012 | 2026-12-02 | **Approved by owner (2026-12-02), Vercel free (Hobby) plan:** while there is no domain, the frontend runs on Vercel (`*.vercel.app`) and the backend sits behind CloudFront (`*.cloudfront.net`); move to a domain later as a config change | Free HTTPS on both sides with WebSocket support; Bearer-token auth needs no cookies, so the split hosts work (`DEPLOYMENT_AWS.md` §3.1) |
+| D-013 | 2026-12-02 | **Approved by owner:** Razorpay stays in test (trial) mode; it is not the main product. W7-07 (webhook + reconcile) is deferred; the live-key and live-webhook steps are dropped from W8-11. W7-06 stays because enrollment logic depends on captured fees | Owner: "razorpay is trial, not needed" |
+| D-011 | 2026-12-02 | **Proposed:** generative chat grounded only in retrieved entries, with SSE streaming; the "not found" fallback stays; routing stays deterministic. Supersedes ADR-08/ADR-09 | Owner plans a Bedrock chatbot; grounding plus the fallback keep hallucination risk low |
 
 ### 5.4 Blockers
 
 | ID | Blocked story | Description | Unblock condition |
 |---|---|---|---|
-| B-002 | Browser E2E (not in any story) | `frontend/tests/onboarding.spec.js` still injects a fake token; there is no valid login/storage-state fixture. H-05 signed off the role matrix without it | Build a real login fixture in a new story |
+| B-003 | W8-02, W8-03, W8-04, W8-05 | Need owner decisions D-005 (tiers and labels; amends hard rule 3), D-011 (generative chat) and D-007 (pgvector) | Owner approves the decision in §5.3; for D-005 the W8-02 eval gate must also pass before Bedrock becomes the production default |
+| B-002 | Browser E2E (now W7-18) | `frontend/tests/onboarding.spec.js` still injects a fake token; there is no valid login/storage-state fixture. H-05 signed off the role matrix without it | Build a real login fixture in a new story |
 
 **B-001 resolved 2026-10-23:** D-001 applied; `git status` is clean on `perf/optimization`, and `main` contains the merged OCR/docs work at `c00b168`.
 
@@ -355,7 +440,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 ## 6. Known issues / notes for the next session
 
 - **Branch state:** `perf/optimization` was merged into `main` and both were pushed to `origin` on 2026-11-03. `working-ocr` and `working-ocr-+-Regex` are fully contained in `main`. `project-docs-template/` is a separate nested git repo and is ignored locally.
-- **Alembic cannot build a fresh database:** `alembic upgrade head` on an empty DB fails with `relation "users" does not exist` because the early revisions assume `create_all` tables. CI relies on the `|| python -m app.seed` fallback. Needs a baseline revision (new story).
+- **Fresh databases (W7-01):** build them with `python -m app.db_bootstrap`, not `alembic upgrade head` (the early revisions assume `create_all` tables). Every new revision must be idempotent, because on a fresh DB it runs on top of `create_all`; see `docs/plan/schema-usage.md` §2.
 - **Razorpay keys:** the exposed test keys are still in git history and the local `.env`; rotate them before release.
 - **Do not trust the prose docs.** `AGENTS` claims a register allowlist and double-submit CSRF; both are false. `BRAIN`/`AUDIT`/`TODO` are months stale. See `docs/analysis/F_platform_data_testing.md` §8.
 - **Role escalation paths are closed:** `/auth/register` is allowlisted (P0-02), `PATCH /users/me` is allowlisted (P0-03), and role changes now go only through the system-admin service (P0-04). Keep all three regression suites.
@@ -366,7 +451,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - **Two-step verification is a hard rule:** mentor accept leaves status untouched; only admin verify sets `VERIFIED`. Extraction never auto-verifies.
 - **Document access is policy-checked:** general `/documents/{id}` and `/file` allow the owner or admin/system admin; mentors use `/mentor/students/{student_id}/documents/{doc_id}/file` and must be assigned; coordinators have no direct document route.
 - **Seeds:** `app.seed` creates admin + student; `app.dev_seed` (dev only) adds mentor/coordinator/sysadmin personas and the 500-student volume fixture. Volume documents are metadata-only, so their file routes return 404.
-- **Pytest isolation:** running several Phase 0 suites in **one** pytest process fails with `asyncpg InterfaceError: another operation is in progress`. The cause is pooled connections reused across per-test event loops; it starts in `test_registration_roles.py` and reproduces without the P0-14 files. Every suite passes in its own process. **Still open:** no `NullPool` or session-scoped loop exists yet; CI (H-01) groups only suites that pass together. Run large combinations one file per process.
+- **Pytest isolation (W7-01):** the whole suite now runs in one process: `pytest -m "not live"` (418 tests on a fresh seeded DB). The autouse `reset_rate_limits` fixture stops 429s leaking between tests. The old asyncpg "another operation is in progress" error did not reproduce in full runs; if it returns, start with `reset_engine_pool` in `conftest.py`. Tests marked `live` need a server on :8000. Some tests also write `docs/perf/w5-07-chat-benchmark.json`; discard that change after a local run.
 - **Rate limiter vs probes:** the limiter is Redis-backed (in-memory fallback) and only trusts `X-Forwarded-For` from `TRUSTED_PROXIES` (W2-07). Use `perf_probe.py --suite-pause 61` for `--suite all`.
 - **Health:** `/health/live` does no I/O; `/health/ready` and `/health` probe dependencies with timeouts and return `degraded`, never 500. The Redis probe fails fast (W1-06).
 - **Dossier assistant slots (2026-10-26):** the dashboard "Nationality" card is bound to `country`. `_resolve_active_slot` fills the asked slot from a bare answer (nationality/country, guardian name, guardian phone) and stops it leaking into `full_name`/`phone`. Regression: `test_admission_assistant_two_tier.py::TestActiveSlotResolution`.
@@ -374,7 +459,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 - **Assistant chat history is per session (2026-10-26):** `frontend/lib/session-chat.js` keeps the dossier, AI-assistant and admission transcripts in `sessionStorage` (per user + scope, last 100 messages). They are wiped on logout, on forced session expiry in `lib/api.js`, and when the tab closes. Nothing is stored server-side.
 - **Nested routes 404 in dev (2026-10-26):** every two-level route (`/system-admin/users`, `/admin/*` …) returned 404 from a long-running `next dev` while `next build` listed all 44 routes. The Turbopack dev cache (`.next/dev/cache`, 4.5 GB, July) was stale. Fix: stop dev, delete `frontend/.next/dev`, restart.
 - **Windows/OneDrive:** the Next.js watcher misses brand-new files; touch the file or restart `npm run dev`. Case-insensitive paths mean `TRACKER.md` and `tracker.md` are one file.
-- **Tests:** 94 `backend/test_*.py` files (pytest suites plus legacy standalone scripts), a frontend route-map guard (`npm run check:routes`), benchmark/load scripts, and 1 Playwright spec that injects a fake token and is not a valid E2E (B-002). CI runs in `.github/workflows/ci.yml` (H-01).
+- **Workflow review (2026-12-02):** found that CI runs only 28 of 414 backend tests; a coordinator `APPROVED` counts as admin approval for enrollment; verified documents can be edited or reversed; there is no Razorpay webhook; job extractions save empty `ocr_text`; Tier 1 accepts all-null results; the guided interview always hits the recursion limit; an Ollama-down boot can wipe the vector index; chat conversations have no ownership check. Each item is a Wave 7 story.
+- **Tests:** 70 `backend/test_*.py` files after the 2026-12-02 cleanup (pytest suites plus legacy standalone scripts; 24 dead debug scripts removed), a frontend route-map guard (`npm run check:routes`), benchmark/load scripts, and 1 Playwright spec that injects a fake token and is not a valid E2E (B-002). CI runs in `.github/workflows/ci.yml` (H-01).
 - **OCR fixtures:** all 5 in `backend/test pdf/` are scans; Tier 0 never fires on them. Use a born-digital PDF to test Tier 0.
 - **RAG:** `nomic-embed-text` only; chat models are rejected by Ollama embeddings. First embed ~11 s; the model is warmed in the background at startup (W5-05). Retrieval failures are logged and reported under `rag_retrieval` in `/chat/health` (W5-02).
 - **18 router modules**, not 17: `payments` + `payment` are separate. 150 operations total.

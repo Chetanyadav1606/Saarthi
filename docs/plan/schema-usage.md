@@ -67,6 +67,10 @@ How each of the **42 screens** maps onto the **22 tables**, which data is read v
 | `fee_payments.idempotency_key` | nullable unique column | Payment replay protection | P0-06 |
 | `pg_trgm` GIN on `users.full_name`, `users.email` | index | Admin search | W2-08 |
 | `audit_logs(created_at)`, `(actor_id, created_at)` | indexes | Audit page/export | W2-08 |
+| `users.screening_status`, `users.screened_by` (FK users, `ON DELETE SET NULL`), `users.screened_at` (migration `0017`) | new nullable columns | Coordinator approve/reject is a screening recommendation, not an admission status; enrollment requires admin approval (A-18/A-23) | W7-02 |
+| `payments.status` (migration `0016`) | data fix: legacy lowercase values (`success`, `failed`) upper-cased to the enum names; default `'SUCCESS'`. Acts only when the column is the VARCHAR from `0012` | Rows from before `0012` failed to load (`LookupError`), so `GET /payments/payments` returned 500 | W7-01 |
+
+**Building an empty database (W7-01).** Run `python -m app.db_bootstrap`. The early revisions (`0001`–`0010`) assume tables that `create_all` made, so plain `alembic upgrade head` cannot build an empty DB. The bootstrap therefore runs `create_all`, stamps `20260805_0010`, then upgrades to head. Revisions `0011`+ are idempotent and add the `pg_trgm` extension plus the composite/trigram indexes that only migrations define. On an existing DB the bootstrap is a plain `alembic upgrade head`. **Every new revision must stay idempotent (`IF NOT EXISTS`, type-guarded data fixes), because on a fresh DB it runs on top of `create_all`.** Known divergence: on a bootstrapped DB, `document_jobs` timestamps are `timestamp without time zone` (the model) rather than `timestamptz` (migration `0014`), because `create_all` creates the table before `0014` runs.
 
 **Not added in this phase:** document version history, per-field provenance, immutable application snapshots, notification preferences, institutions/tenants, a separate department table, and `documents.progress`/`stage` (the job table owns progress). These are explicit gaps in §4, not accidental omissions.
 

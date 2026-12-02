@@ -31,6 +31,7 @@ from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
 from app.schemas.document import DocumentRead, StudentDocumentSummary
+from app.services.admission.enrollment_rules import document_gate
 from app.services.core.audit_service import audit_service
 
 from app.services.core.cache_service import cache_service
@@ -254,6 +255,7 @@ async def list_applications(
             "phone": student.phone,
             "role": student.role,
             "admission_status": student.admission_status,
+            "screening_status": student.screening_status,  # coordinator recommendation (W7-02)
             "stage": student.stage,
             "created_at": student.created_at.isoformat() if student.created_at else None,
             "program_choice": program_choice,
@@ -314,6 +316,8 @@ async def get_application_detail(
             "avatar_url": student.avatar_url,
             "role": student.role,
             "admission_status": student.admission_status,
+            "screening_status": student.screening_status,  # coordinator recommendation (W7-02)
+            "screened_at": student.screened_at.isoformat() if student.screened_at else None,
             "stage": student.stage,
             "mentor_id": str(student.mentor_id) if student.mentor_id else None,
             "created_at": student.created_at.isoformat() if student.created_at else None,
@@ -403,22 +407,11 @@ async def approve_application(
     if student.admission_status == AdmissionStatus.REJECTED:
         raise HTTPException(status_code=409, detail="Cannot approve a rejected application")
 
-    # Precondition 3: Documents must exist and all uploaded documents must be VERIFIED
-    docs = (
-        await session.execute(
-            select(Document).where(Document.user_id == user_id)
-        )
-    ).scalars().all()
-    if not docs:
-        raise HTTPException(status_code=409, detail="Cannot approve: No documents uploaded")
-
-    unverified = [d for d in docs if d.status != DocumentStatus.VERIFIED]
-    if unverified:
-        names = ", ".join(d.document_type or d.original_filename for d in unverified[:3])
-        raise HTTPException(
-            status_code=409,
-            detail=f"Cannot approve: Documents not verified ({names})",
-        )
+    # Precondition 3: documents exist and every uploaded document is VERIFIED.
+    # The same gate guards enrollment (payment_service._can_enroll), W7-02.
+    gate = await document_gate(session, user_id)
+    if not gate.ok:
+        raise HTTPException(status_code=409, detail=f"Cannot approve: {gate.reason}")
 
     previous_status = student.admission_status
     student.admission_status = AdmissionStatus.APPROVED

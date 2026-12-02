@@ -17,13 +17,18 @@ from app.config import get_settings
 
 config = context.config
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep loggers that already exist (the app's saarthi.* loggers): alembic runs
+    # in-process from init_db and app.db_bootstrap, and the fileConfig default
+    # (disable_existing_loggers=True) would silently mute them.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 target_metadata = SQLModel.metadata
 
 
 def get_url() -> str:
-    return get_settings().DATABASE_URL_SYNC
+    # app.db_bootstrap (and its tests) can target another database by setting
+    # config.attributes["database_url"]; the CLI uses DATABASE_URL_SYNC.
+    return config.attributes.get("database_url") or get_settings().DATABASE_URL_SYNC
 
 
 def run_migrations_offline() -> None:

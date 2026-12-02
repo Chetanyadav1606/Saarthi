@@ -5,10 +5,12 @@ on:
     branches:
       - main
       - perf/optimization
+      - "wave-*"
   pull_request:
     branches:
       - main
       - perf/optimization
+      - "wave-*"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,6 +48,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+asyncpg://postgres:root@localhost:5432/saarthi
+      DATABASE_URL_SYNC: postgresql://postgres:root@localhost:5432/saarthi
       REDIS_URL: redis://localhost:6379/0
       APP_ENV: development
       JWT_SECRET_KEY: saarthi-ci-test-secret-key-at-least-32-chars-long
@@ -54,6 +57,10 @@ jobs:
       OLLAMA_MODEL: nomic-embed-text
       EMBEDDING_MODEL_NAME: nomic-embed-text
       PROTOCOL_BUFFERS_PYTHON_IMPLEMENTATION: python
+      # No OCR models on the runner. A document job queued by a test can still be
+      # running Tier 2 when pytest exits; loading PaddleOCR then segfaults during
+      # interpreter teardown (exit 139). OCR suites use fixtures and do not need it.
+      ENABLE_OCR: "false"
 
     steps:
       - name: Check out repository
@@ -77,20 +84,29 @@ jobs:
           cd backend
           ruff check app
 
-      - name: Initialize Database Schema (Alembic & Seed)
+      # W7-01: no `|| python -m app.seed` fallback. A failing migration fails CI.
+      # db_bootstrap builds an empty DB (create_all + stamp baseline + upgrade head)
+      # or upgrades a migrated one; the seeds then add tasks, RBAC and accounts.
+      - name: Initialize Database Schema (Alembic bootstrap, then seed)
         run: |
           cd backend
-          alembic upgrade head || python -m app.seed
+          python -m app.db_bootstrap
+          python -m app.seed
+          # Dev personas (mentor/coordinator/sysadmin) and the volume fixture that the
+          # query-budget, caching and dedup suites rely on (A-42; development only).
+          python -m app.dev_seed
 
-      - name: Run OpenAPI Smoke & Fast Gates Pytest
+      - name: Run full backend test suite
+        # Every pytest suite in one process (W7-01). Tests marked `live` need a
+        # running server on localhost:8000 and are excluded here.
         run: |
           cd backend
-          pytest test_admin_router.py test_sysadmin_router.py test_openapi_smoke.py test_sentry_and_logging.py -v
+          pytest -m "not live" -p no:cacheprovider -q
 
-      - name: Run Security Regression Pytest Suite
+      - name: PyMuPDF text-layer capability gate
         run: |
           cd backend
-          pytest test_registration_roles.py test_self_service_profile.py test_token_types.py -v
+          python test_pymupdf_capability.py
 
   frontend:
     name: Frontend Lint, Routes & Build

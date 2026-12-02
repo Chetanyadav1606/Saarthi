@@ -197,7 +197,7 @@ Every API operation in the product, grouped by router. **148 router operations +
 | GET | `/coordinator/dashboard` | SCR-22 | coordinator | All students today; no department scope (W6-01); concurrent session use (W6-01) |
 | GET | `/coordinator/students` | SCR-23 | coordinator | Status filter only; no department filter yet |
 | GET | `/coordinator/students/{student_id}` | SCR-23, SCR-24 | coordinator | Any student today; scoped in W6-01 |
-| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Blocks `DOCUMENTS_VERIFIED`/`ENROLLED` with 403 (P0-08); `APPROVED`/`REJECTED` remain screening actions |
+| PATCH | `/coordinator/students/{student_id}/status` | SCR-24 | coordinator | Blocks `DOCUMENTS_VERIFIED`/`ENROLLED` with 403 (P0-08). **W7-02:** `APPROVED`/`REJECTED` write `users.screening_status`/`screened_by`/`screened_at` only, never `admission_status`; audit `coordinator.screening_recorded`; response adds `screening_status` and `admission_status` |
 | GET | `/coordinator/interviews` | SCR-25 | coordinator | All interviews |
 | POST | `/coordinator/interviews` | SCR-25 | coordinator | String date/time; no conflict check; no notification (W6-04) |
 | PATCH | `/coordinator/interviews/{interview_id}/status` | SCR-25 | coordinator | `scheduled/pending/completed/cancelled` |
@@ -209,9 +209,9 @@ Every API operation in the product, grouped by router. **148 router operations +
 | GET | `/admin/dashboard` | SCR-27 | admin | 16 queries → ≤3 (W2-01) |
 | GET | `/admin/dashboard/refresh` | SCR-27 | admin | Bypasses cache; same aggregate |
 | GET | `/admin/export` | SCR-32 | admin | Full-student CSV; unbounded; audit in P0-12 |
-| GET | `/admin/applications` | SCR-28 | admin | 1+2N → ≤4 (W2-02); `ILIKE` search indexed W2-08 |
-| GET | `/admin/applications/{user_id}` | SCR-29 | admin | Application + documents + student |
-| POST | `/admin/applications/{user_id}/approve` | SCR-29 | admin | Preconditions + audit (P0-12/W6-02) |
+| GET | `/admin/applications` | SCR-28 | admin | 1+2N → ≤4 (W2-02); `ILIKE` search indexed W2-08; rows include `screening_status` (W7-02) |
+| GET | `/admin/applications/{user_id}` | SCR-29 | admin | Application + documents + student; student block includes `screening_status`, `screened_at` (W7-02) |
+| POST | `/admin/applications/{user_id}/approve` | SCR-29 | admin | Preconditions + audit (P0-12/W6-02); document gate shared with enrollment via `enrollment_rules.document_gate` (W7-02) |
 | POST | `/admin/applications/{user_id}/reject` | SCR-29 | admin | Reason + audit |
 | POST | `/admin/applications/{user_id}/request-reupload` | SCR-29 | admin | Per-document rejection in W6-03 |
 | POST | `/admin/applications/{user_id}/resolve-discrepancy` | SCR-29 | admin | Field allowlist + audit (W6-02) |

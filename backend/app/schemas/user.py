@@ -117,6 +117,9 @@ class UserRead(BaseModel):
     department: Optional[str] = None
     stage: OnboardingStage
     admission_status: AdmissionStatus = AdmissionStatus.NOT_APPLIED
+    screening_status: Optional[str] = None
+    screened_by: Optional[uuid.UUID] = None
+    screened_at: Optional[datetime] = None
     mentor_id: Optional[uuid.UUID] = None
     is_system_admin: bool = False
     fee_quota: Optional[str] = None

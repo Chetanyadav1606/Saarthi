@@ -139,6 +139,16 @@ function ApplicationDetailContent() {
                   {application.pipeline_percent}% complete
                 </Badge>
               )}
+              {student.screening_status && (
+                // W7-02: the coordinator's recommendation; admin approval is still required.
+                <Badge
+                  variant="outline"
+                  title="Department coordinator's screening recommendation. Final approval is yours."
+                  className={student.screening_status === 'REJECTED' ? 'text-destructive border-destructive/30' : 'text-emerald-700 dark:text-emerald-400 border-emerald-500/30'}
+                >
+                  Coordinator: {student.screening_status === 'REJECTED' ? 'not recommended' : 'recommended'}
+                </Badge>
+              )}
             </div>
           </div>
         </div>

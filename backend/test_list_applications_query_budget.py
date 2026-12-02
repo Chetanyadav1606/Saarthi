@@ -55,7 +55,7 @@ async def test_list_applications_query_budget(client, admin_headers):
         item = data[0]
         expected_fields = {
             "id", "full_name", "email", "phone", "role",
-            "admission_status", "stage", "created_at",
+            "admission_status", "screening_status", "stage", "created_at",  # screening: W7-02
             "program_choice", "pipeline_percent", "document_count", "mentor_id"
         }
         assert set(item.keys()) == expected_fields
