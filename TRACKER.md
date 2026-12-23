@@ -271,7 +271,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **H-10 evidence:** The first GitHub Actions runs (2026-11-03, after `main` was pushed) failed in the backend job at "Initialize Database Schema": `SettingsError: error parsing value for field "CORS_ORIGINS"`. CI sets `CORS_ORIGINS` comma-separated; pydantic-settings 2.5.2 JSON-decodes `list[str]` env values before `_parse_cors_origins` runs. The existing test passed the value as a kwarg, so it never hit the env path. Fix: `CORS_ORIGINS: list[str] | str` (pydantic-settings tolerates the JSON failure for unions containing `str`; the validator still produces a list). Added `test_cors_origins_env_var_comma_separated` (failed before the fix with the CI error) and `test_cors_origins_env_var_json_list`. `pytest test_csrf_and_config.py` → 25 passed; `ruff check app` → clean. Local replay of the CI backend job on a fresh `saarthi_ci` database with the CI env: `alembic upgrade head` fails (see §6), the `python -m app.seed` fallback succeeds, step 1 (admin/sysadmin/OpenAPI/Sentry) → 15 passed, step 2 (registration/self-service/token types) → 16 passed.
 
-### Wave 7 — Workflow integrity (2/17, W7-07 deferred)
+### Wave 7 — Workflow integrity (3/17, W7-07 deferred)
 Source: the workflow review of 2026-12-02 (admission, payment, document pipeline, chat, CI). Stories and done-when criteria are in `docs/plan/waves.md` § Wave 7.
 - [x] W7-01 Full backend suite in CI (pool isolation, Alembic baseline, no seed fallback)
 - [x] W7-02 Enrollment authority (coordinator = screening; admin approval + all required docs VERIFIED)
@@ -280,7 +280,7 @@ Source: the workflow review of 2026-12-02 (admission, payment, document pipeline
 - [ ] W7-05 Application submit endpoint, department derivation, `DOCUMENTS_UPLOADED`/`DOCUMENTS_VERIFIED`, student status card
 - [ ] W7-06 Payment integrity (student row lock, order reuse, over-balance → refund flag, `try_enroll`)
 - [-] W7-07 Razorpay webhook + stale-order reconcile job (deferred: D-013, Razorpay stays in test mode)
-- [ ] W7-08 Remove legacy `/payments/pay` and `/payments/fees`
+- [x] W7-08 Remove legacy `/payments/pay` and `/payments/fees`
 - [ ] W7-09 Admin applications status casing (UI uppercase; backend parse + 422)
 - [ ] W7-10 Document worker reliability (`rawText`, one stored shape, atomic claim, retry/backoff, heartbeat, deadline)
 - [ ] W7-11 Tier gating and extraction defects (Tier 1 min fields, raster-only Tier 2, GLM invented values, EXIF, PII prints, Aadhaar-first classifier)

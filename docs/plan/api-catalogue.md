@@ -1,6 +1,6 @@
 # Saarthi — API catalogue
 
-Every API operation in the product, grouped by router. **133 operations**, checked against the running OpenAPI schema on 2026-12-23. The older snapshot in `docs/source/MANIFEST.md` (150) predates W9-02, which removed 25 duplicate or unused operations.
+Every API operation in the product, grouped by router. **131 operations**, checked against the running OpenAPI schema on 2026-12-23. The older snapshot in `docs/source/MANIFEST.md` (150) predates W9-02 and W7-08, which removed 27 duplicate or unused operations.
 
 - Paths are relative to `/api/v1` unless marked otherwise.
 - `Screen` uses the IDs from `docs/analysis/A_product_scope.md` (`SCR-01`…`SCR-42`).
@@ -130,12 +130,10 @@ The stateless `/merge` route had no caller. `POST /admission/auto-fill` maps ext
 | GET | `/payment/receipt/{identifier}` | SCR-11 | auth | Printable HTML receipt; owner/admin |
 | GET | `/payment/receipt/{identifier}/pdf` | SCR-11 | auth | PDF receipt; owner/admin |
 
-## 11. Payments (legacy) — `/payments` (5) — deprecated
+## 11. Payments (legacy) — `/payments` (3) — deprecated
 
 | Method | Path | Screen | Guard | Notes |
 |---|---|---|---|---|
-| GET | `/payments/fees` | SCR-11 | auth | Mock fee status in **paise**; legacy A-19 |
-| POST | `/payments/pay` | SCR-11 | auth | Always succeeds; 409 duplicate; enrolls directly |
 | GET | `/payments/payments` | SCR-11 | auth | Mock history |
 | GET | `/payments/receipts/{payment_id}` | SCR-11 | auth | Mock receipt |
 | GET | `/payments/receipts/{payment_id}/pdf` | SCR-11 | auth | ReportLab PDF; removed with the surface |
@@ -260,4 +258,4 @@ Every `/roles/*` operation repeated a `/sysadmin/*` one. Use `/sysadmin/roles` a
 | POST | `/chat/direct` | debug | A-26 | Not in the product contract |
 | GET | `/chat` (`stream:true`) | removed | W5-06 | No fake SSE; one JSON response |
 
-**Count check:** the section counts add up to **133**. If a code change adds/removes an operation, update this table and the count in the same commit (`TRACKER.md` §5).
+**Count check:** the section counts add up to **131**. If a code change adds/removes an operation, update this table and the count in the same commit (`TRACKER.md` §5).

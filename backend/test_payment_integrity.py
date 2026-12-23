@@ -552,7 +552,7 @@ def test_service_does_not_ship_hardcoded_gateway_keys(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_legacy_mock_admission_cannot_enroll_without_demo(client, user_factory):
+async def test_legacy_mock_payment_is_gone_and_cannot_enroll(client, user_factory):
     account = await user_factory()
 
     response = await client.post(
@@ -561,8 +561,10 @@ async def test_legacy_mock_admission_cannot_enroll_without_demo(client, user_fac
         json={"fee_type": "admission"},
     )
 
-    assert response.status_code == 403, response.text
+    assert response.status_code in (404, 405), response.text
     async with async_session() as session:
+        user = await session.get(User, uuid.UUID(account["id"]))
+        assert user.admission_status != AdmissionStatus.ENROLLED
         count = await session.execute(
             select(func.count(Payment.id)).where(
                 Payment.user_id == uuid.UUID(account["id"])

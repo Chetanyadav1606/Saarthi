@@ -12,12 +12,6 @@ from app.models.payment import PaymentStatus
 
 # ─── Legacy Payment Schemas ───────────────────────────────────────
 
-class PayRequest(BaseModel):
-    """Pay a fee. semester is required for hostel/mess, must be None for admission."""
-    fee_type: str
-    semester: Optional[str] = None
-
-
 class PaymentRead(BaseModel):
     """A single payment record."""
     id: uuid.UUID
@@ -32,29 +26,6 @@ class PaymentRead(BaseModel):
 
     class Config:
         from_attributes = True
-
-
-class PaidEntry(BaseModel):
-    """A paid installment of a fee type (semester + payment info)."""
-    semester: Optional[str] = None
-    payment_id: uuid.UUID
-    amount: int = Field(..., description="Amount in rupees")
-    receipt_number: Optional[str] = None
-    paid_at: Optional[datetime] = None
-
-
-class FeeTypeStatus(BaseModel):
-    """Fee status for one fee type for the current student."""
-    fee_type: str
-    label: str
-    amount: int = Field(..., description="Amount in rupees")
-    semester_based: bool
-    paid_entries: List[PaidEntry] = Field(default_factory=list)
-    paid: bool = False
-
-
-class FeeStatusResponse(BaseModel):
-    fee_types: List[FeeTypeStatus]
 
 
 class PaymentHistoryResponse(BaseModel):
