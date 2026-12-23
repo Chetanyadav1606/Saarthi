@@ -152,7 +152,7 @@ All new DDL uses `IF NOT EXISTS` and a matching Alembic revision (`A-36`).
 | Onboarding templates | 12 (10 mandatory) | Keep; tests assert counts |
 | User tasks | Assigned to the seeded student | Re-assign idempotently by email |
 | Knowledge | 75 (30 FAQs + 45 admission) | Keep; Chroma must match |
-| Documents | None seeded; 5 scan fixtures in `backend/test pdf/` | Add born-digital fixture for Tier 0 |
+| Documents | None seeded; 5 made-up scans from `tests/quantitative/sample_docs.py` | Add born-digital fixture for Tier 0 |
 | Tickets/interviews/messages | None | Volume fixture for query budgets |
 | Departments | Not modelled | Assign seeded coordinator a department after W6-01 |
 | Fee data | Constants in `fee_catalog` | Seed no payments; tests create their own |

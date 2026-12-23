@@ -273,6 +273,7 @@ Tag `wave-8-complete` / `v2.0-aws`.
 | W9-01 | Commit writes that were already flushed when the request ends | API/DB | `database.get_session` | Rule 6 | S | A form save, an auto-fill and an assistant answer survive the request; regression tests fail on the old code |
 | W9-02 | Remove duplicate and unused operations; add the list filters the merged screens need | API/TEST | `/merge`, `/roles/*`, `/users`, `/admin`, `/documents`, `/admission`, `/mentor` | Rules 2, 4, 6 | M | One operation per job; catalogue equals OpenAPI; no frontend caller of a removed route |
 | W9-03 | Redesign every screen: teal and marigold theme, light and dark, short grouped menu per role, Ctrl+K search; merge nine screens into others | UI | `frontend/` | A-14; frozen two-step verification | L | Every role can finish its main tasks on desktop and phone; old links redirect; build, lint and route check pass |
+| W9-04 | Generate the OCR sample documents instead of bundling PDFs | TEST | `backend/tests/quantitative/sample_docs.py` | Privacy | S | No bundled PDF in the tree; the PDF capability script passes on generated scans. The OCR benchmark needs Ollama or PaddleOCR and has not been rerun |
 
 **Exit:** full backend suite, build, lint and route check green; click-through of all five roles.
 
