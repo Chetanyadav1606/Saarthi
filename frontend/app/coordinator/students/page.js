@@ -1,146 +1,109 @@
 'use client'
 
-import { useState, useEffect, Suspense } from 'react'
-import { useSearchParams } from 'next/navigation'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
+import { Suspense, useCallback, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Check, X } from 'lucide-react'
 import AppShell from '@/components/AppShell'
-import { withCoordinatorRoute } from '@/lib/protected-route'
+import {
+  EmptyState, ErrorState, FilterTabs, ListSkeleton, LoadMore, PageHeader, SearchField, StatusBadge,
+} from '@/components/shared'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useToast } from '@/components/ui/Toast'
 import { coordinator as coordinatorApi } from '@/lib/api'
+import { withCoordinatorRoute } from '@/lib/protected-route'
+import { needsScreening } from '@/lib/screening'
+import { statusInfo } from '@/lib/status'
+import { usePaged } from '@/lib/use-paged'
 
-function getAdmissionStatus(s) {
-  return (s.admission_status || s.status || '').toString().toUpperCase()
+const VIEWS = [
+  { value: 'screen', label: 'To screen' },
+  { value: 'all', label: 'All' },
+  ...['APPROVED', 'ENROLLED', 'REJECTED'].map((value) => ({ value, label: statusInfo(value).label })),
+]
+
+function StudentsPage() {
+  return <AppShell><Suspense fallback={<ListSkeleton />}><Students /></Suspense></AppShell>
 }
 
-function CoordinatorStudents() {
-  return (
-    <AppShell>
-      <Suspense fallback={<div className="p-8 text-center text-sm text-muted-foreground">Loading department students...</div>}>
-        <CoordinatorStudentsContent />
-      </Suspense>
-    </AppShell>
-  )
-}
+function Students() {
+  const router = useRouter()
+  const view = useSearchParams().get('view') || 'screen'
+  const status = view === 'screen' || view === 'all' ? null : view
+  const [search, setSearch] = useState('')
+  const [busy, setBusy] = useState(null)
+  const { addToast } = useToast()
+  const list = usePaged(useCallback((page) => coordinatorApi.students(status, page), [status]))
 
-function CoordinatorStudentsContent() {
-  const searchParams = useSearchParams()
-  const [students, setStudents] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
+  const q = search.trim().toLowerCase()
+  const shown = list.items
+    .filter((s) => view !== 'screen' || needsScreening(s))
+    .filter((s) => !q || `${s.full_name} ${s.email}`.toLowerCase().includes(q))
 
-  useEffect(() => {
-    async function load() {
-      try {
-        // Guardrail: normalize the `status` query param to the backend's
-        // UPPERCASE enum; backend 422s on unknown values with a clear message.
-        const rawFilter = searchParams.get('status')
-        const statusFilter = rawFilter ? rawFilter.toUpperCase() : null
-        const data = await coordinatorApi.students(statusFilter)
-        setStudents(Array.isArray(data) ? data : [])
-      } catch (e) {
-        console.error(e)
-        setError(e.message || 'Failed to load students')
-      } finally {
-        setLoading(false)
-      }
+  const decide = async (student, decision) => {
+    setBusy(student.id)
+    try {
+      const res = await coordinatorApi.updateStudentStatus(student.id, decision)
+      list.setItems((items) => items.map((s) => s.id === student.id
+        ? { ...s, screening_status: res?.screening_status ?? decision, admission_status: res?.admission_status ?? s.admission_status }
+        : s))
+      addToast(`${student.full_name || student.email} ${decision === 'APPROVED' ? 'recommended' : 'not recommended'}`, 'success')
+    } catch (e) {
+      addToast(e.message || 'Could not save your decision', 'error')
+    } finally {
+      setBusy(null)
     }
-    load()
-  }, [searchParams])
-
-  const statusMap = {
-    APPLIED: 'warning',
-    DOCUMENTS_UPLOADED: 'warning',
-    DOCUMENTS_VERIFIED: 'default',
-    APPROVED: 'success',
-    REJECTED: 'destructive',
-    ENROLLED: 'info',
-    NOT_APPLIED: 'secondary',
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-border/60">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-foreground">
-            Department Candidate Registry
-          </h1>
-          <p className="text-sm text-muted-foreground font-sans">
-            Allocated candidate cohort, Centralized Admission Process (CAP) status, and lifecycle progression
-          </p>
-        </div>
-        <Badge variant="secondary" className="font-mono text-xs px-3 py-1 self-start sm:self-auto">
-          {students.length} Candidates Enlisted
-        </Badge>
+    <>
+      <PageHeader title="Students" description="Screen new applications and follow everyone in your department. Your decision is a recommendation; an admin gives final approval." />
+      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <FilterTabs label="Show" value={view} options={VIEWS} onChange={(v) => router.replace(`/coordinator/students?view=${v}`, { scroll: false })} />
+        <SearchField label="Search this list" value={search} onChange={setSearch} />
       </div>
 
-      <Card className="border-border shadow-xs">
-        <CardHeader className="pb-3 border-b border-border/50">
-          <CardTitle className="text-base font-display font-semibold">Cohort Roster</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-border bg-muted/40">
-                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Candidate Identity</th>
-                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Email Contact</th>
-                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Department Branch</th>
-                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">CAP Status</th>
-                  <th className="text-left py-3 px-4 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Progression Stage</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading && (
-                  <tr>
-                    <td colSpan={5} className="py-6 px-4">
-                      <div className="space-y-3">
-                        <Skeleton className="h-6 w-full" />
-                        <Skeleton className="h-6 w-full" />
-                        <Skeleton className="h-6 w-full" />
-                      </div>
-                    </td>
-                  </tr>
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
+      {list.loading && !list.items.length && <ListSkeleton />}
+      {!list.loading && !list.error && !shown.length && !list.more && (
+        q ? <EmptyState title="No students match">Check the spelling, or clear the search.</EmptyState>
+          : view === 'screen' ? <EmptyState title="Nothing to screen">New applications will appear here once students upload documents.</EmptyState>
+          : <EmptyState title="No students here yet" />
+      )}
+
+      {(shown.length > 0 || list.more) && (
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          <ul className="divide-y divide-border">
+            {shown.map((s) => (
+              <li key={s.id} className="flex flex-col gap-3 px-4 py-3 md:flex-row md:items-center md:px-5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{s.full_name || s.email}</p>
+                  <p className="truncate text-sm text-muted-foreground">{s.email}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusBadge status={s.admission_status} />
+                  {s.screening_status && (
+                    <Badge variant="outline">You {s.screening_status === 'REJECTED' ? 'did not recommend' : 'recommended'}</Badge>
+                  )}
+                </div>
+                {needsScreening(s) && (
+                  <div className="flex gap-2">
+                    <Button size="sm" className="h-10 flex-1 md:h-9" disabled={busy === s.id} onClick={() => decide(s, 'APPROVED')} aria-label={`Recommend ${s.full_name || s.email}`}>
+                      <Check className="mr-1.5 h-4 w-4" /> Recommend
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-10 flex-1 md:h-9" disabled={busy === s.id} onClick={() => decide(s, 'REJECTED')} aria-label={`Do not recommend ${s.full_name || s.email}`}>
+                      <X className="mr-1.5 h-4 w-4" /> Decline
+                    </Button>
+                  </div>
                 )}
-                {error && (
-                  <tr>
-                    <td colSpan={5} className="py-8 text-center text-xs text-destructive">{error}</td>
-                  </tr>
-                )}
-                {!loading && !error && students.map((s) => {
-                  const st = getAdmissionStatus(s)
-                  return (
-                  <tr key={s.id} className="border-b border-border/40 hover:bg-accent/40 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-3">
-                        <div className="h-8 w-8 rounded-xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary font-bold font-mono text-xs">
-                          {(s.full_name || s.email || '?')[0].toUpperCase()}
-                        </div>
-                        <span className="text-xs font-semibold text-foreground">{s.full_name || s.email}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs font-mono text-muted-foreground">{s.email}</td>
-                    <td className="py-3 px-4 text-xs font-medium text-foreground">{s.department || 'General Technology'}</td>
-                    <td className="py-3 px-4">
-                      <Badge variant={statusMap[st] || 'secondary'} className="text-[10px] capitalize">{st ? st.replace(/_/g, ' ').toLowerCase() : '-'}</Badge>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-muted-foreground capitalize">{s.stage || 'Dossier Review'}</td>
-                  </tr>
-                  )
-                })}
-                {!loading && !error && students.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="py-12 text-center text-xs text-muted-foreground">No candidate records found for this department filter</td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+              </li>
+            ))}
+          </ul>
+          <LoadMore list={list} />
+        </div>
+      )}
+    </>
   )
 }
 
-export default withCoordinatorRoute(CoordinatorStudents)
+export default withCoordinatorRoute(StudentsPage)

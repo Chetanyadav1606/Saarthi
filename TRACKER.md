@@ -347,15 +347,17 @@ Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are 
 
 ---
 
-### Wave 9 — UI redesign and consolidation (2/3)
+### Wave 9 — UI redesign and consolidation (3/3)
 Stories and done-when criteria are in `docs/plan/waves.md` § Wave 9.
 - [x] W9-01 Commit writes that were already flushed when the request ends
 - [x] W9-02 Remove duplicate and unused API operations; add list filters
-- [ ] W9-03 Redesign every screen; merge nine screens into others
+- [x] W9-03 Redesign every screen; merge nine screens into others
 
 > **W9-01 evidence:** `test_flushed_writes_are_saved.py` fails on the old code and passes now. `get_session` committed only unflushed changes, so a student's form save, auto-fill and assistant answers were dropped.
 
 > **W9-02 evidence:** 25 operations removed, no caller left in the frontend. `GET /admission/verify/{student_id}` went too: any mentor or coordinator could read any student. Auto-fill now masks Aadhaar. `/documents/{id}/process-ocr` stays as the documented debug route.
+
+> **W9-03 evidence:** `npm run build`, `lint` and `check:routes` pass. Click-through of all five roles and captures of 34 screens (desktop dark, phone light) show no overflow. Backend suite: 434 passed; `test_document_load.py` missed its 1 s p95 upload limit on the busy dev laptop, on the original code as well (4 of 4 runs each).
 
 ---
 

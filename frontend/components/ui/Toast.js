@@ -38,21 +38,21 @@ export function ToastProvider({ children }) {
 
 function ToastItem({ toast, onDismiss }) {
   const icons = {
-    success: <CheckCircle size={18} className="text-emerald-400" />,
-    error: <AlertCircle size={18} className="text-red-400" />,
-    info: <Info size={18} className="text-indigo-400" />,
+    success: <CheckCircle size={18} className="text-success" />,
+    error: <AlertCircle size={18} className="text-destructive" />,
+    info: <Info size={18} className="text-primary" />,
   }
 
   const borders = {
-    success: 'border-emerald-500/30',
-    error: 'border-red-500/30',
-    info: 'border-indigo-500/30',
+    success: 'border-success/30',
+    error: 'border-destructive/30',
+    info: 'border-primary/30',
   }
 
   const bg = {
-    success: 'bg-emerald-500/10',
-    error: 'bg-red-500/10',
-    info: 'bg-indigo-500/10',
+    success: 'bg-success/10',
+    error: 'bg-destructive/10',
+    info: 'bg-primary/10',
   }
 
   const hasAction = typeof toast.onClick === 'function'

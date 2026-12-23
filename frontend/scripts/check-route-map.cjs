@@ -10,7 +10,7 @@ const path = require('path')
 
 const root = path.resolve(__dirname, '..')
 const rolesPath = path.join(root, 'lib', 'roles.js')
-const sidebarPath = path.join(root, 'components', 'Sidebar.js')
+const sidebarPath = path.join(root, 'lib', 'nav.js')
 const guardPath = path.join(root, 'lib', 'protected-route.js')
 const appDir = path.join(root, 'app')
 
@@ -31,18 +31,17 @@ const ROLE_WRAPPERS = {
 }
 
 const ROLE_PREFIXES = {
-  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/tickets'],
+  student: ['/dashboard', '/admission', '/chat', '/tasks', '/payment', '/tickets'],
   admin: ['/admin'],
   mentor: ['/mentor'],
   department_coordinator: ['/coordinator'],
   system_admin: ['/system-admin'],
 }
 
-const SHARED_ROUTES = new Set(['/messages', '/profile', '/settings'])
+const SHARED_ROUTES = new Set(['/messages', '/profile'])
 const SHARED_ROUTE_ROLES = {
   '/messages': ['student', 'admin', 'mentor'],
   '/profile': ROLE_ORDER,
-  '/settings': ROLE_ORDER,
 }
 
 const failures = []
@@ -69,13 +68,13 @@ function parseRoleRoutes(source) {
 }
 
 function parseNavConfig(source) {
-  const block = source.match(/const NAV_CONFIG = \{([\s\S]*?)\n\}\n\nconst roleColors/)
-  if (!block) throw new Error('Could not find NAV_CONFIG in components/Sidebar.js')
+  const block = source.match(/const NAV_CONFIG = \{([\s\S]*?)\n\}\n/)
+  if (!block) throw new Error('Could not find NAV_CONFIG in lib/nav.js')
 
   const nav = {}
   for (const role of ROLE_ORDER) {
     const roleBlock = block[1].match(
-      new RegExp(`\\n  ${role}: \\{([\\s\\S]*?)\\n  \\},`)
+      new RegExp(`\\n  ${role}: \\[([\\s\\S]*?)\\n  \\],`)
     )
     if (!roleBlock) continue
     nav[role] = [...roleBlock[1].matchAll(/href:\s*'([^']+)'/g)].map((m) => m[1])

@@ -18,28 +18,12 @@ export const ROLE_LABELS = {
   system_admin: 'System Admin',
 }
 
-export const ROLE_DESCRIPTIONS = {
-  student: 'Admission applicant & student portal user',
-  admin: 'Admission operations manager',
-  mentor: 'Faculty mentor for student guidance',
-  department_coordinator: 'Department-level admission coordinator',
-  system_admin: 'Enterprise platform administrator',
-}
-
-export const ROLE_COLORS = {
-  student: { bg: 'bg-indigo-100 dark:bg-indigo-900/30', text: 'text-indigo-700 dark:text-indigo-400', dot: 'bg-indigo-500', badge: 'indigo', hex: '#6366f1' },
-  admin: { bg: 'bg-blue-100 dark:bg-blue-900/30', text: 'text-blue-700 dark:text-blue-400', dot: 'bg-blue-500', badge: 'blue', hex: '#3b82f6' },
-  mentor: { bg: 'bg-amber-100 dark:bg-amber-900/30', text: 'text-amber-700 dark:text-amber-400', dot: 'bg-amber-500', badge: 'amber', hex: '#f59e0b' },
-  department_coordinator: { bg: 'bg-emerald-100 dark:bg-emerald-900/30', text: 'text-emerald-700 dark:text-emerald-400', dot: 'bg-emerald-500', badge: 'emerald', hex: '#10b981' },
-  system_admin: { bg: 'bg-rose-100 dark:bg-rose-900/30', text: 'text-rose-700 dark:text-rose-400', dot: 'bg-rose-500', badge: 'rose', hex: '#f43f5e' },
-}
-
 export const ROLE_ROUTES = {
-  student: ['/dashboard', '/admission', '/chat', '/tasks', '/documents', '/payment', '/messages', '/tickets', '/profile', '/settings'],
-  admin: ['/admin', '/admin/applications', '/admin/students', '/admin/documents', '/admin/knowledge', '/admin/analytics', '/admin/mentors', '/admin/tickets', '/messages', '/profile', '/settings'],
-  mentor: ['/mentor', '/mentor/students', '/mentor/schedule', '/mentor/notes', '/mentor/tickets', '/messages', '/profile', '/settings'],
-  department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/applications', '/coordinator/reports', '/coordinator/interviews', '/profile', '/settings'],
-  system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/permissions', '/system-admin/settings', '/system-admin/audit', '/system-admin/monitoring', '/profile', '/settings'],
+  student: ['/dashboard', '/admission', '/chat', '/tasks', '/payment', '/messages', '/tickets', '/profile'],
+  admin: ['/admin', '/admin/applications', '/admin/documents', '/admin/knowledge', '/admin/mentors', '/admin/tickets', '/messages', '/profile'],
+  mentor: ['/mentor', '/mentor/students', '/mentor/notes', '/mentor/tickets', '/messages', '/profile'],
+  department_coordinator: ['/coordinator', '/coordinator/students', '/coordinator/interviews', '/profile'],
+  system_admin: ['/system-admin', '/system-admin/users', '/system-admin/roles', '/system-admin/settings', '/system-admin/audit', '/profile'],
 }
 
 export function isRouteAuthorized(role, pathname) {
@@ -62,7 +46,7 @@ export const ROLE_PERMISSIONS = {
   ],
   mentor: [
     'view_mentor_dashboard', 'view_assigned_students', 'add_mentor_notes',
-    'view_student_progress', 'schedule_meetings', 'communicate_with_students',
+    'view_student_progress', 'communicate_with_students',
     'communicate_with_admins',
   ],
   department_coordinator: [
@@ -73,6 +57,6 @@ export const ROLE_PERMISSIONS = {
   system_admin: [
     'full_access', 'manage_users', 'manage_roles', 'manage_permissions',
     'view_audit_logs', 'manage_system_config', 'monitor_infrastructure',
-    'manage_backups', 'view_security_logs',
+    'view_security_logs',
   ],
 }

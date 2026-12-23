@@ -160,6 +160,7 @@ export const CACHE_KEYS = {
   coordinatorStudents: (status = '') => `/coordinator/students${status ? `?status=${encodeURIComponent(status)}` : ''}`,
   conversations: '/messages/conversations',
   unreadMessagesCount: '/messages/unread-count',
+  verificationQueueCount: '/admin/verification-queue-count',
   notifications: (params = {}) => {
     const q = new URLSearchParams()
     if (params.page) q.set('page', params.page)
@@ -221,11 +222,13 @@ export const tasks = {
   progress: () => api.get('/tasks/my-progress'),
 }
 
+const ticketPage = ({ skip = 0, limit = 50 } = {}) => new URLSearchParams({ offset: skip, limit })
+
 export const tickets = {
   create: (data) => api.post('/tickets/', data),
-  myTickets: () => api.get('/tickets/my-tickets'),
-  listAll: () => api.get('/tickets'),
-  myAssigned: () => api.get('/tickets/assigned-to-me'),
+  myTickets: (page) => api.get(`/tickets/my-tickets?${ticketPage(page)}`),
+  listAll: (page) => api.get(`/tickets/?${ticketPage(page)}`),
+  myAssigned: (page) => api.get(`/tickets/assigned-to-me?${ticketPage(page)}`),
   update: (id, data) => api.patch(`/tickets/${id}`, data),
   remove: (id) => api.delete(`/tickets/${id}`),
 }
@@ -281,16 +284,13 @@ export const documents = {
   listMine: () => api.get('/documents/my-documents'),
   upload: (formData) => uploadMultipart('/documents/upload', formData),
   checklist: () => api.get('/documents/checklist'),
-  processOCR: (docId) => api.post(`/documents/${docId}/process-ocr`),
   startExtraction: (documentIds = null) =>
     api.post('/documents/start-extraction', documentIds ? { document_ids: documentIds } : {}),
   changeType: (docId, documentType) =>
     api.patch(`/documents/${docId}/change-type`, { document_type: documentType }),
-  generateProfile: () => api.post('/documents/generate-profile'),
   getDocument: (docId) => api.get(`/documents/${docId}`),
   viewFileBlob: (docId) => getBlob(`/documents/${docId}/file`),
   deleteDocument: (docId) => api.delete(`/documents/${docId}`),
-  updateFields: (docId, fields) => api.patch(`/documents/${docId}/fields`, { fields }),
   clearAll: () => api.delete('/documents/clear'),
 }
 
@@ -300,17 +300,19 @@ export const admission = {
   assistantChat: (message, last_question = null, active_slot = null) =>
     api.post('/admission/assistant/chat', { message, last_question, active_slot }),
   autoFill: () => api.post('/admission/auto-fill'),
-  applyProfile: (profile) => api.post('/admission/apply-profile', { profile }),
   verify: () => api.post('/admission/verify'),
-  verifyStudent: (studentId) => api.get(`/admission/verify/${studentId}`),
 }
 
 export const knowledge = {
-  list: (category = null) => {
-    const params = category ? `?category=${category}` : ''
-    return api.get(`/knowledge/entries${params}`)
+  list: (category = null, { skip = 0, limit = 50 } = {}) => {
+    const q = new URLSearchParams({ active_only: false, offset: skip, limit })
+    if (category) q.set('category', category)
+    return api.get(`/knowledge/entries?${q}`)
   },
   create: (data) => api.post('/knowledge/entries', data),
+  update: (id, data) => api.patch(`/knowledge/entries/${id}`, data),
+  toggle: (id) => api.patch(`/knowledge/entries/${id}/toggle`, {}),
+  remove: (id) => api.delete(`/knowledge/entries/${id}`),
   ingestDefaults: () => api.post('/knowledge/ingest-defaults'),
   stats: () => api.get('/knowledge/stats'),
 }
@@ -323,6 +325,9 @@ export const admin = {
     const q = new URLSearchParams()
     if (params.status) q.set('status', params.status)
     if (params.search) q.set('search', params.search)
+    if (params.unassigned) q.set('unassigned', 'true')
+    if (params.skip) q.set('skip', params.skip)
+    if (params.limit) q.set('limit', params.limit)
     const qs = q.toString()
     return api.get(`/admin/applications${qs ? `?${qs}` : ''}`)
   },
@@ -331,19 +336,10 @@ export const admin = {
   rejectApplication: (userId) => api.post(`/admin/applications/${userId}/reject`),
   requestReupload: (userId, data) => api.post(`/admin/applications/${userId}/request-reupload`, data || {}),
   updateUser: (userId, data) => api.patch(`/admin/users/${userId}`, data),
-  listUsers: (params = {}) => {
-    const q = new URLSearchParams()
-    if (params.role) q.set('role', params.role)
-    const qs = q.toString()
-    return api.get(`/admin/users${qs ? `?${qs}` : ''}`)
-  },
   studentDocuments: (userId) => api.get(`/admin/users/${userId}/documents`),
-  allDocuments: (status) => {
-    const q = status ? `?status=${status}` : ''
-    return api.get(`/admin/all-documents${q}`)
-  },
-  viewDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/file`),
-  downloadDocumentBlob: (docId) => getBlob(`/admin/documents/${docId}/download`),
+  allDocuments: ({ status, skip = 0, limit = 50 }) =>
+    api.get(`/admin/all-documents?${new URLSearchParams({ status, skip, limit })}`),
+  viewDocumentBlob: (docId) => getBlob(`/documents/${docId}/file`),
   exportBlob: () => getBlob('/admin/export'),
   verifyDocument: (docId, status, rejectionReason) =>
     api.patch(`/documents/${docId}/verify`, { status, rejection_reason: rejectionReason }),
@@ -352,8 +348,7 @@ export const admin = {
   autoAllotTickets: () => api.post('/admin/tickets/auto-allot'),
   verificationQueueCount: () => api.get('/admin/verification-queue-count'),
   analytics: () => api.get('/admin/analytics'),
-  documentSummary: () => api.get('/admin/students/document-summary'),
-  listMentors: () => api.get('/admin/mentors'),
+  listMentors: ({ skip = 0, limit = 50 } = {}) => api.get(`/admin/mentors?${new URLSearchParams({ offset: skip, limit })}`),
   assignMentor: (studentId, mentorId) =>
     api.post(`/admin/users/${studentId}/assign-mentor?mentor_id=${mentorId}`),
   listTickets: (status = null) =>
@@ -371,7 +366,7 @@ export const messages = {
   getConversations: () => api.get('/messages/conversations'),
   getConversation: (conversationId, page = 1, pageSize = 50) =>
     api.get(`/messages/conversations/${conversationId}?page=${page}&page_size=${pageSize}`),
-  send: (receiverId, content) => api.post('/messages/', { receiver_id: receiverId, content }),
+  send: (receiverId, content) => api.post('/messages', { receiver_id: receiverId, content }),
   sendBatch: (content) => api.post('/messages/mentor/batch', { content }),
   markRead: (conversationId) => api.patch(`/messages/conversations/${conversationId}/read`),
   getUnreadCount: () => api.get('/messages/unread-count'),
@@ -389,7 +384,7 @@ export const mentor = {
     api.patch(`/mentor/students/${studentId}/documents/${docId}/verify`, body),
   viewStudentDocumentBlob: (studentId, docId) =>
     getBlob(`/mentor/students/${studentId}/documents/${docId}/file`),
-  notes: () => api.get('/mentor/notes'),
+  notes: ({ skip = 0, limit = 50 } = {}) => api.get(`/mentor/notes?${new URLSearchParams({ offset: skip, limit })}`),
   addNote: (studentId, note) => api.post(`/mentor/students/${studentId}/notes`, note),
   studentNotes: (studentId) => api.get(`/mentor/students/${studentId}/notes`),
   studentTasks: (studentId) => api.get(`/mentor/students/${studentId}/tasks`),
@@ -397,13 +392,14 @@ export const mentor = {
 
 export const coordinator = {
   dashboard: () => api.get('/coordinator/dashboard'),
-  students: (status = null) => {
-    const q = status ? `?status=${encodeURIComponent(status)}` : ''
-    return api.get(`/coordinator/students${q}`)
+  students: (status = null, { skip = 0, limit = 50 } = {}) => {
+    const q = new URLSearchParams({ skip, limit })
+    if (status) q.set('status', status)
+    return api.get(`/coordinator/students?${q}`)
   },
   updateStudentStatus: (studentId, status) =>
     api.patch(`/coordinator/students/${studentId}/status`, { status }),
-  interviews: () => api.get('/coordinator/interviews'),
+  interviews: ({ skip = 0, limit = 50 } = {}) => api.get(`/coordinator/interviews?${new URLSearchParams({ offset: skip, limit })}`),
   createInterview: (data) => api.post('/coordinator/interviews', data),
   updateInterviewStatus: (interviewId, status) =>
     api.patch(`/coordinator/interviews/${interviewId}/status`, { status }),
@@ -413,23 +409,20 @@ export const systemHealth = () => api.get('/health')
 
 export const sysadmin = {
   dashboard: () => api.get('/sysadmin/dashboard'),
-  users: (role = null) => api.get(`/sysadmin/users${role ? `?role=${role}` : ''}`),
+  users: ({ role, search, skip = 0, limit = 50 } = {}) => {
+    const q = new URLSearchParams({ skip, limit })
+    if (role) q.set('role', role)
+    if (search) q.set('search', search)
+    return api.get(`/sysadmin/users?${q}`)
+  },
   updateUser: (userId, data) => api.patch(`/sysadmin/users/${userId}`, data),
   setUserRole: (userId, roleName) =>
     api.post(`/sysadmin/users/${userId}/role?role_name=${roleName}`, {}),
   deleteUser: (userId) => api.delete(`/sysadmin/users/${userId}`),
   roles: () => api.get('/sysadmin/roles'),
   seedRbac: () => api.post('/sysadmin/roles/seed', {}),
-  audit: () => api.get('/sysadmin/audit'),
+  audit: ({ skip = 0, limit = 50 } = {}) => api.get(`/sysadmin/audit?${new URLSearchParams({ skip, limit })}`),
   config: () => api.get('/sysadmin/config'),
-}
-
-export const rbac = {
-  roles: () => api.get('/roles/'),
-  permissions: () => api.get('/roles/permissions'),
-  seed: () => api.post('/roles/seed', {}),
-  assign: (userId, roleName) => api.post(`/roles/users/${userId}/assign?role_name=${roleName}`, {}),
-  userRoles: (userId) => api.get(`/roles/users/${userId}`),
 }
 
 export const notifications = {

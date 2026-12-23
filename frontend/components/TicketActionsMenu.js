@@ -1,53 +1,33 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import * as Menu from '@radix-ui/react-dropdown-menu'
 import { MoreVertical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
-export default function TicketActionsMenu({ items }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
+export default function TicketActionsMenu({ items, label = 'Ticket actions' }) {
+  if (!items.length) return null
   return (
-    <div className="relative inline-block text-left" ref={ref}>
-      <Button
-        size="icon-sm"
-        variant="ghost"
-        onClick={() => setOpen(!open)}
-        aria-label="Ticket actions"
-        aria-expanded={open}
-      >
-        <MoreVertical className="w-4 h-4" />
-      </Button>
-      {open && (
-        <div className="absolute right-0 z-40 mt-1 w-48 rounded-xl border border-border bg-popover text-popover-foreground shadow-elevated p-1.5">
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        <Button size="icon-lg" variant="ghost" aria-label={label}><MoreVertical className="h-4 w-4" /></Button>
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" sideOffset={4} className="z-50 min-w-[200px] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-elevated">
           {items.map((item) => (
-            <button
+            <Menu.Item
               key={item.label}
-              onClick={() => {
-                setOpen(false)
-                item.onClick?.()
-              }}
-              className={`flex w-full items-center gap-2.5 px-2.5 py-2 text-xs text-left rounded-lg transition-all ${
-                item.danger
-                  ? 'text-red-600 hover:bg-red-50 dark:hover:bg-red-500/10'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent'
-              }`}
+              onSelect={item.onClick}
+              className={cn(
+                'flex min-h-[40px] cursor-pointer select-none items-center rounded-lg px-3 outline-none data-[highlighted]:bg-accent',
+                item.danger && 'text-destructive data-[highlighted]:bg-destructive/10'
+              )}
             >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
+              {item.label}
+            </Menu.Item>
           ))}
-        </div>
-      )}
-    </div>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }

@@ -1,65 +1,51 @@
 'use client'
 
 import { useState } from 'react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { Loader2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Textarea } from '@/components/ui/textarea'
 import { useToast } from '@/components/ui/Toast'
 import { messages as messagesApi } from '@/lib/api'
 
-export default function MessageUserDialog({ open, onOpenChange, receiverId, receiverName }) {
+/** Writes to one person, or, with `everyone`, to all of a mentor's students. */
+export default function MessageUserDialog({ open, onOpenChange, receiverId, receiverName, everyone }) {
   const { addToast } = useToast()
   const [content, setContent] = useState('')
   const [sending, setSending] = useState(false)
+  const name = everyone ? 'all your students' : receiverName || 'this person'
 
-  async function handleSend() {
-    if (!receiverId || !content.trim()) return
+  const send = async (e) => {
+    e.preventDefault()
+    if (!content.trim()) return
     setSending(true)
     try {
-      await messagesApi.send(receiverId, content.trim())
-      addToast({
-        title: 'Message sent',
-        message: `Your message was sent to ${receiverName || 'the user'}.`,
-        type: 'success',
-      })
+      if (everyone) await messagesApi.sendBatch(content.trim())
+      else await messagesApi.send(receiverId, content.trim())
+      addToast(`Message sent to ${name}.`, 'success')
       setContent('')
       onOpenChange(false)
-    } catch (e) {
-      addToast({ title: 'Failed to send message', message: e.message || 'Something went wrong', type: 'error' })
+    } catch (err) {
+      addToast(`Your message was not sent. ${err.message || ''}`, 'error')
     } finally {
       setSending(false)
     }
   }
 
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        if (!o) setContent('')
-        onOpenChange(o)
-      }}
-    >
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Message {receiverName || 'User'}</DialogTitle>
+          <DialogTitle>Message {name}</DialogTitle>
+          <DialogDescription>{everyone ? 'Each student gets this as a private message.' : 'Replies arrive in Messages.'}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-4 py-4">
-          <label className="text-sm font-medium mb-1 block">Message</label>
-          <Textarea
-            value={content}
-            onChange={(e) => setContent(e.target.value)}
-            placeholder="Type your message..."
-            rows={4}
-          />
-        </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button onClick={handleSend} disabled={sending || !content.trim()}>
-            {sending && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
-            Send
-          </Button>
-        </DialogFooter>
+        <form onSubmit={send} className="space-y-4">
+          <Textarea aria-label="Message" rows={5} className="text-base sm:text-sm" value={content} onChange={(e) => setContent(e.target.value)} />
+          <DialogFooter>
+            <Button type="button" variant="outline" className="h-10" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" className="h-10" disabled={sending || !content.trim()}>{sending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Send</Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

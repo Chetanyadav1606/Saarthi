@@ -1,150 +1,98 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Textarea } from '@/components/ui/textarea'
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { FileText, Plus, Loader2 } from 'lucide-react'
+import { useCallback, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
-import { mentor as mentorApi } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Textarea } from '@/components/ui/textarea'
+import { EmptyState, ErrorState, ListSkeleton, LoadMore, PageHeader, SearchField } from '@/components/shared'
+import { CACHE_KEYS, mentor as mentorApi, useApi } from '@/lib/api'
 import { withMentorRoute } from '@/lib/protected-route'
+import { formatDateTime } from '@/lib/time'
+import { usePaged } from '@/lib/use-paged'
 
-function MentorNotes() {
-  const [notes, setNotes] = useState([])
-  const [students, setStudents] = useState([])
-  const [stats, setStats] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
-  const [selectedStudent, setSelectedStudent] = useState('')
-  const [noteContent, setNoteContent] = useState('')
-  const [submitting, setSubmitting] = useState(false)
-  const [saveError, setSaveError] = useState(null)
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const [notesData, studentsData, statsData] = await Promise.all([
-          mentorApi.notes(),
-          mentorApi.students(),
-          mentorApi.stats(),
-        ])
-        setNotes(notesData || [])
-        setStudents(studentsData || [])
-        setStats(statsData)
-      } catch (e) {
-        console.error('Failed to load data', e)
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
-  }, [])
-
-  async function handleAddNote() {
-    if (!selectedStudent || !noteContent.trim()) return
-    setSubmitting(true)
-    setSaveError(null)
+function AddNote({ onClose, onSaved }) {
+  const { data: students, error: loadError } = useApi(CACHE_KEYS.mentorStudents)
+  const [student, setStudent] = useState('')
+  const [text, setText] = useState('')
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const save = async (e) => {
+    e.preventDefault()
+    if (!student || !text.trim()) return setError('Choose a student and write the note.')
+    setBusy(true)
     try {
-      await mentorApi.addNote(selectedStudent, noteContent.trim())
-      setNoteContent('')
-      setSelectedStudent('')
-      setShowModal(false)
-      setNotes(await mentorApi.notes() || [])
-    } catch (e) {
-      console.error('Failed to add note', e)
-      setSaveError(e.message || 'Failed to save note')
-    } finally {
-      setSubmitting(false)
+      await mentorApi.addNote(student, text.trim())
+      onSaved()
+    } catch (err) {
+      setError(err.message || 'The note was not saved.')
+      setBusy(false)
     }
   }
-
   return (
-    <AppShell>
-      <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Mentoring Notes</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Track student interactions and progress</p>
-        </div>
-        <Button size="sm" onClick={() => setShowModal(true)}><Plus className="w-4 h-4 mr-1" /> Add Note</Button>
-      </div>
-
-      <Dialog open={showModal} onOpenChange={setShowModal}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add Mentor Note</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <div>
-              <label className="text-sm font-medium mb-1 block">Student</label>
-              <Select value={selectedStudent} onValueChange={setSelectedStudent}>
-                <SelectTrigger><SelectValue placeholder="Select a student" /></SelectTrigger>
-                <SelectContent>
-                  {students.map((s) => (
-                    <SelectItem key={s.id} value={s.id}>{s.full_name || s.name} ({s.email})</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <label className="text-sm font-medium mb-1 block">Note</label>
-              <Textarea
-                value={noteContent}
-                onChange={(e) => setNoteContent(e.target.value)}
-                placeholder="Write your note about this student..."
-                rows={4}
-              />
-            </div>
-            {saveError && (
-              <p className="text-sm text-rose-600 dark:text-rose-400">{saveError}</p>
-            )}
+    <Dialog open onOpenChange={(v) => !v && onClose()}>
+      <DialogContent>
+        <DialogHeader><DialogTitle>Add a note</DialogTitle><DialogDescription>Only you can see it.</DialogDescription></DialogHeader>
+        <form onSubmit={save} className="space-y-4">
+          <div className="space-y-1.5">
+            <label htmlFor="note-student" className="font-medium">Student</label>
+            <select id="note-student" className="h-11 w-full rounded-lg border border-input bg-background px-3 text-base sm:text-sm" value={student} onChange={(e) => setStudent(e.target.value)}>
+              <option value="">{students ? 'Choose a student' : loadError ? 'Students could not be loaded' : 'Loading students'}</option>
+              {students?.map((s) => <option key={s.id} value={s.id}>{s.full_name || s.email}</option>)}
+            </select>
           </div>
+          <div className="space-y-1.5">
+            <label htmlFor="note-text" className="font-medium">Note</label>
+            <Textarea id="note-text" rows={4} className="text-base sm:text-sm" value={text} onChange={(e) => setText(e.target.value)} />
+          </div>
+          {error && <p role="alert" className="text-destructive">{error}</p>}
           <DialogFooter>
-            <Button variant="outline" onClick={() => setShowModal(false)}>Cancel</Button>
-            <Button onClick={handleAddNote} disabled={!selectedStudent || !noteContent.trim() || submitting}>
-              {submitting && <Loader2 className="w-4 h-4 mr-1 animate-spin" />}
-              Save Note
-            </Button>
+            <Button type="button" variant="outline" className="h-10" onClick={onClose}>Cancel</Button>
+            <Button type="submit" className="h-10" disabled={busy}>{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save note</Button>
           </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {loading ? (
-        <div className="text-center py-12 text-slate-500">Loading notes...</div>
-      ) : notes.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center">
-            <FileText className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-3" />
-            <p className="text-slate-500">No notes yet. Click &quot;Add Note&quot; to get started.</p>
-          </CardContent>
-        </Card>
-      ) : (
-          <div className="space-y-3">
-            {notes.map((note) => (
-              <Card key={note.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start gap-3">
-                      <FileText className="w-5 h-5 text-indigo-600 dark:text-indigo-400 mt-0.5" />
-                      <div>
-                        <p className="font-medium text-slate-900 dark:text-white">{note.student_name}</p>
-                        <p className="text-xs text-slate-400">{note.student_email}</p>
-                        <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">{note.content}</p>
-                      </div>
-                    </div>
-                    <span className="text-xs text-slate-400">{note.created_at?.slice(0, 10)}</span>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        )}
-      </div>
-    </AppShell>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }
 
-export default withMentorRoute(MentorNotes)
+function Notes() {
+  const list = usePaged(useCallback((page) => mentorApi.notes(page), []))
+  const [search, setSearch] = useState('')
+  const [adding, setAdding] = useState(false)
+  const q = search.trim().toLowerCase()
+  const shown = list.items.filter((n) => !q || `${n.student_name} ${n.content}`.toLowerCase().includes(q))
+  return (
+    <div className="mx-auto max-w-4xl">
+      <PageHeader title="Notes" description="Your private notes about your students."><Button className="h-10" onClick={() => setAdding(true)}>Add note</Button></PageHeader>
+      {list.items.length > 0 && <div className="mb-4"><SearchField label="Search these notes" value={search} onChange={setSearch} /></div>}
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
+      {list.loading && !list.items.length ? <ListSkeleton /> : !list.error && (
+        <div className="rounded-xl border border-border bg-card">
+          {!shown.length ? <EmptyState title={q ? 'No notes match' : 'No notes yet'}>{!q && 'Write down what you agreed with a student so you remember next time.'}</EmptyState> : (
+            <ul className="divide-y divide-border">
+              {shown.map((n) => (
+                <li key={n.id} className="px-4 py-4 sm:px-5">
+                  <div className="flex flex-wrap justify-between gap-x-4">
+                    <p className="font-semibold">{n.student_name}</p>
+                    <p className="text-sm text-muted-foreground">{formatDateTime(n.created_at)}</p>
+                  </div>
+                  <p className="mt-1 max-w-[75ch] whitespace-pre-line break-words">{n.content}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+          <LoadMore list={list} />
+        </div>
+      )}
+      {adding && <AddNote onClose={() => setAdding(false)} onSaved={() => { setAdding(false); list.reload() }} />}
+    </div>
+  )
+}
+
+function NotesPage() {
+  return <AppShell><Notes /></AppShell>
+}
+
+export default withMentorRoute(NotesPage)
