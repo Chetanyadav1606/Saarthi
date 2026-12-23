@@ -24,10 +24,6 @@ from app.schemas.message import (
 from app.schemas.knowledge import (
     KnowledgeEntryCreate, KnowledgeEntryRead, KnowledgeEntryUpdate,
 )
-from app.schemas.merge import (
-    MergeRequest, MergeResponse, MergedField, Conflict, ConflictValue,
-    ExtractedDocument, FieldValue,
-)
 
 __all__ = [
     "UserCreate", "UserRead", "UserUpdate", "SelfServiceUserUpdate",
@@ -43,6 +39,4 @@ __all__ = [
     "MessageSend", "MessageResponse", "ConversationSummary",
     "ConversationDetail", "UnreadCountResponse", "ContactResponse",
     "ParticipantInfo",
-    "MergeRequest", "MergeResponse", "MergedField", "Conflict", "ConflictValue",
-    "ExtractedDocument", "FieldValue",
 ]

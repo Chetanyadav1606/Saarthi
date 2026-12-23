@@ -35,7 +35,7 @@ export function ThemeProvider({ children }) {
     localStorage.setItem(STORAGE_KEY, theme)
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#0f172a' : '#6366f1'
+      theme === 'dark' ? '#0B1518' : '#0E555E'
     )
   }, [theme, mounted])
 

@@ -53,7 +53,7 @@ npx playwright test
 
 ### Backend (`backend/`)
 - **FastAPI** + **SQLModel 0.0.22** (== sqlalchemy 2.0.22, pydantic 2.8.2 — newer break `default_factory`).
-- **17 routers** under `/api/v1`, all async + JWT-protected: admin, admission, auth, chat, coordinator, documents, knowledge, mentor, merge, messages, notifications, payments, roles, sysadmin, tasks, tickets, users.
+- **Routers** under `/api/v1`, all async + JWT-protected: admin, admission, auth, chat, coordinator, documents, knowledge, mentor, messages, notifications, payment, payments, sysadmin, tasks, tickets, users.
 - **LangGraph** (`app/agents/`): 8 nodes — supervisor, greeting, faq, task, admission, admission_verification, escalation, document. `AgentState` TypedDict is 54 fields — update BOTH `state.py` AND `graph.py:run_agent()` initializer (they can drift; the two MUST match).
 - **No LLM in agents** — all deterministic (keyword/regex/DB queries). Ollama used for embeddings (`nomic-embed-text`), document perception & extraction (`glm-ocr:q8_0` + `qwen2.5:1.5b`), and vision OCR fallback (`qwen3-vl:4b`).
 - **Socket.IO** (`/ws`, wired in `main.py` as `socketio.ASGIApp`): token-based auth, rooms per user (`user:{id}`). NOTE: `app` is wrapped — no `.routes` attr; use TestClient/openapi for route checks.
@@ -65,8 +65,7 @@ npx playwright test
 - **Multi-Worker Readiness**: Clustered deployment supported with Gunicorn/Uvicorn, Redis rate limiting, shared cache, and DB leasing (`docs/MULTI_WORKER.md`).
 - **Auth rules**: public `/auth/register` allowlists `{student, mentor, department_coordinator}` only (403 otherwise) + 8–16 char passwords with uppercase, digit, and special char. Admin/system_admin accounts come from seed or `/sysadmin/users/{id}/role`.
 - **Global exception handler** (`main.py`): logs traceback, returns 500 with detail only when `APP_ENV=development`.
-- **Merge endpoint** `POST /api/v1/merge`: stateless, takes per-doc extraction JSONs, returns unified profile.
-- **Profile → application** `POST /api/v1/admission/apply-profile`: fills step-3 profile into `AdmissionApplication` **fill-if-empty only** (never clobbers manual edits); aadhaar masked `XXXX-XXXX-<last4>`.
+- **Extractions → application** `POST /api/v1/admission/auto-fill`: fills `AdmissionApplication` **fill-if-empty only** (never clobbers manual edits); aadhaar masked `XXXX-XXXX-<last4>`.
 - **Startup** (`main.py` lifespan): seeds knowledge base, auto-resets/rebuilds vector store if empty, background warm-up of embedding model.
 
 ### Document Processing & OCR Architecture

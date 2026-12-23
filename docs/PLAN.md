@@ -111,8 +111,8 @@ Every open question from `docs/analysis/` resolves here. Each assumption is a se
 | A-13 | Duplicate detection | Exact SHA-256 dedup stays. Perceptual/cross-user dedup is not wired; `duplicate_detector.py` is either used in Wave 6 or deleted. | C-F13, C-Q6 |
 | A-14 | Route authority | `ROLE_ROUTES` in `frontend/lib/roles.js` is the single source for route access. `AppShell`, `NAV_CONFIG` and per-page wrappers must agree with it; add a test. | A-F10, A-G1, A-Q1 |
 | A-15 | Staff previews | No cross-role previews. A wrapper only admits its own role; staff inspect student data through staff detail pages, not by opening student routes. | A-F10, A-Q2 |
-| A-16 | Permissions page | `/system-admin/permissions` stays a separate read-only matrix page and is added to `ROLE_ROUTES`. | A-Q3 |
-| A-17 | Mentor schedule | `/mentor/schedule` is a labelled placeholder this phase. It is added to `ROLE_ROUTES`; no new backend endpoint. `meetings_scheduled` stays 0 until a meetings model exists. | A-Q4, E-F10 |
+| A-16 | Permissions page | **Superseded by W9-03:** the read-only matrix is part of `/system-admin/roles`. | A-Q3 |
+| A-17 | Mentor schedule | **Superseded by W9-03:** the placeholder page is removed; `/mentor/schedule` redirects to `/mentor`. | A-Q4, E-F10 |
 | A-18 | Review vs approve split | Mentors recommend document outcomes; coordinators screen applications; **admins are the only final approvers and the only actors who set `VERIFIED`**. Coordinators may not set `VERIFIED`/`ENROLLED`. | A-Q5, C-F16, E-F13 |
 | A-19 | Payment surface of record | Razorpay `/api/v1/payment/*` + `FeePayment` is the product of record. `/api/v1/payments/*` + `Payment` is legacy/mock, not used by the student UI, and is removed after its mock UI/tests are retired. | D-F29, D-Q1 |
 | A-20 | Money and order integrity | Money is **rupees** in API/schema payloads; paise only at the Razorpay SDK boundary. The server derives the amount from the fee catalogue; `create-order` rejects mismatches; `verify` checks order ownership, amount, status and signature, is idempotent, and a test-mode bypass is allowed only in development. | D-F30–D-F34, D-Q2 |
@@ -343,11 +343,10 @@ Saarthi/
 | Area | Router(s) | Operations | Notes |
 |---|---|---|---|
 | Auth | `auth` | 8 | register/login/refresh/logout/forgot/reset/google/me |
-| Users | `users` | 5 | `/me`, admin list/get/update; legacy list deprecated |
+| Users | `users` | 1 | `PATCH /users/me` |
 | Tasks | `tasks` | 11 | templates + per-user assignments |
-| Documents | `documents` | 15 | upload, extract, OCR, verify, files, cross-check |
-| Admission | `admission` | 7 | application, auto-fill, apply-profile, verify |
-| Merge | `merge` | 1 | stateless extraction merge |
+| Documents | `documents` | 11 | upload, extract, OCR, verify, files, cross-check |
+| Admission | `admission` | 5 | application, auto-fill, assistant, verify |
 | Tickets | `tickets` | 8 | student/staff queues, stats, auto-allot |
 | Messages | `messages` | 7 | conversations, send, batch, read, contacts |
 | Notifications | `notifications` | 5 | list, unread, read, read-all, announce |
@@ -399,7 +398,7 @@ Saarthi/
 ### 6.5 Business rules (hard rules)
 
 1. **Two-step verification** — mentor accept writes `verification_details.mentor_review` and does not change `status`; only admin verify sets `VERIFIED` (C-F16).
-2. **Fill-if-empty** — `apply-profile` never overwrites a non-empty application field; Aadhaar is masked `XXXX-XXXX-<last4>` (C-F3).
+2. **Fill-if-empty** — `auto-fill` never overwrites a non-empty application field; Aadhaar is masked `XXXX-XXXX-<last4>` (C-F3).
 3. **Exact dedup** — same SHA-256 for the same user returns 409; re-upload of the same type replaces (C-F13/C-F14).
 4. **Tier order** — Tier 0 → Tier 1 → Tier 2; engine labels exact (C-F6–C-F9).
 5. **Casing decides flat→nested** — never value type (C-F10).
@@ -436,8 +435,8 @@ Saarthi/
 
 - `AppShell` is the single auth/RBAC gate; public paths are `/`, `/login`, `/signup`, `/forgot-password`, `/reset-password`.
 - `ROLE_ROUTES` is authoritative (A-14); `NAV_CONFIG` renders from the same map; wrappers are role-exact (A-15).
-- 42 screens are listed in `A-F5`; every screen has an ID used by the API/schema catalogues.
-- `/mentor/schedule` and `/system-admin/permissions` are added to `ROLE_ROUTES`; the schedule is a labelled placeholder (A-16/A-17).
+- 42 screens are listed in `A-F5` (nine were merged or removed in W9-03; see `docs/plan/schema-usage.md`); every screen has an ID used by the API/schema catalogues.
+- `/mentor/schedule` and `/system-admin/permissions` redirect to `/mentor` and `/system-admin/roles` (W9-03).
 
 ### 7.2 Data layer
 

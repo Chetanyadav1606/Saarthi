@@ -75,12 +75,12 @@ async def test_refresh_token_cannot_authenticate_http(client, user):
     user_id = uuid.UUID(user["id"])
     refresh = create_refresh_token(user_id)
 
-    for path in ("/api/v1/users/me", "/api/v1/auth/me"):
+    for path in ("/api/v1/auth/me", "/api/v1/auth/permissions"):
         response = await client.get(path, headers=_auth(refresh))
         assert response.status_code == 401, f"{path}: {response.text}"
 
     access = create_access_token(user_id, UserRole.STUDENT.value)
-    response = await client.get("/api/v1/users/me", headers=_auth(access))
+    response = await client.get("/api/v1/auth/me", headers=_auth(access))
     assert response.status_code == 200, response.text
 
 
@@ -103,7 +103,7 @@ async def test_refresh_endpoint_only_accepts_refresh_tokens(client, user):
     assert accepted.status_code == 200, accepted.text
     new_access = accepted.json()["access_token"]
 
-    me = await client.get("/api/v1/users/me", headers=_auth(new_access))
+    me = await client.get("/api/v1/auth/me", headers=_auth(new_access))
     assert me.status_code == 200, me.text
 
 

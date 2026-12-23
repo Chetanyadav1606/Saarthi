@@ -1,23 +1,11 @@
-import { Card, CardHeader, CardTitle, CardContent, CardDescription } from '@/components/ui/card';
-import { Shield } from 'lucide-react';
+import Link from 'next/link'
 
 export default function ForbiddenPage() {
   return (
-    <div className="flex items-center justify-center min-h-screen bg-background">
-      <Card className="max-w-sm w-full bg-card border-border glass">
-        <CardHeader className="flex flex-col items-center">
-          <Shield className="h-12 w-12 text-destructive" />
-          <CardTitle className="mt-2 text-xl">Access Denied</CardTitle>
-          <CardDescription className="text-center text-muted-foreground">
-            You do not have permission to view this page.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-center">
-          <p className="text-sm text-muted-foreground">
-            Please contact your administrator if you believe this is an error.
-          </p>
-        </CardContent>
-      </Card>
-    </div>
-  );
+    <main className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-background p-6 text-center">
+      <h1 className="text-2xl font-bold">This page is not for your account</h1>
+      <p className="max-w-[45ch] text-muted-foreground">It belongs to a different role. If you think you should see it, ask your college admin.</p>
+      <Link href="/" className="inline-flex min-h-[44px] items-center font-medium text-primary underline-offset-4 hover:underline">Go to your home page</Link>
+    </main>
+  )
 }

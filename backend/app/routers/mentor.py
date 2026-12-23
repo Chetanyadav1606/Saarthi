@@ -37,35 +37,6 @@ async def _get_assigned_student(
     return student
 
 
-@router.get("/dashboard")
-async def mentor_dashboard(
-    current_user: User = Depends(require_mentor),
-    session: AsyncSession = Depends(get_session),
-):
-    """Get mentor dashboard overview with stats and recent activity."""
-    # Caching: TTL 30s per-mentor with invalidation on student assignment & notes (P2.6). Max stale window: 30s.
-    async def _compute_dashboard():
-        students_stmt = select(User).where(
-            User.mentor_id == current_user.id,
-            User.role == UserRole.STUDENT,
-        ).order_by(User.full_name)
-        result = await session.execute(students_stmt)
-        students = result.scalars().all()
-
-        enrolled = sum(1 for s in students if s.admission_status == AdmissionStatus.ENROLLED)
-        pending = sum(1 for s in students if s.admission_status not in (AdmissionStatus.ENROLLED, AdmissionStatus.REJECTED))
-        alerted = sum(1 for s in students if getattr(s, 'stage', '') == 'pre_admission' and s.admission_status == AdmissionStatus.NOT_APPLIED)
-
-        return {
-            "total_students": len(students),
-            "enrolled": enrolled,
-            "pending": pending,
-            "needs_attention": alerted,
-        }
-
-    return await cache_service.get_or_set(f"mentor:dashboard:{current_user.id}", _compute_dashboard, ttl=30)
-
-
 @router.get("/students", response_model=list[UserRead])
 async def list_assigned_students(
     current_user: User = Depends(require_mentor),
@@ -135,7 +106,6 @@ async def remove_assigned_student(
         details={"student_id": str(student_id)},
     )
     await session.commit()
-    await cache_service.delete(f"mentor:dashboard:{current_user.id}")
     await cache_service.delete(f"mentor:stats:{current_user.id}")
     return {"message": "Student removed from your assigned list"}
 
@@ -238,7 +208,7 @@ async def verify_student_document(
             f"Your document '{document.original_filename}' was rejected by "
             f"your mentor {current_user.full_name}.\n{document.rejection_reason}"
         )
-        payload = {"route": "/documents"}
+        payload = {"route": "/admission"}
     else:
         details = dict(document.verification_details or {})
         details["mentor_review"] = {
@@ -262,7 +232,7 @@ async def verify_student_document(
             f"your mentor {current_user.full_name} and recommended for approval. "
             f"Final verification by the admissions team is pending."
         )
-        payload = {"route": "/documents"}
+        payload = {"route": "/admission"}
 
     notice = await notification_service.create(
         session,

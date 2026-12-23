@@ -2,7 +2,7 @@
 Saarthi Load Testing Suite — Locust Scenarios (H-03 / P6.3).
 Simulates realistic student, mentor, admin, and coordinator user traffic
 across the 4 core platform scenarios:
-1. Dashboard: /admin/dashboard, /mentor/dashboard, /coordinator/dashboard (p95 <= 50ms cached, <= 200ms uncached)
+1. Dashboard: /admin/dashboard, /mentor/stats, /coordinator/dashboard (p95 <= 50ms cached, <= 200ms uncached)
 2. Lists: /admin/applications, /admin/all-documents, /mentor/stats, /messages/conversations (p95 <= 200ms)
 3. Upload & Extraction: /documents/upload, /documents/start-extraction (p95 <= 500ms for 202 trigger)
 4. Chat: /chat repeated questions and admissions FAQ queries (p95 <= 50ms cached)
@@ -88,11 +88,7 @@ class MentorUser(HttpUser):
         else:
             self.headers = {}
 
-    @task(3)
-    def test_mentor_dashboard(self):
-        self.client.get("/api/v1/mentor/dashboard", headers=self.headers, name="Mentor Dashboard")
-
-    @task(2)
+    @task(5)
     def test_mentor_stats(self):
         self.client.get("/api/v1/mentor/stats", headers=self.headers, name="Mentor Stats")
 

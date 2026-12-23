@@ -8,7 +8,7 @@ from starlette.requests import Request
 from sqlmodel import SQLModel
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
-from sqlalchemy.orm import sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 from app.config import get_settings
 
 try:
@@ -77,18 +77,45 @@ def _before_cursor_execute(conn, cursor, statement, parameters, context, execute
 event.listen(engine.sync_engine, "before_cursor_execute", _before_cursor_execute)
 
 
+# Set on a session once it has sent writes that are not committed yet. A flush
+# empties session.new/dirty/deleted, so those alone cannot tell.
+_UNCOMMITTED = "uncommitted_writes"
+
+
+@event.listens_for(Session, "after_flush")
+def _mark_flushed(session, _flush_context) -> None:
+    session.info[_UNCOMMITTED] = True
+
+
+@event.listens_for(Session, "do_orm_execute")
+def _mark_bulk_write(state) -> None:
+    if state.is_insert or state.is_update or state.is_delete:
+        state.session.info[_UNCOMMITTED] = True
+
+
+@event.listens_for(Session, "after_commit")
+@event.listens_for(Session, "after_rollback")
+def _clear_mark(session) -> None:
+    session.info.pop(_UNCOMMITTED, None)
+
+
 async def get_session(request: Request = None) -> AsyncSession:
     """Dependency that yields an async database session.
 
     Commits only for mutating operations when the session has pending changes
-    (new, dirty, or deleted objects). Read-only requests (GET/HEAD/OPTIONS/TRACE)
+    (new, dirty, or deleted objects) or writes that were flushed but not yet
+    committed. Read-only requests (GET/HEAD/OPTIONS/TRACE)
     exit without issuing an extra COMMIT query.
     """
     async with async_session() as session:
         try:
             yield session
             is_safe_method = request is not None and request.method in ("GET", "HEAD", "OPTIONS", "TRACE")
-            if not is_safe_method and session.is_active and (session.new or session.dirty or session.deleted):
+            has_writes = (
+                session.new or session.dirty or session.deleted
+                or session.info.get(_UNCOMMITTED) is True
+            )
+            if not is_safe_method and session.is_active and has_writes:
                 await session.commit()
         except Exception:
             await session.rollback()

@@ -5,13 +5,13 @@
 
 | | |
 |---|---|
-| Last updated | 2026-12-02 |
+| Last updated | 2026-12-23 |
 | Current phase | **Hardening complete (H-01–H-10). Programme 2 planned: Wave 7 (workflow integrity) and Wave 8 (AWS + Bedrock)** |
 | Next milestone | Owner decisions D-005…D-012, then start W7-01 |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) · **AWS/Bedrock: [`docs/DEPLOYMENT_AWS.md`](docs/DEPLOYMENT_AWS.md)** |
 
-| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
+| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `redesign/ui-consolidation`) |
 | Baseline | `c00b168 merge: integrate working-ocr Tier 0 and docs into main` |
 
 ---
@@ -271,7 +271,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` not started · `[!]` blocked ·
 >
 > **H-10 evidence:** The first GitHub Actions runs (2026-11-03, after `main` was pushed) failed in the backend job at "Initialize Database Schema": `SettingsError: error parsing value for field "CORS_ORIGINS"`. CI sets `CORS_ORIGINS` comma-separated; pydantic-settings 2.5.2 JSON-decodes `list[str]` env values before `_parse_cors_origins` runs. The existing test passed the value as a kwarg, so it never hit the env path. Fix: `CORS_ORIGINS: list[str] | str` (pydantic-settings tolerates the JSON failure for unions containing `str`; the validator still produces a list). Added `test_cors_origins_env_var_comma_separated` (failed before the fix with the CI error) and `test_cors_origins_env_var_json_list`. `pytest test_csrf_and_config.py` → 25 passed; `ruff check app` → clean. Local replay of the CI backend job on a fresh `saarthi_ci` database with the CI env: `alembic upgrade head` fails (see §6), the `python -m app.seed` fallback succeeds, step 1 (admin/sysadmin/OpenAPI/Sentry) → 15 passed, step 2 (registration/self-service/token types) → 16 passed.
 
-### Wave 7 — Workflow integrity (2/17, W7-07 deferred)
+### Wave 7 — Workflow integrity (3/17, W7-07 deferred)
 Source: the workflow review of 2026-12-02 (admission, payment, document pipeline, chat, CI). Stories and done-when criteria are in `docs/plan/waves.md` § Wave 7.
 - [x] W7-01 Full backend suite in CI (pool isolation, Alembic baseline, no seed fallback)
 - [x] W7-02 Enrollment authority (coordinator = screening; admin approval + all required docs VERIFIED)
@@ -280,7 +280,7 @@ Source: the workflow review of 2026-12-02 (admission, payment, document pipeline
 - [ ] W7-05 Application submit endpoint, department derivation, `DOCUMENTS_UPLOADED`/`DOCUMENTS_VERIFIED`, student status card
 - [ ] W7-06 Payment integrity (student row lock, order reuse, over-balance → refund flag, `try_enroll`)
 - [-] W7-07 Razorpay webhook + stale-order reconcile job (deferred: D-013, Razorpay stays in test mode)
-- [ ] W7-08 Remove legacy `/payments/pay` and `/payments/fees`
+- [x] W7-08 Remove legacy `/payments/pay` and `/payments/fees`
 - [ ] W7-09 Admin applications status casing (UI uppercase; backend parse + 422)
 - [ ] W7-10 Document worker reliability (`rawText`, one stored shape, atomic claim, retry/backoff, heartbeat, deadline)
 - [ ] W7-11 Tier gating and extraction defects (Tier 1 min fields, raster-only Tier 2, GLM invented values, EXIF, PII prints, Aadhaar-first classifier)
@@ -347,6 +347,20 @@ Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are 
 
 ---
 
+### Wave 9 — UI redesign and consolidation (3/3)
+Stories and done-when criteria are in `docs/plan/waves.md` § Wave 9.
+- [x] W9-01 Commit writes that were already flushed when the request ends
+- [x] W9-02 Remove duplicate and unused API operations; add list filters
+- [x] W9-03 Redesign every screen; merge nine screens into others
+
+> **W9-01 evidence:** `test_flushed_writes_are_saved.py` fails on the old code and passes now. `get_session` committed only unflushed changes, so a student's form save, auto-fill and assistant answers were dropped.
+
+> **W9-02 evidence:** 25 operations removed, no caller left in the frontend. `GET /admission/verify/{student_id}` went too: any mentor or coordinator could read any student. Auto-fill now masks Aadhaar. `/documents/{id}/process-ocr` stays as the documented debug route.
+
+> **W9-03 evidence:** `npm run build`, `lint` and `check:routes` pass. Click-through of all five roles and captures of 34 screens (desktop dark, phone light) show no overflow. Backend suite: 434 passed; `test_document_load.py` missed its 1 s p95 upload limit on the busy dev laptop, on the original code as well (4 of 4 runs each).
+
+---
+
 ## 3. Next up
 
 1. **Owner decisions** D-005…D-012 (§5.3): Bedrock tiers and labels, EC2 over Lambda, pgvector, region, models, IaC tool, generative chat. Only W8-02…W8-05 wait on them; Wave 7 can start now.
@@ -379,6 +393,10 @@ Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are 
 | 2026-10-23 | PLAN §8.4 query counts 16 / 101 / 501 / 1+N+1 | Measured 17 / 102 / 477 / 103 (N=100) | Code is authoritative. The targets (≤3/≤4/≤3/≤3) are unchanged |
 | 2026-12-02 | The programme ends with Hardening (`PLAN §11`); A-34 means no cloud-provider work | Added Programme 2: Wave 7 (18 workflow-integrity stories from the 2026-12-02 review) and Wave 8 (13 AWS + Bedrock stories). New assumptions A-43…A-48; A-34 superseded; ADR-08/ADR-09 proposed for supersession | The review found enrollment, payment and document-integrity defects that break hard rules 2, 4, 5 and 6. The owner chose AWS (EC2) and Amazon Bedrock for OCR and chat |
 | 2026-11-03 | Hardening ends at H-08; every commit is `<ID>: <title>` | Added H-09 for the admission-assistant/regex/session-chat work; `3881172` (two-tier assistant) landed without a story ID and is left as is | The work was done after the H-08 sign-off and had no backlog row; rewriting history on a local branch was not worth the risk |
+| 2026-12-23 | Wave 7 continues after W7-02 | Added Wave 9 (UI redesign, one screen and one API operation per job) and did it first, with W7-08 | Owner asked for the redesign and the removal of duplicate screens and APIs |
+| 2026-12-23 | A-16: `/system-admin/permissions` is a separate page; A-17: `/mentor/schedule` is a placeholder; 42 screens | Nine screens merged or removed; the old addresses redirect (`frontend/next.config.mjs`) | They repeated another screen or held no data |
+| 2026-12-23 | W4-05 added `/api/initial-data/*` server routes with a test script | Removed the routes and `scripts/test-initial-data-routes.mjs` | No screen called them |
+| 2026-12-23 | A-30/A-31: legacy lists stay deprecated | Removed them with the other duplicates (W9-02) | No caller; `GET /admission/verify/{student_id}` also let any mentor or coordinator read any student |
 
 ---
 

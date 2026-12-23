@@ -7,10 +7,10 @@ import { getDashboardByRole, isRouteAuthorized } from '@/lib/roles'
 
 function RouteLoading() {
   return (
-    <div className="flex items-center justify-center h-screen bg-gray-50">
+    <div className="flex items-center justify-center h-screen bg-muted/50">
       <div className="text-center">
-        <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mx-auto mb-4"></div>
-        <p className="text-gray-600">Loading...</p>
+        <div className="w-12 h-12 border-4 border-primary/25 border-t-primary rounded-full animate-spin mx-auto mb-4"></div>
+        <p className="text-muted-foreground">Loading...</p>
       </div>
     </div>
   )
@@ -98,16 +98,16 @@ export function withStudentRoute(Component) {
  */
 export function ErrorBoundary({ error, reset, children }) {
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+    <div className="min-h-screen bg-muted/50 flex items-center justify-center px-4">
       <div className="max-w-md w-full bg-white rounded-2xl shadow-lg p-8 text-center">
         <div className="mb-4">
           <div className="text-5xl mb-4">⚠️</div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Oops!</h1>
-          <p className="text-gray-600">{error?.message || 'Something went wrong'}</p>
+          <h1 className="text-2xl font-bold text-foreground mb-2">Oops!</h1>
+          <p className="text-muted-foreground">{error?.message || 'Something went wrong'}</p>
         </div>
         <button
           onClick={reset}
-          className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg transition-colors"
+          className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold py-3 rounded-lg transition-colors"
         >
           Try Again
         </button>

@@ -74,7 +74,6 @@ npm run dev
 | GET | `/api/v1/documents/my-documents` | My documents |
 | GET | `/api/v1/documents/checklist?category=` | Document checklist by admission category |
 | POST | `/api/v1/documents/{id}/change-type` | Manually change document type |
-| POST | `/api/v1/merge` | Merge extracted fields into unified profile |
 
 **35 supported doc types** across academic, entrance exam, identity, category, and other groups.
 **6 admission categories** — `general`, `obc`, `sc_st`, `ews`, `lateral`, `nri` — each with a tailored required-document list (10–15 per category).
@@ -95,7 +94,6 @@ npm run dev
 | GET | `/api/v1/admission/application` | Get application |
 | PATCH | `/api/v1/admission/application` | Update application |
 | POST | `/api/v1/admission/auto-fill` | Auto-fill from docs |
-| POST | `/api/v1/admission/apply-profile` | Apply unified profile (fill-if-empty) |
 | POST | `/api/v1/admission/assistant/chat` | Interview assistant |
 
 ### Payments

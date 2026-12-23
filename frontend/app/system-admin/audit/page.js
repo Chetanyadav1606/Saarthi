@@ -1,110 +1,71 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Search, Shield, Loader2 } from 'lucide-react'
+import { useCallback, useState } from 'react'
 import AppShell from '@/components/AppShell'
+import { Badge } from '@/components/ui/badge'
+import { EmptyState, ErrorState, ListSkeleton, LoadMore, PageHeader, SearchField } from '@/components/shared'
 import { sysadmin as sysadminApi } from '@/lib/api'
 import { withSystemAdminRoute } from '@/lib/protected-route'
+import { humanize } from '@/lib/status'
+import { formatDateTime } from '@/lib/time'
+import { usePaged } from '@/lib/use-paged'
 
-function SysAdminAudit() {
-  return <AppShell><SysAdminAuditContent /></AppShell>
+/** "document.verified" becomes "Document verified". */
+const action = (value) => humanize(String(value || '').replace(/\./g, ' '))
+
+function details(value) {
+  if (!value) return []
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value
+    if (parsed && typeof parsed === 'object') return Object.entries(parsed).map(([k, v]) => [humanize(k), typeof v === 'object' ? JSON.stringify(v) : String(v)])
+  } catch { /* plain text */ }
+  return [['Details', String(value)]]
 }
 
-export default withSystemAdminRoute(SysAdminAudit)
-
-function SysAdminAuditContent() {
-  const [logs, setLogs] = useState([])
-  const [total, setTotal] = useState(0)
-  const [loading, setLoading] = useState(true)
+function Audit() {
   const [search, setSearch] = useState('')
-
-  useEffect(() => {
-    async function load() {
-      try {
-        const data = await sysadminApi.audit()
-        setLogs(data.logs || [])
-        setTotal(data.total || 0)
-      } catch (e) {
-        console.error('Failed to load audit logs', e)
-      } finally {
-        setLoading(false)
-      }
-    }
-    load()
-  }, [])
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[50vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
-        <span className="ml-2 text-muted-foreground">Loading audit logs...</span>
-      </div>
-    )
-  }
-
-  const filtered = logs.filter(log =>
-    (log.user || '').toLowerCase().includes(search.toLowerCase()) ||
-    (log.action || '').toLowerCase().includes(search.toLowerCase()) ||
-    (log.resource || '').toLowerCase().includes(search.toLowerCase())
-  )
-
+  const list = usePaged(useCallback((page) => sysadminApi.audit(page).then((r) => r?.logs || []), []))
+  const q = search.trim().toLowerCase()
+  const shown = list.items.filter((l) => !q || `${l.user} ${action(l.action)} ${l.details}`.toLowerCase().includes(q))
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Audit Logs</h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">Track all system actions for compliance{total > 0 ? ` — ${total} entries` : ''}</p>
+    <div className="mx-auto max-w-5xl">
+      <PageHeader title="Audit log" description="Who did what, newest first. Entries cannot be edited." />
+      {list.items.length > 0 && <div className="mb-4"><SearchField label="Search the entries shown" value={search} onChange={setSearch} /></div>}
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
+      {list.loading && !list.items.length ? <ListSkeleton /> : !list.error && (
+        <div className="rounded-xl border border-border bg-card">
+          {!shown.length ? <EmptyState title={q ? 'No entries match' : 'Nothing recorded yet'}>{q && list.more && 'Only the entries loaded so far are searched. Clear the search to load more.'}</EmptyState> : (
+            <ul className="divide-y divide-border">
+              {shown.map((l) => (
+                <li key={l.id} className="px-4 py-3 sm:px-5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+                    <p className="font-medium">{action(l.action)}{l.status === 'error' && <Badge variant="destructive" className="ml-2">Failed</Badge>}</p>
+                    <time dateTime={l.time} className="text-sm text-muted-foreground">{formatDateTime(l.time)}</time>
+                  </div>
+                  <p className="break-all text-muted-foreground">{l.user || 'System'}</p>
+                  {(l.details || l.resource_id) && (
+                    <details className="mt-1">
+                      <summary className="cursor-pointer py-1 font-medium text-primary">Details</summary>
+                      <dl className="mt-1 space-y-1 rounded-lg bg-muted/60 p-3 text-sm">
+                        {[...details(l.details), ...(l.resource_id ? [['Record', l.resource_id]] : [])].map(([k, v]) => (
+                          <div key={k} className="flex flex-wrap gap-x-2"><dt className="text-muted-foreground">{k}</dt><dd className="min-w-0 break-all">{v}</dd></div>
+                        ))}
+                      </dl>
+                    </details>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <LoadMore list={list} />
         </div>
-        <Badge variant="destructive">Restricted</Badge>
-      </div>
-
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-        <Input placeholder="Search audit logs..." value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />
-      </div>
-
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b bg-slate-50 dark:bg-slate-800/50">
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">User</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Action</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Resource</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Details</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Time</th>
-                  <th className="text-left py-3 px-4 font-medium text-slate-500">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((log, i) => (
-                  <tr key={i} className="border-b border-slate-100 dark:border-slate-800">
-                    <td className="py-3 px-4 text-slate-900 dark:text-white">{log.user}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{log.action}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400">{log.resource}</td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-400 max-w-xs truncate">{log.details}</td>
-                    <td className="py-3 px-4 text-slate-500 text-xs">{log.time}</td>
-                    <td className="py-3 px-4">
-                      <Badge variant={log.status === 'success' ? 'success' : 'destructive'} className="text-[10px]">{log.status}</Badge>
-                    </td>
-                  </tr>
-                ))}
-                {filtered.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-muted-foreground">
-                      <p>No audit logs found. Actions like logins, verifications, and role changes will appear here.</p>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+      )}
     </div>
   )
 }
+
+function AuditPage() {
+  return <AppShell><Audit /></AppShell>
+}
+
+export default withSystemAdminRoute(AuditPage)

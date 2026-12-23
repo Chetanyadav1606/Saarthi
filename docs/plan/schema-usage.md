@@ -1,6 +1,6 @@
 # Saarthi — Screen-to-schema usage
 
-How each of the **42 screens** maps onto the **22 tables**, which data is read vs written, and what is missing. Screen IDs come from `docs/analysis/A_product_scope.md` (`A-F5`); table names come from the SQLModel metadata (`F-F6`).
+How each screen maps onto the **22 tables**, which data is read vs written, and what is missing. Screen IDs come from `docs/analysis/A_product_scope.md` (`A-F5`); table names come from the SQLModel metadata (`F-F6`).
 
 **Shorthand:** `users` = `users`; `roles`/`perms`/`role_perms`/`user_roles` = the RBAC group; `app` = `admission_applications`; `docs` = `documents`; `tasks` = `onboarding_tasks` + `user_tasks`; `tickets` = `support_tickets`; `notes` = `mentor_notes`; `ints` = `interviews`; `chat` = `conversations`; `msg*` = `message_conversations` + `conversation_participants` + `messages`; `notif` = `notifications`; `pay` = `payments`; `fee` = `fee_payments`; `kb` = `knowledge_entries`; `audit` = `audit_logs`.
 
@@ -17,40 +17,40 @@ How each of the **42 screens** maps onto the **22 tables**, which data is read v
 | SCR-05 | `/reset-password` | `password_reset_tokens`, `users` | `users`, `password_reset_tokens` | Token single-use; no JWT revocation (A-07) |
 | SCR-06 | `/dashboard` | `app`, `docs`, `tasks`, `chat`, `notif` | `app`, `chat` | Copilot + 17-field panel; chat persists turns |
 | SCR-07 | `/admission` | `app`, `docs`, `users` | `app`, `docs` | Upload, OCR, review, auto-fill, submit (no immutable submit) |
-| SCR-08 | `/documents` | `docs`, `app`, `users` | `docs`, `app` | Upload/extract/merge/profile; dedup 409; replace same type |
+| SCR-08 | `/documents` | `docs`, `app`, `users` | `docs`, `app` | **Merged into `/admission` (W9-03).** Upload/extract/merge/profile; dedup 409; replace same type |
 | SCR-09 | `/chat` | `kb` (+Chroma), `chat`, `docs` (context) | `chat` | Retrieval-only; no LLM synthesis; sources shown |
 | SCR-10 | `/tasks` | `tasks`, `docs`, `fee` | `user_tasks` | Auto-update side effect; 12 templates, 10 mandatory |
 | SCR-11 | `/payment` | `fee`, `users` | `fee`, `notif` | Razorpay surface; legacy `pay` unused by UI |
 | SCR-12 | `/tickets` | `tickets`, `users`, `notif` | `tickets`, `notif` | Student owns; hard delete only admin |
 | SCR-13 | `/messages` | `msg*`, `users`, `notif` | `msg*`, `notif` | Realtime; socket room authorization pending P0-07 |
 | SCR-14 | `/profile` | `users`, `user_roles` | `users` | Self-service allowlist pending P0-03 |
-| SCR-15 | `/settings` | `users` | `users` (password via reset flow) | No dedicated settings table |
+| SCR-15 | `/settings` | `users` | `users` (password via reset flow) | **Merged into `/profile` (W9-03).** No dedicated settings table |
 | SCR-16 | `/mentor` | `users`, `docs`, `tasks`, `tickets`, `notes`, `ints` | — | Stats N+1; `meetings_scheduled` hard-coded 0 |
 | SCR-17 | `/mentor/students` | `users`, `docs`, `tasks`, `msg*` | `msg*` | Assigned only; batch message |
 | SCR-18 | `/mentor/students/[id]` | `users`, `app`, `docs`, `tasks`, `notes`, `ints`, `audit` | `docs` (recommendation), `notes`, `audit` | Two-step rule; no task read path today (A-32) |
 | SCR-19 | `/mentor/notes` | `notes`, `users` | `notes` | Unpaginated today |
-| SCR-20 | `/mentor/schedule` | `ints`, `users` | — | Placeholder; no schedule endpoint (A-17) |
+| SCR-20 | `/mentor/schedule` | `ints`, `users` | — | **Removed (W9-03):** placeholder with no data. Placeholder; no schedule endpoint (A-17) |
 | SCR-21 | `/mentor/tickets` | `tickets`, `users`, `notif` | `tickets`, `notif` | Assigned queue |
 | SCR-22 | `/coordinator` | `users`, `app`, `docs`, `ints` | — | No department scope; concurrent session bug |
 | SCR-23 | `/coordinator/students` | `users`, `app`, `docs` | — | All students today; scope in W6-01 |
-| SCR-24 | `/coordinator/applications` | `users`, `app`, `docs`, `audit` | `app` (status), `audit` | Can set `VERIFIED`/`ENROLLED` today → P0-08 |
+| SCR-24 | `/coordinator/applications` | `users`, `app`, `docs`, `audit` | `app` (status), `audit` | **Merged into `/coordinator/students` (W9-03).** Can set `VERIFIED`/`ENROLLED` today → P0-08 |
 | SCR-25 | `/coordinator/interviews` | `ints`, `users`, `notif` | `ints`, `notif` | String date/time; no conflict check |
-| SCR-26 | `/coordinator/reports` | `users`, `app`, `docs`, `fee` | — | Derived from the department-scoped dashboard; no separate endpoint (A-30) |
+| SCR-26 | `/coordinator/reports` | `users`, `app`, `docs`, `fee` | — | **Merged into `/coordinator` (W9-03).** Derived from the department-scoped dashboard; no separate endpoint (A-30) |
 | SCR-27 | `/admin` | `users`, `app`, `docs`, `tasks`, `tickets`, `chat`, `kb` | — | 16 queries; pending predicate wrong (A-33) |
 | SCR-28 | `/admin/applications` | `users`, `app`, `docs` | — | 1+2N; `ILIKE` search |
 | SCR-29 | `/admin/applications/[id]` | `users`, `app`, `docs`, `tasks`, `audit`, `notif` | `app`, `docs`, `notif`, `audit` | Approve/reject/re-upload/discrepancy |
-| SCR-30 | `/admin/students` | `users`, `app`, `docs`, `fee`, `tasks`, `audit` | `users`, `docs`, `audit` | Full profile; export |
+| SCR-30 | `/admin/students` | `users`, `app`, `docs`, `fee`, `tasks`, `audit` | `users`, `docs`, `audit` | **Merged into `/admin/applications` (W9-03).** Full profile; export |
 | SCR-31 | `/admin/documents` | `docs`, `users`, `audit` | `docs`, `audit`, `notif` | Verification queue; only admin `VERIFIED` |
-| SCR-32 | `/admin/analytics` | `users`, `app`, `docs`, `fee`, `tickets` | — | Funnel + CSV; denominator undocumented |
+| SCR-32 | `/admin/analytics` | `users`, `app`, `docs`, `fee`, `tickets` | — | **Merged into `/admin` (W9-03).** Funnel + CSV; denominator undocumented |
 | SCR-33 | `/admin/knowledge` | `kb` (+Chroma), `audit` | `kb`, `audit` | Dual-write; no reconciliation |
 | SCR-34 | `/admin/tickets` | `tickets`, `users`, `notif`, `audit` | `tickets`, `notif`, `audit` | Auto-allot; hard delete |
 | SCR-35 | `/admin/mentors` | `users`, `docs`, `tasks`, `notif` | `users`, `notif` | Assign mentor changes `users.mentor_id` |
 | SCR-36 | `/system-admin` | `users`, `audit`, `docs` | — | Platform counts + health (no table for health) |
 | SCR-37 | `/system-admin/users` | `users`, `roles`, `user_roles`, `perms`, `audit`, `notif` | `users`, `user_roles`, `audit` | Canonical role path |
 | SCR-38 | `/system-admin/roles` | `roles`, `perms`, `role_perms`, `user_roles`, `audit` | `roles`, `role_perms`, `user_roles`, `audit` | 29 permissions, not 30 |
-| SCR-39 | `/system-admin/permissions` | `perms`, `role_perms` | — | Read-only; add to `ROLE_ROUTES` (A-16) |
+| SCR-39 | `/system-admin/permissions` | `perms`, `role_perms` | — | **Merged into `/system-admin/roles` (W9-03).** Read-only; add to `ROLE_ROUTES` (A-16) |
 | SCR-40 | `/system-admin/audit` | `audit`, `users` | — | `{logs,total}`; partial coverage |
-| SCR-41 | `/system-admin/monitoring` | — | — | Health endpoints only; no metrics table |
+| SCR-41 | `/system-admin/monitoring` | — | — | **Merged into `/system-admin` (W9-03).** Health endpoints only; no metrics table |
 | SCR-42 | `/system-admin/settings` | — | — | Read-only env/config; no settings table |
 
 ---

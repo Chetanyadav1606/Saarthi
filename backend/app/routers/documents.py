@@ -25,8 +25,7 @@ from app.config import get_settings
 from app.schemas.document import (
     DocumentRead, DocumentVerify, DocumentChecklistItem,
     DocumentChecklistResponse, ProcessOCRResponse,
-    StartExtractionRequest, StartExtractionResponse, ChangeDocumentTypeRequest, UpdateDocumentFieldsRequest,
-    GenerateProfileResponse, AdmissionProfile,
+    StartExtractionRequest, StartExtractionResponse, ChangeDocumentTypeRequest,
 )
 from app.middleware.auth import get_current_user, require_admin
 from app.models.user import User, AdmissionStatus
@@ -448,177 +447,9 @@ async def change_document_type(
     return DocumentRead.model_validate(document)
 
 
-@router.patch("/{doc_id}/fields", response_model=DocumentRead)
-async def update_document_fields(
-    doc_id: uuid.UUID,
-    body: UpdateDocumentFieldsRequest,
-    session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    """Update a document's extracted fields (Step 2 manual editing)."""
-    statement = select(Document).where(Document.id == doc_id)
-    result = await session.execute(statement)
-    document = result.scalar_one_or_none()
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if not authorization_service.can_access_document(current_user, document):
-        raise HTTPException(status_code=403, detail="Access denied")
-
-    existing = document.extracted_fields or {}
-    existing["fields"] = body.fields
-    document.extracted_fields = existing
-    session.add(document)
-    await session.commit()
-    await session.refresh(document)
-    return DocumentRead.model_validate(document)
-
-
-_FIELD_KEY_ALIASES: Dict[str, List[str]] = {
-    "candidateName": ["candidateName", "candidate_name", "studentName", "student_name", "name", "full_name"],
-    "studentName": ["studentName", "student_name", "candidateName", "candidate_name", "name", "full_name"],
-    "name": ["name", "studentName", "student_name", "candidateName", "candidate_name", "full_name"],
-    "dateOfBirth": ["dateOfBirth", "date_of_birth", "dob", "birth_date"],
-    "aadhaarNumber": ["aadhaarNumber", "aadhaar_number", "masked_aadhaar", "aadhaar_masked", "aadhaar"],
-    "seatNumber": ["seatNumber", "seat_number", "seat_no", "seatNo", "roll_number", "roll_no"],
-    "examYear": ["examYear", "exam_year", "passing_year", "year"],
-    "totalMarks": ["totalMarks", "total_marks", "marks_obtained", "marks"],
-    "percentage": ["percentage", "percent", "pct"],
-    "lastSchoolAttended": ["lastSchoolAttended", "last_school_attended", "school_name", "college_name", "institution_name"],
-    "motherName": ["motherName", "mother_name", "guardian_name"],
-    "caste": ["caste", "category"],
-    "nationality": ["nationality"],
-    "dateOfLeaving": ["dateOfLeaving", "date_of_leaving", "leaving_date"],
-    "stream": ["stream"],
-    "board": ["board", "board_name", "boardName"],
-    "result": ["result", "status"],
-    "address": ["address", "address_line1"],
-}
-
-
-def _get_profile_value(fields: Dict[str, Any], field_key: str) -> Optional[str]:
-    """Extract a string value from nested/flat fields by key name with camelCase & snake_case alias resolution."""
-    if not fields or not isinstance(fields, dict):
-        return None
-
-    candidate_keys = _FIELD_KEY_ALIASES.get(field_key, [field_key])
-    if field_key not in candidate_keys:
-        candidate_keys.append(field_key)
-
-    for k in candidate_keys:
-        val = fields.get(k)
-        if isinstance(val, dict):
-            if "value" in val:
-                val = val["value"]
-            elif k in ("name", "studentName", "student_name", "candidateName", "candidate_name"):
-                parts = [val.get("firstName"), val.get("middleName"), val.get("surname")]
-                parts = [p for p in parts if p]
-                if parts:
-                    return " ".join(str(p).strip() for p in parts)
-            elif k in ("address", "address_line1"):
-                if val.get("raw"):
-                    return str(val["raw"]).strip()
-                parts = [v for v in [
-                    val.get("houseNumber"), val.get("street"), val.get("locality"),
-                    val.get("villageOrCity"), val.get("district"),
-                    val.get("state"), val.get("pincode"),
-                ] if v]
-                if parts:
-                    return ", ".join(str(p).strip() for p in parts)
-        if val is not None and not isinstance(val, (dict, list)):
-            s = str(val).strip()
-            if s:
-                return s
-
-    return None
-
-
 # ──────────────────────────────────────────────
 # Profile Generation (used by frontend)
 # ──────────────────────────────────────────────
-
-
-@router.post("/generate-profile", response_model=GenerateProfileResponse)
-async def generate_admission_profile(
-    session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Generate a consolidated admission profile JSON from all extracted documents.
-    Maps each document type to the required output structure.
-    """
-    statement = (
-        select(Document)
-        .where(Document.user_id == current_user.id)
-        .where(Document.status.in_([
-            DocumentStatus.EXTRACTION_COMPLETED,
-            DocumentStatus.VERIFIED,
-        ]))
-    )
-    result = await session.execute(statement)
-    docs = result.scalars().all()
-
-    profile = {
-        "aadhaar_card": {"name": "", "gender": "", "address": "", "dateOfBirth": "", "aadhaarNumber": ""},
-        "school_leaving_certificate": {"motherName": "", "caste": "", "lastSchoolAttended": "", "studentName": "", "dateOfLeaving": ""},
-        "college_leaving_certificate": {"lastSchoolAttended": "", "studentName": "", "board": "", "dateOfLeaving": ""},
-        "ssc_result": {"percentage": "", "totalMarks": "", "examYear": "", "candidateName": "", "seatNumber": "", "result": ""},
-        "hsc_result": {"percentage": "", "totalMarks": "", "examYear": "", "candidateName": "", "stream": "", "result": ""},
-    }
-
-    missing_fields = []
-    total_fields = 0
-    filled_fields = 0
-
-    # Map document types to profile keys
-    type_mapping = {
-        "aadhaar": "aadhaar_card",
-        "ssc_leaving_certificate": "school_leaving_certificate",
-        "hsc_leaving_certificate": "college_leaving_certificate",
-        "ssc_marksheet": "ssc_result",
-        "ssc_passing": "ssc_result",
-        "hsc_marksheet": "hsc_result",
-        "hsc_passing": "hsc_result",
-        "lc": "school_leaving_certificate",
-        "ssc_lc": "school_leaving_certificate",
-        "hsc_lc": "college_leaving_certificate",
-        "leaving_certificate": "school_leaving_certificate",
-    }
-
-    for doc in docs:
-        if not doc.document_type or not doc.extracted_fields:
-            continue
-
-        profile_key = type_mapping.get(doc.document_type)
-        if not profile_key:
-            continue
-
-        # New nested format: extracted_fields = {"schemaVersion": ..., "fields": {nested}}
-        stored = doc.extracted_fields
-        fields = stored.get("fields", {}) if isinstance(stored, dict) and "fields" in stored else stored
-
-        for field_key in profile[profile_key]:
-            total_fields += 1
-            val = _get_profile_value(fields, field_key)
-            if val:
-                profile[profile_key][field_key] = val
-                filled_fields += 1
-            else:
-                missing_fields.append(f"{profile_key}.{field_key}")
-
-    # Count fields that weren't covered by any document
-    for section_key, section_fields in profile.items():
-        for field_key, field_val in section_fields.items():
-            if f"{section_key}.{field_key}" not in missing_fields and not field_val:
-                missing_fields.append(f"{section_key}.{field_key}")
-                total_fields += 1
-
-    completeness = (filled_fields / total_fields * 100) if total_fields > 0 else 0.0
-
-    return GenerateProfileResponse(
-        profile=AdmissionProfile(**profile),
-        completeness=round(completeness, 1),
-        missing_fields=missing_fields,
-    )
 
 
 @router.get("/my-documents", response_model=List[DocumentRead])
@@ -707,26 +538,6 @@ async def get_document_checklist(
     )
 
 
-@router.get("/pending", response_model=List[DocumentRead])
-async def list_pending_documents(
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """List extracted documents awaiting admin verification with pagination (admin only)."""
-    statement = (
-        select(Document)
-        .where(Document.status == DocumentStatus.EXTRACTION_COMPLETED)
-        .order_by(Document.created_at.asc())
-        .offset(offset)
-        .limit(limit)
-    )
-    result = await session.execute(statement)
-    docs = result.scalars().all()
-    return [DocumentRead.model_validate(d) for d in docs]
-
-
 @router.patch("/{doc_id}/verify", response_model=DocumentRead)
 async def verify_document(
     doc_id: uuid.UUID,
@@ -776,7 +587,7 @@ async def verify_document(
         n_type="system_alert",
         title=f"Document {status_label}",
         body=f"Your document '{document.original_filename}' was {status_label} by the admissions team.{rejection_note}",
-        payload={"route": "/documents"},
+        payload={"route": "/admission"},
     )
 
     await session.commit()
@@ -785,79 +596,6 @@ async def verify_document(
     await emit_notification(str(notice.recipient_id), _serialize_notification(notice))
 
     return DocumentRead.model_validate(document)
-
-
-@router.get("/diag-engines")
-async def diag_engines(
-    current_user: User = Depends(get_current_user),
-):
-    """Diagnostic endpoint — test each engine independently. Returns timing for each step."""
-    import time
-    import io
-    import base64
-    from PIL import Image as PILImage
-
-    results = {}
-    errors = {}
-
-    # 1. Check Ollama is reachable
-    try:
-        t0 = time.time()
-        import httpx
-        r = httpx.get(f"{settings.OLLAMA_BASE_URL}/api/tags", timeout=5.0)
-        results["ollama_reachable"] = f"OK ({time.time()-t0:.1f}s)"
-        models = r.json().get("models", [])
-        results["ollama_models"] = [m["name"] for m in models]
-    except Exception as e:
-        results["ollama_reachable"] = "FAIL"
-        errors["ollama_reachable"] = str(e)
-
-    # 2. Check VLM with a tiny test
-    try:
-        t0 = time.time()
-        tiny_img = PILImage.new("RGB", (100, 100), color="white")
-        buffered = io.BytesIO()
-        tiny_img.save(buffered, format="PNG")
-        img_b64 = base64.b64encode(buffered.getvalue()).decode()
-        import httpx
-        r = httpx.post(
-            f"{settings.OLLAMA_BASE_URL}/api/chat",
-            json={
-                "model": settings.OLLAMA_VISION_MODEL,
-                "messages": [{"role": "user", "content": "Say OK", "images": [img_b64]}],
-                "stream": False,
-                "options": {"temperature": 0.0, "num_predict": 10},
-            },
-            timeout=15.0,
-        )
-        results["vlm_test"] = f"OK ({time.time()-t0:.1f}s)"
-    except Exception as e:
-        results["vlm_test"] = "FAIL"
-        errors["vlm_test"] = str(e)
-
-    # 3. Check PaddleOCR is initialized
-    try:
-        t0 = time.time()
-        from app.services.ocr.ocr_service import ocr_service as _ocr
-        results["paddleocr_init"] = str(_ocr._ocr is not None)
-        if _ocr._ocr is not None:
-            import numpy as np
-            import cv2
-            tiny_img2 = PILImage.new("RGB", (100, 100), color="white")
-            tiny_cv = cv2.cvtColor(np.array(tiny_img2), cv2.COLOR_RGB2BGR)
-            _ocr._ocr.ocr(tiny_cv, cls=True)
-            results["paddleocr_ocr"] = f"OK ({time.time()-t0:.1f}s)"
-        else:
-            results["paddleocr_ocr"] = "SKIPPED (not initialized)"
-    except Exception as e:
-        results["paddleocr_ocr"] = "FAIL"
-        errors["paddleocr_ocr"] = str(e)
-
-    return {"results": results, "errors": errors, "config": {
-        "OLLAMA_BASE_URL": settings.OLLAMA_BASE_URL,
-        "OLLAMA_VISION_MODEL": settings.OLLAMA_VISION_MODEL,
-        "OLLAMA_MODEL": settings.OLLAMA_MODEL,
-    }}
 
 
 @router.get("/{doc_id}", response_model=DocumentRead)

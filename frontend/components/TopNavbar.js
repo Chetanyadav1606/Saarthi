@@ -1,272 +1,85 @@
 'use client'
 
-import { usePathname, useRouter } from 'next/navigation'
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
+import * as Menu from '@radix-ui/react-dropdown-menu'
+import { ChevronRight, LogOut, Menu as MenuIcon, Moon, Sun, UserRound } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { useTheme } from '@/lib/theme'
 import { useSidebar } from '@/lib/sidebar-context'
-import { cn } from '@/lib/utils'
-import { ROLE_LABELS, ROLE_COLORS } from '@/lib/roles'
-import {
-  PanelLeft, Search, Sun, Moon, ChevronRight, Home,
-  ChevronDown, LogOut, User, Settings
-} from 'lucide-react'
-import { useState, useRef, useEffect } from 'react'
+import { activeItem } from '@/lib/nav'
+import CommandPalette from '@/components/CommandPalette'
 import NotificationDropdown from '@/components/NotificationDropdown'
 
-const PAGE_TITLES = {
-  '/dashboard': 'Dashboard',
-  '/admin': 'Admin Center',
-  '/admin/applications': 'Applications',
-  '/admin/students': 'Student Management',
-  '/admin/documents': 'Verification Queue',
-  '/admin/analytics': 'Analytics',
-  '/admin/knowledge': 'Knowledge Base',
-  '/admin/mentors': 'Mentor Management',
-  '/admin/tickets': 'Support Tickets',
-  '/coordinator': 'Coordinator Dashboard',
-  '/coordinator/students': 'Department Students',
-  '/coordinator/applications': 'Applications',
-  '/coordinator/interviews': 'Interviews',
-  '/coordinator/reports': 'Reports',
-  '/mentor': 'Mentor Dashboard',
-  '/mentor/students': 'Assigned Students',
-  '/mentor/schedule': 'Schedule',
-  '/mentor/notes': 'Mentor Notes',
-  '/mentor/tickets': 'Support Tickets',
-  '/system-admin': 'System Admin',
-  '/system-admin/users': 'Users',
-  '/system-admin/roles': 'Roles & Permissions',
-  '/system-admin/permissions': 'Permissions',
-  '/system-admin/audit': 'Audit Logs',
-  '/system-admin/monitoring': 'System Health',
-  '/system-admin/settings': 'Platform Settings',
-  '/chat': 'Ask Saarthi',
-  '/admission': 'AI Admission',
-  '/documents': 'Documents',
-  '/tasks': 'Tasks',
-  '/payment': 'Payments',
-  '/tickets': 'Support Tickets',
-  '/messages': 'Messages',
-  '/login': 'Sign In',
-  '/signup': 'Sign Up',
-  '/profile': 'Profile',
-  '/settings': 'Settings',
-}
+const MENU_ITEM = 'flex min-h-[40px] w-full cursor-pointer items-center gap-3 rounded-md px-3 text-sm outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
 
-function Breadcrumbs() {
-  const pathname = usePathname()
-  const router = useRouter()
-  const segments = pathname.split('/').filter(Boolean)
-
-  const crumbs = []
-  let currentPath = ''
-  for (let i = 0; i < segments.length; i++) {
-    currentPath += '/' + segments[i]
-    const title = PAGE_TITLES[currentPath] || segments[i].replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
-    // Check if segment looks like a UUID (skip labeling it)
-    const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(segments[i])
-    crumbs.push({
-      label: isId ? 'Detail' : title,
-      path: currentPath,
-      isLast: i === segments.length - 1,
-      isClickable: !isId && i < segments.length - 1,
-    })
-  }
-
-  return (
-    <nav className="hidden sm:flex items-center gap-1 text-xs text-muted-foreground" aria-label="Breadcrumb">
-      <Home className="w-3.5 h-3.5 flex-shrink-0" />
-      {crumbs.map((crumb, i) => (
-        <span key={i} className="flex items-center gap-1">
-          <ChevronRight className="w-3 h-3 flex-shrink-0" />
-          {crumb.isClickable ? (
-            <button
-              onClick={() => router.push(crumb.path)}
-              className="hover:text-foreground transition-colors capitalize"
-            >
-              {crumb.label}
-            </button>
-          ) : (
-            <span className={cn('capitalize', crumb.isLast && 'text-foreground font-semibold')}>
-              {crumb.label}
-            </span>
-          )}
-        </span>
-      ))}
-    </nav>
-  )
-}
-
-function SearchBar() {
-  const [query, setQuery] = useState('')
-  const [open, setOpen] = useState(false)
-  const inputRef = useRef(null)
-
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
-        e.preventDefault()
-        setOpen(true)
-      }
-      if (e.key === 'Escape') {
-        setOpen(false)
-        inputRef.current?.blur()
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown)
-    return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [])
-
-  useEffect(() => {
-    if (open && inputRef.current) {
-      inputRef.current.focus()
-    }
-  }, [open])
-
-  return (
-    <div className="relative hidden md:block">
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-      <input
-        ref={inputRef}
-        type="text"
-        placeholder="Search..."
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        className="w-56 lg:w-72 h-9 pl-9 pr-12 rounded-lg border border-input bg-background text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/30 transition-all"
-        aria-label="Search (Cmd+K)"
-      />
-      <kbd className="absolute right-2.5 top-1/2 -translate-y-1/2 hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border border-border bg-muted text-[10px] font-medium text-muted-foreground">
-        <span className="text-[9px]">⌘</span>K
-      </kbd>
-    </div>
-  )
-}
-
-function ProfileDropdown() {
+function ProfileMenu() {
   const { user, logout } = useAuth()
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
-    }
-    document.addEventListener('mousedown', handleClickOutside)
-    return () => document.removeEventListener('mousedown', handleClickOutside)
-  }, [])
-
-  const initials = user?.full_name
-    ? user.full_name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
-    : user?.email?.[0]?.toUpperCase() || '?'
+  const { theme, toggleTheme } = useTheme()
+  const name = user?.full_name || user?.email || 'Account'
+  const initials = name.split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2)
 
   return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-2 pl-2 border-l border-border group"
-        aria-label="Profile menu"
-        aria-expanded={open}
+    <Menu.Root>
+      <Menu.Trigger
+        aria-label="Account menu"
+        className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground"
       >
-        <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center text-primary-foreground text-xs font-bold flex-shrink-0 ring-2 ring-background group-hover:ring-ring/50 transition-all">
-          {initials}
-        </div>
-        <div className="hidden lg:block text-left">
-          <p className="text-sm font-medium text-foreground leading-tight">{user?.full_name || 'User'}</p>
-          <p className="text-[10px] text-muted-foreground">{ROLE_LABELS[user?.role] || user?.role}</p>
-        </div>
-        <ChevronDown className="hidden lg:block w-3.5 h-3.5 text-muted-foreground transition-transform duration-200" style={{ transform: open ? 'rotate(180deg)' : 'rotate(0)' }} />
-      </button>
-
-      {open && (
-        <div
-          className="absolute right-0 top-full mt-2 w-56 rounded-xl border border-border bg-popover shadow-elevated p-1.5 z-50 animate-in fade-in-0 zoom-in-95 duration-150 ease-out"
-        >
-          <div className="px-3 py-2 mb-1 border-b border-border">
-            <p className="text-sm font-medium text-foreground">{user?.full_name || 'User'}</p>
-            <p className="text-xs text-muted-foreground">{user?.email || ''}</p>
+        {initials}
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="end" sideOffset={8} className="z-50 w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-modal">
+          <div className="border-b border-border px-3 pb-2.5 pt-1.5">
+            <p className="truncate font-medium">{name}</p>
+            <p className="truncate text-sm text-muted-foreground">{user?.email}</p>
           </div>
-          <Link
-            href="/profile"
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
-          >
-            <User className="w-4 h-4" /> Profile
-          </Link>
-          <Link
-            href="/settings"
-            onClick={() => setOpen(false)}
-            className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-foreground hover:bg-accent transition-colors"
-          >
-            <Settings className="w-4 h-4" /> Settings
-          </Link>
-          <div className="border-t border-border mt-1 pt-1">
-            <button
-              onClick={() => { logout(); setOpen(false) }}
-              className="flex items-center gap-2.5 w-full px-3 py-2 rounded-lg text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10 transition-colors"
-            >
-              <LogOut className="w-4 h-4" /> Sign Out
-            </button>
+          <div className="pt-1.5">
+            <Menu.Item asChild><Link href="/profile" className={MENU_ITEM}><UserRound className="h-4 w-4" /> Account</Link></Menu.Item>
+            <Menu.Item onSelect={toggleTheme} className={MENU_ITEM}>
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            </Menu.Item>
+            <Menu.Item onSelect={logout} className={MENU_ITEM}><LogOut className="h-4 w-4" /> Sign out</Menu.Item>
           </div>
-        </div>
-      )}
-    </div>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   )
 }
 
 export default function TopNavbar() {
+  const pathname = usePathname()
   const { user } = useAuth()
-  const { toggleCollapsed, openMobile } = useSidebar()
-  const { theme, toggleTheme } = useTheme()
-  const role = user?.role || 'student'
-  const roleColors = ROLE_COLORS[role] || {}
+  const { openMobile } = useSidebar()
+  const section = activeItem(user?.role, pathname)
+  const isDetail = section && pathname !== section.href
 
   return (
-    <header className="h-16 flex-shrink-0 border-b border-border bg-background/80 backdrop-blur-xl sticky top-0 z-30">
-      <div className="flex items-center justify-between h-full px-4 lg:px-6">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={openMobile}
-            className="p-2 -ml-2 rounded-lg hover:bg-accent transition-colors md:hidden"
-            aria-label="Open navigation menu"
-          >
-            <PanelLeft className="w-5 h-5 text-foreground" />
-          </button>
+    <header className="z-30 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-card px-4 lg:px-8">
+      <button
+        type="button"
+        onClick={openMobile}
+        aria-label="Open menu"
+        className="-ml-2 flex h-11 w-11 items-center justify-center rounded-lg hover:bg-accent md:hidden"
+      >
+        <MenuIcon className="h-5 w-5" />
+      </button>
 
-          <button
-            onClick={toggleCollapsed}
-            className="hidden lg:flex p-2 -ml-2 rounded-lg hover:bg-accent transition-colors"
-            aria-label="Toggle sidebar"
-          >
-            <PanelLeft className="w-5 h-5 text-foreground" />
-          </button>
+      <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-[15px]">
+        {isDetail ? (
+          <>
+            <Link href={section.href} className="truncate text-muted-foreground hover:text-foreground">{section.label}</Link>
+            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span aria-current="page" className="font-medium">Details</span>
+          </>
+        ) : (
+          <span aria-current="page" className="truncate font-medium">{section?.label}</span>
+        )}
+      </nav>
 
-          <Breadcrumbs />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <SearchBar />
-
-          <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-accent/50">
-            <span className={cn('w-1.5 h-1.5 rounded-full', roleColors.dot)} />
-            <span className="text-xs font-medium text-muted-foreground">{ROLE_LABELS[role] || role}</span>
-          </div>
-
-          <NotificationDropdown />
-
-          <button
-            onClick={toggleTheme}
-            className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-all duration-200"
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-
-          <ProfileDropdown />
-        </div>
-      </div>
+      <CommandPalette role={user?.role} />
+      <NotificationDropdown />
+      <ProfileMenu />
     </header>
   )
 }

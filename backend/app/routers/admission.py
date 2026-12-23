@@ -1,19 +1,17 @@
 """Admission application API + agentic assistant (also reachable via /chat intent)."""
 
-import uuid
 from typing import Any, Dict
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
 from app.middleware.auth import get_current_user
-from app.models.user import User, UserRole
+from app.models.user import User
 from app.schemas.admission import (
     AdmissionApplicationRead,
     AdmissionApplicationPatch,
     AdmissionAssistantChatRequest,
     AdmissionAssistantChatResponse,
-    AdmissionProfileApplyRequest,
     AdmissionVerificationResponse,
     AutoFillResponse,
 )
@@ -24,7 +22,6 @@ from app.services.admission.admission_assistant_service import (
     merge_manual_updates,
     process_admission_turn,
     auto_fill_from_documents,
-    apply_profile_to_application,
 )
 
 router = APIRouter(prefix="/admission", tags=["Admission AI"])
@@ -101,25 +98,6 @@ async def auto_fill_admission_form(
     )
 
 
-@router.post("/apply-profile", response_model=AutoFillResponse)
-async def apply_profile_to_form(
-    body: AdmissionProfileApplyRequest,
-    session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Save the step-3 consolidated profile (from /documents/generate-profile)
-    into the user's admission application. Only fills empty fields.
-    """
-    res = await apply_profile_to_application(session, current_user, body.profile)
-    return AutoFillResponse(
-        application=res["application"],
-        auto_filled_fields=res["auto_filled_fields"],
-        still_missing_fields=res["still_missing_fields"],
-        documents_used=res["documents_used"],
-    )
-
-
 @router.post("/verify", response_model=AdmissionVerificationResponse)
 async def verify_admission_application(
     session: AsyncSession = Depends(get_session),
@@ -131,20 +109,3 @@ async def verify_admission_application(
     """
     res = await cross_verifier.verify_student_application(session, current_user.id)
     return AdmissionVerificationResponse(**res)
-
-
-@router.get("/verify/{student_id}", response_model=AdmissionVerificationResponse)
-async def verify_student_application_by_id(
-    student_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-    current_user: User = Depends(get_current_user),
-):
-    """
-    Verify a specific student application.
-    Students can only view their own; admins, mentors, and coordinators can view any.
-    """
-    if current_user.role == UserRole.STUDENT and current_user.id != student_id:
-        raise HTTPException(status_code=403, detail="Not authorized to verify this application")
-    res = await cross_verifier.verify_student_application(session, student_id)
-    return AdmissionVerificationResponse(**res)
-

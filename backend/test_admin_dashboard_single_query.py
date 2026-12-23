@@ -77,7 +77,10 @@ async def test_admin_dashboard_shape_and_query_count(client, admin_headers):
 
 @pytest.mark.asyncio
 async def test_admin_dashboard_refresh(client, admin_headers):
-    response = await client.get("/api/v1/admin/dashboard/refresh", headers=admin_headers)
+    from app.services.core.cache_service import cache_service
+
+    await cache_service.delete("admin:dashboard")
+    response = await client.get("/api/v1/admin/dashboard", headers=admin_headers)
     assert response.status_code == 200
     data = response.json()
     assert "users" in data

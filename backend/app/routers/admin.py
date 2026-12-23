@@ -5,7 +5,6 @@ All endpoints require admin privileges.
 
 import csv
 import io
-import os
 import uuid
 import re
 from typing import Optional, Dict, Any, List
@@ -13,7 +12,7 @@ from pydantic import BaseModel
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Body
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import case, true
 from sqlmodel import select, func, or_
@@ -30,7 +29,8 @@ from app.models.conversation import Conversation
 from app.models.knowledge import KnowledgeEntry
 from app.models.admission_application import AdmissionApplication
 from app.config import get_settings
-from app.schemas.document import DocumentRead, StudentDocumentSummary
+from app.schemas.document import DocumentRead
+from app.services.admission.admission_assistant_service import application_to_dict
 from app.services.admission.enrollment_rules import document_gate
 from app.services.core.audit_service import audit_service
 
@@ -151,16 +151,6 @@ async def admin_dashboard(
     return await cache_service.get_or_set("admin:dashboard", _compute_dashboard, ttl=30)
 
 
-@router.get("/dashboard/refresh")
-async def admin_dashboard_refresh(
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Refresh admin dashboard statistics on demand by invalidating cached dashboard."""
-    await cache_service.delete("admin:dashboard")
-    return await admin_dashboard(session=session, _admin=_admin)
-
-
 @router.get("/export")
 async def export_data(
     session: AsyncSession = Depends(get_session),
@@ -210,6 +200,7 @@ async def export_data(
 async def list_applications(
     status: Optional[str] = Query(default=None),
     search: Optional[str] = Query(default=None),
+    unassigned: bool = Query(default=False, description="Only students without a mentor"),
     skip: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     session: AsyncSession = Depends(get_session),
@@ -236,6 +227,8 @@ async def list_applications(
     )
     if status:
         statement = statement.where(User.admission_status == status)
+    if unassigned:
+        statement = statement.where(User.mentor_id.is_(None))
     if search:
         statement = statement.where(
             or_(
@@ -322,27 +315,7 @@ async def get_application_detail(
             "mentor_id": str(student.mentor_id) if student.mentor_id else None,
             "created_at": student.created_at.isoformat() if student.created_at else None,
         },
-        "application": {
-            "full_name": application.full_name if application else None,
-            "email": application.email if application else None,
-            "phone": application.phone if application else None,
-            "date_of_birth": str(application.date_of_birth) if application and application.date_of_birth else None,
-            "program_choice": application.program_choice if application else None,
-            "previous_institution": application.previous_institution if application else None,
-            "board_10": application.board_10 if application else None,
-            "percentage_10": application.percentage_10 if application else None,
-            "board_12": application.board_12 if application else None,
-            "percentage_12": application.percentage_12 if application else None,
-            "address_line1": application.address_line1 if application else None,
-            "city": application.city if application else None,
-            "state": application.state if application else None,
-            "postal_code": application.postal_code if application else None,
-            "country": application.country if application else None,
-            "guardian_name": application.guardian_name if application else None,
-            "guardian_phone": application.guardian_phone if application else None,
-            "pipeline_percent": application.pipeline_percent if application else 0,
-            "updated_at": application.updated_at.isoformat() if application and application.updated_at else None,
-        } if application else None,
+        "application": application_to_dict(application) if application else None,
         "documents": [
             {
                 "id": str(doc.id),
@@ -604,7 +577,7 @@ async def request_reupload(
         title="Document Re-upload Requested",
         body=f"Please re-upload your document(s){doc_str}. Reason: {reason}",
         payload={
-            "route": "/documents",
+            "route": "/admission",
             "targeted_document_ids": [str(d.id) for d in target_docs],
         },
     )
@@ -769,23 +742,6 @@ def _build_ai_verification(application, documents):
 
 # ─── EXISTING USER MANAGEMENT ─────────────────────────────────────────
 
-@router.get("/users", response_model=list[UserRead])
-async def admin_list_users(
-    role: Optional[str] = Query(default=None),
-    skip: int = Query(default=0, ge=0),
-    limit: int = Query(default=50, ge=1, le=200),
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """List all users with pagination and optional role filter."""
-    statement = select(User)
-    if role:
-        statement = statement.where(User.role == role)
-    statement = statement.order_by(User.created_at.desc()).offset(skip).limit(limit)
-    result = await session.execute(statement)
-    return [UserRead.model_validate(u) for u in result.scalars().all()]
-
-
 @router.get("/users/{user_id}", response_model=UserRead)
 async def admin_get_user(
     user_id: uuid.UUID,
@@ -893,29 +849,6 @@ async def admin_list_user_documents(
     result = await session.execute(statement)
     documents = result.scalars().all()
     return [DocumentRead.model_validate(doc) for doc in documents]
-
-
-@router.get("/documents/{doc_id}/file")
-async def admin_view_document_file(
-    doc_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Serve a student's uploaded document file directly for admin review."""
-    statement = select(Document).where(Document.id == doc_id)
-    result = await session.execute(statement)
-    document = result.scalar_one_or_none()
-
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if not os.path.exists(document.file_path):
-        raise HTTPException(status_code=404, detail="File not found on disk")
-
-    return FileResponse(
-        path=document.file_path,
-        media_type=document.file_type,
-        filename=document.original_filename,
-    )
 
 
 @router.get("/mentors", response_model=list[UserRead])
@@ -1105,41 +1038,6 @@ async def admin_delete_user(
     return None
 
 
-@router.get("/system")
-async def admin_system_info(
-    _admin: User = Depends(require_admin),
-):
-    """Get system configuration and health information."""
-    from app.database import engine
-    from sqlalchemy import text
-
-    db_status = "unknown"
-    try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        db_status = "connected"
-    except Exception:
-        db_status = "disconnected"
-
-    return {
-        "app": {
-            "name": settings.APP_NAME,
-            "version": settings.VERSION,
-            "environment": settings.APP_ENV,
-        },
-        "database": {
-            "url": str(settings.DATABASE_URL).split("@")[-1],
-            "status": db_status,
-        },
-        "features": {
-            "admin_dashboard": settings.ENABLE_ADMIN_DASHBOARD,
-            "document_verification": settings.ENABLE_DOCUMENT_VERIFICATION,
-            "rag_search": settings.ENABLE_RAG_SEARCH,
-            "escalation_agent": settings.ENABLE_ESCALATION_AGENT,
-        },
-    }
-
-
 @router.get("/analytics")
 async def admin_analytics(
     session: AsyncSession = Depends(get_session),
@@ -1211,119 +1109,7 @@ async def admin_analytics(
     }
 
 
-@router.get("/students/{user_id}/documents")
-async def admin_get_student_documents(
-    user_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Get all documents uploaded by a specific student (admin only)."""
-    student = await session.get(User, user_id)
-    if not student:
-        raise HTTPException(status_code=404, detail="Student not found")
-
-    doc_stmt = (
-        select(Document)
-        .where(Document.user_id == user_id)
-        .order_by(Document.created_at.desc())
-    )
-    doc_result = await session.execute(doc_stmt)
-    documents = doc_result.scalars().all()
-
-    return {
-        "student": {
-            "id": str(student.id),
-            "full_name": student.full_name,
-            "email": student.email,
-        },
-        "documents": [
-            {
-                "id": str(doc.id),
-                "original_filename": doc.original_filename,
-                "file_type": doc.file_type,
-                "file_size_bytes": doc.file_size_bytes,
-                "document_type": doc.document_type,
-                "status": doc.status,
-                "ocr_text": doc.ocr_text,
-                "ocr_confidence": doc.ocr_confidence,
-                "rejection_reason": doc.rejection_reason,
-                "verified_by": str(doc.verified_by) if doc.verified_by else None,
-                "verified_at": doc.verified_at.isoformat() if doc.verified_at else None,
-                "created_at": doc.created_at.isoformat() if doc.created_at else None,
-            }
-            for doc in documents
-        ],
-    }
-
-
 # ─── DOCUMENT VERIFICATION SUMMARY ─────────────────────────────────────────
-
-@router.get("/students/document-summary", response_model=list[StudentDocumentSummary])
-async def admin_student_document_summary(
-    limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Per-student document verification summary for the admin review list.
-
-    Returns one row per student (student role) with counts of verified /
-    rejected / pending documents, computed in a single grouped query so the
-    frontend never needs to fetch every document to render the list.
-    """
-    pending_statuses = [
-        DocumentStatus.UPLOADED,
-        DocumentStatus.PROCESSING,
-        DocumentStatus.EXTRACTION_COMPLETED,
-    ]
-    statement = (
-        select(
-            User.id,
-            User.full_name,
-            User.email,
-            User.admission_id,
-            User.admission_status,
-            func.coalesce(func.count(Document.id), 0),
-            func.coalesce(
-                func.sum(case((Document.status == DocumentStatus.VERIFIED, 1), else_=0)), 0
-            ),
-            func.coalesce(
-                func.sum(case((Document.status == DocumentStatus.REJECTED, 1), else_=0)), 0
-            ),
-            func.coalesce(
-                func.sum(case((Document.status.in_(pending_statuses), 1), else_=0)), 0
-            ),
-        )
-        .outerjoin(Document, Document.user_id == User.id)
-        .where(User.role == UserRole.STUDENT)
-        .group_by(User.id)
-        .order_by(User.created_at.desc())
-        .offset(offset)
-        .limit(limit)
-    )
-    result = await session.execute(statement)
-    out = []
-    for row in result.all():
-        admission_status = row[4]
-        out.append(
-            StudentDocumentSummary(
-                id=row[0],
-                full_name=row[1],
-                email=row[2],
-                admission_id=row[3],
-                admission_status=(
-                    getattr(admission_status, "value", admission_status)
-                    if admission_status is not None
-                    else None
-                ),
-                documents_total=int(row[5] or 0),
-                documents_verified=int(row[6] or 0),
-                documents_rejected=int(row[7] or 0),
-                documents_pending=int(row[8] or 0),
-            )
-        )
-    return out
-
 
 @router.get("/verification-queue-count")
 async def admin_verification_queue_count(
@@ -1474,32 +1260,6 @@ def _fuzzy_name_match(name1: str, name2: str, threshold: float = 0.6) -> bool:
     return overlap / max(len(words1), len(words2)) >= threshold
 
 
-@router.get("/documents/{doc_id}/download")
-async def admin_download_document(
-    doc_id: uuid.UUID,
-    session: AsyncSession = Depends(get_session),
-    _admin: User = Depends(require_admin),
-):
-    """Download a student document as a file attachment (admin only)."""
-    statement = select(Document).where(Document.id == doc_id)
-    result = await session.execute(statement)
-    document = result.scalar_one_or_none()
-
-    if not document:
-        raise HTTPException(status_code=404, detail="Document not found")
-    if not os.path.exists(document.file_path):
-        raise HTTPException(status_code=404, detail="File not found on server")
-
-    return FileResponse(
-        path=document.file_path,
-        media_type=document.file_type or "application/octet-stream",
-        filename=document.original_filename or document.filename,
-        headers={
-            "Content-Disposition": f'attachment; filename="{document.original_filename or document.filename}"'
-        },
-    )
-
-
 @router.get("/all-documents")
 async def admin_list_all_documents(
     status: Optional[str] = Query(default=None),
@@ -1515,7 +1275,12 @@ async def admin_list_all_documents(
         .order_by(Document.created_at.desc())
     )
     if status:
-        stmt = stmt.where(Document.status == status.lower())
+        # One status, or several separated by commas (the review queue).
+        try:
+            wanted = [DocumentStatus(value.strip().lower()) for value in status.split(",") if value.strip()]
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Unknown document status") from exc
+        stmt = stmt.where(Document.status.in_(wanted))
     stmt = stmt.offset(skip).limit(limit)
     result = await session.execute(stmt)
     rows = result.all()

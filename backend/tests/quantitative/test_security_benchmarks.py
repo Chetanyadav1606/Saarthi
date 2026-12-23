@@ -86,12 +86,12 @@ async def run_rbac_matrix_benchmark() -> Dict[str, Any]:
         ("/api/v1/admin/analytics", "GET", ["admin", "system_admin"]),
         ("/api/v1/admin/export", "GET", ["admin", "system_admin"]),
         ("/api/v1/admin/applications", "GET", ["admin", "system_admin"]),
-        ("/api/v1/roles/", "GET", ["admin", "system_admin"]),
+        ("/api/v1/admin/mentors", "GET", ["admin", "system_admin"]),
         # Sysadmin restricted routes (require_system_admin: system_admin only)
         ("/api/v1/sysadmin/dashboard", "GET", ["system_admin"]),
         ("/api/v1/sysadmin/users", "GET", ["system_admin"]),
         ("/api/v1/sysadmin/audit", "GET", ["system_admin"]),
-        ("/api/v1/roles/seed", "POST", ["system_admin"]),
+        ("/api/v1/sysadmin/roles/seed", "POST", ["system_admin"]),
     ]
 
     total_checks = 0

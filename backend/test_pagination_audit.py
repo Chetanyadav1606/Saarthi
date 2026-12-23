@@ -45,18 +45,14 @@ async def test_pagination_limits_enforced():
         # 1. Test limit > 200 returns 422 on audited endpoints
         endpoints_to_test = [
             ("/api/v1/documents/my-documents", student_token),
-            ("/api/v1/documents/pending", admin_token),
             ("/api/v1/mentor/notes", mentor_token),
             ("/api/v1/messages/contacts", student_token),
             ("/api/v1/admin/mentors", admin_token),
-            ("/api/v1/admin/students/document-summary", admin_token),
             ("/api/v1/tickets/", admin_token),
             ("/api/v1/coordinator/interviews", coord_token),
             ("/api/v1/knowledge/entries", admin_token),
             ("/api/v1/sysadmin/users", sysadmin_token),
-            ("/api/v1/users/", admin_token),
             ("/api/v1/tasks/templates", admin_token),
-            ("/api/v1/roles/", admin_token),
             ("/api/v1/payments/payments", student_token),
         ]
 

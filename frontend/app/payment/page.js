@@ -1,501 +1,210 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
+import { useCallback, useEffect, useState } from 'react'
+import { Download, Loader2 } from 'lucide-react'
 import AppShell from '@/components/AppShell'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { useToast } from '@/components/ui/Toast'
+import { ErrorState, ListSkeleton, PageHeader, Panel } from '@/components/shared'
+import { payment as paymentApi } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { withStudentRoute } from '@/lib/protected-route'
-import { payment as paymentApi } from '@/lib/api'
-import {
-  CreditCard, Download, CheckCircle2, AlertCircle, ShieldCheck,
-  Receipt, ArrowRight, RefreshCw, Sparkles, Building, Landmark,
-  Smartphone, Wallet
-} from 'lucide-react'
+import { formatDate } from '@/lib/time'
+import { humanize } from '@/lib/status'
 
-function PaymentPage() {
+const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`
+const PAYMENT_STATUS = {
+  captured: ['Paid', 'success'],
+  created: ['Not completed', 'secondary'],
+  failed: ['Failed', 'destructive'],
+  refunded: ['Refunded', 'info'],
+}
+
+function Fees() {
   const { user } = useAuth()
+  const { addToast } = useToast()
   const [summary, setSummary] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(null)
   const [paying, setPaying] = useState(null)
   const [message, setMessage] = useState(null)
-  const [razorpayReady, setRazorpayReady] = useState(false)
 
-  // Load Razorpay Checkout.js dynamically
+  // Razorpay's own checkout script. It must be loaded from their domain.
   useEffect(() => {
     const script = document.createElement('script')
     script.src = 'https://checkout.razorpay.com/v1/checkout.js'
     script.async = true
-    script.onload = () => setRazorpayReady(true)
     document.body.appendChild(script)
-    return () => {
-      if (document.body.contains(script)) {
-        document.body.removeChild(script)
-      }
-    }
+    return () => script.remove()
   }, [])
 
-  const loadSummary = useCallback(async () => {
-    setLoading(true)
+  const load = useCallback(async () => {
+    setError(null)
     try {
-      const data = await paymentApi.summary()
-      setSummary(data)
+      setSummary(await paymentApi.summary())
     } catch (e) {
-      console.error('Failed to load fee summary', e)
-    } finally {
-      setLoading(false)
+      setError(e.message || 'Your fees could not be loaded.')
     }
   }, [])
+  useEffect(() => { load() }, [load]) // eslint-disable-line react-hooks/set-state-in-effect
 
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    loadSummary()
-  }, [loadSummary])
+  const confirm = async (ids, method) => {
+    const res = await paymentApi.verifyPayment({ ...ids, payment_method: method })
+    setMessage({ ok: true, text: res.message || 'Your payment was recorded.' })
+    await load()
+  }
 
-  const handlePay = async (amount, feeType) => {
+  const pay = async (amount, feeType) => {
     setPaying(feeType)
     setMessage(null)
     try {
       const order = await paymentApi.createOrder(amount, feeType)
-
-      if (typeof window !== 'undefined' && window.Razorpay && order.key_id) {
-        const options = {
+      if (window.Razorpay && order.key_id) {
+        new window.Razorpay({
           key: order.key_id,
           amount: order.amount_in_paise,
           currency: order.currency,
           name: 'Saarthi Admissions',
-          description: feeType === 'admission_full' ? 'Full Admission Fee' : 'Admission Fee Installment',
+          description: feeType === 'admission_full' ? 'Admission fee' : 'Admission fee instalment',
           order_id: order.order_id,
-          handler: async function (response) {
+          prefill: { name: user?.full_name || '', email: user?.email || '', contact: user?.phone || '' },
+          theme: { color: '#0E555E' },
+          modal: { ondismiss: () => setPaying(null) },
+          handler: async (r) => {
             try {
-              const res = await paymentApi.verifyPayment({
-                razorpay_order_id: response.razorpay_order_id,
-                razorpay_payment_id: response.razorpay_payment_id,
-                razorpay_signature: response.razorpay_signature,
-                payment_method: 'razorpay_gateway',
-              })
-              setMessage({
-                type: 'success',
-                text: res.message || 'Payment recorded successfully.',
-                receiptNumber: res.receipt_number,
-              })
-              await loadSummary()
-            } catch (err) {
-              setMessage({ type: 'error', text: err.message || 'Payment verification failed' })
+              await confirm({
+                razorpay_order_id: r.razorpay_order_id,
+                razorpay_payment_id: r.razorpay_payment_id,
+                razorpay_signature: r.razorpay_signature,
+              }, 'razorpay_gateway')
+            } catch (e) {
+              setMessage({ ok: false, text: `We could not confirm your payment. ${e.message || ''} If money left your account, raise a ticket with payment ID ${r.razorpay_payment_id}.` })
+            } finally {
+              setPaying(null)
             }
           },
-          prefill: {
-            name: user?.full_name || '',
-            email: user?.email || '',
-            contact: user?.phone || '',
-          },
-          theme: {
-            color: '#4f46e5',
-          },
-          modal: {
-            ondismiss: function () {
-              setPaying(null)
-            },
-          },
-        }
-
-        const rzp = new window.Razorpay(options)
-        rzp.open()
-      } else {
-        // Fallback simulation for test environment without live checkout script
-        const mockPaymentId = `pay_mock_${Date.now()}`
-        const res = await paymentApi.verifyPayment({
-          razorpay_order_id: order.order_id,
-          razorpay_payment_id: mockPaymentId,
-          razorpay_signature: 'test_signature',
-          payment_method: 'test_mode',
-        })
-        setMessage({
-          type: 'success',
-          text: res.message || 'Test payment recorded successfully.',
-          receiptNumber: res.receipt_number,
-        })
-        await loadSummary()
+        }).open()
+        return
       }
+      // Test mode without the checkout script. The server accepts this signature only in development.
+      await confirm({
+        razorpay_order_id: order.order_id,
+        razorpay_payment_id: `pay_mock_${Date.now()}`,
+        razorpay_signature: 'test_signature',
+      }, 'test_mode')
+      setPaying(null)
     } catch (e) {
-      setMessage({ type: 'error', text: e.message || 'Order creation failed' })
-    } finally {
+      setMessage({ ok: false, text: e.message || 'The payment could not be started.' })
       setPaying(null)
     }
   }
 
-  const handleDownloadReceipt = (paymentId) => {
-    const url = paymentApi.getReceiptUrl(paymentId)
-    window.open(url, '_blank')
-  }
-
-  const handleDownloadPdf = async (paymentId, receiptNumber) => {
+  const download = async (record) => {
     try {
-      const blob = await paymentApi.downloadReceiptPdf(paymentId)
-      const blobUrl = window.URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = blobUrl
-      link.download = `Fee_Receipt_${receiptNumber || paymentId}.pdf`
-      document.body.appendChild(link)
-      link.click()
-      document.body.removeChild(link)
-      window.URL.revokeObjectURL(blobUrl)
-    } catch {
-      const pdfUrl = paymentApi.getReceiptPdfUrl(paymentId)
-      window.open(pdfUrl, '_blank')
+      const url = URL.createObjectURL(await paymentApi.downloadReceiptPdf(record.id))
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `Fee_Receipt_${record.receipt_number || record.id}.pdf`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      addToast(`The receipt could not be downloaded. ${e.message || ''}`, 'error')
     }
   }
 
-  if (loading) {
-    return (
-      <AppShell>
-        <div className="space-y-6">
-          <Skeleton className="h-10 w-64" />
-          <div className="grid gap-6 md:grid-cols-3">
-            <Skeleton className="md:col-span-2 h-96 rounded-xl" />
-            <Skeleton className="h-96 rounded-xl" />
-          </div>
-        </div>
-      </AppShell>
-    )
-  }
+  if (error) return <ErrorState message={error} onRetry={load} />
+  if (!summary) return <ListSkeleton />
 
-  // A paid fee is not the same as enrollment; only the server-set status counts.
-  const isEnrolled = summary?.admission_status === 'ENROLLED'
-  const latestPayment = summary?.payment_history?.find(p => p.status === 'captured')
+  const status = summary.admission_status
+  const approved = ['APPROVED', 'ENROLLED'].includes(status)
 
   return (
-    <AppShell>
-      <div className="space-y-6">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Admission Fee Payment</h1>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              Manage fee payments, view installment schedules, and download official receipts
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="px-3 py-1 font-semibold">
-              Status: {summary?.admission_status?.replace(/_/g, ' ')}
-            </Badge>
-            <Button variant="ghost" size="sm" onClick={loadSummary}>
-              <RefreshCw className="w-3.5 h-3.5 mr-1" /> Refresh
-            </Button>
-          </div>
-        </div>
+    <>
+      <PageHeader title="Fees" description="Pay your admission fee and download receipts." />
 
-        {/* Status Message Alert */}
-        {message && (
-          <div
-            className={`p-4 rounded-xl border flex items-center justify-between gap-3 ${
-              message.type === 'success'
-                ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
-                : 'bg-red-50 dark:bg-red-950/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              {message.type === 'success' ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
-              ) : (
-                <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
+      {message && (
+        <p role={message.ok ? 'status' : 'alert'} className={`mb-6 rounded-xl border p-4 ${message.ok ? 'border-success/30 bg-success/10' : 'border-destructive/30 bg-destructive/5'}`}>
+          {message.text}
+        </p>
+      )}
+
+      <div className="grid items-start gap-6 lg:grid-cols-3">
+        <Panel className="lg:order-2" title={summary.is_fully_paid ? 'Paid in full' : 'Left to pay'}>
+          <p className="font-display text-4xl font-bold tabular-nums">{rupees(summary.is_fully_paid ? summary.amount_paid : summary.amount_pending)}</p>
+          {!summary.is_fully_paid && (
+            <>
+              <p className="mt-1 text-muted-foreground">{rupees(summary.amount_paid)} paid of {rupees(summary.total_due)}</p>
+              {!approved && (
+                <p className="mt-4 rounded-lg bg-warning/10 p-3">Your application is not approved yet. You can pay now, but you are enrolled only after approval.</p>
               )}
-              <span className="text-sm font-medium">{message.text}</span>
-            </div>
-            {message.receiptNumber && latestPayment && (
-              <Button
-                size="sm"
-                variant="outline"
-                className="gap-1.5 h-8 text-xs border-emerald-300 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-700 dark:text-emerald-300"
-                onClick={() => handleDownloadReceipt(latestPayment.id)}
-              >
-                <Receipt className="w-3.5 h-3.5" /> View Receipt
-              </Button>
-            )}
-          </div>
-        )}
-
-        {/* Enrollment Celebration Banner */}
-        {isEnrolled && (
-          <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border border-emerald-300 dark:border-emerald-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-lg shadow-emerald-500/20 flex-shrink-0">
-                <Sparkles className="w-6 h-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                  Admission Formally Confirmed & Enrolled!
-                </h3>
-                <p className="text-xs text-slate-600 dark:text-slate-400">
-                  Your admission fee has been recorded. Next step: complete orientation tasks and ID generation.
-                </p>
-              </div>
-            </div>
-            {latestPayment && (
-              <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 border-emerald-400 text-emerald-800 dark:text-emerald-200 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                  onClick={() => handleDownloadReceipt(latestPayment.id)}
-                >
-                  <Receipt className="w-4 h-4" /> View HTML
+              <div className="mt-5 space-y-2">
+                <Button className="h-11 w-full" disabled={!!paying} onClick={() => pay(summary.amount_pending, 'admission_full')}>
+                  {paying === 'admission_full' && <Loader2 className="mr-2 h-4 w-4 animate-spin" />} Pay {rupees(summary.amount_pending)}
                 </Button>
-                <Button
-                  size="sm"
-                  className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm"
-                  onClick={() => handleDownloadPdf(latestPayment.id, latestPayment.receipt_number)}
-                >
-                  <Download className="w-4 h-4" /> Download PDF Receipt
-                </Button>
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="grid gap-6 md:grid-cols-3">
-          {/* Fee Structure Table */}
-          <div className="md:col-span-2 space-y-4">
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
-                    <CardTitle className="text-lg">Fee Structure Breakdown</CardTitle>
-                    <CardDescription>Academic Year 2026–2027 Engineering Admission</CardDescription>
-                  </div>
-                  <Badge variant="secondary" className="text-xs">
-                    Fixed Institutional Schedule
-                  </Badge>
-                </div>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-3">
-                  {(summary?.fee_breakdown || []).map((item) => (
-                    <div
-                      key={item.label}
-                      className="flex items-center justify-between py-2 border-b border-slate-100 dark:border-slate-800 last:border-0"
-                    >
-                      <span className="text-sm text-slate-700 dark:text-slate-300">{item.label}</span>
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                        {item.formatted_amount}
-                      </span>
-                    </div>
-                  ))}
-                  <div className="flex items-center justify-between pt-3 border-t-2 border-slate-200 dark:border-slate-700">
-                    <span className="text-base font-bold text-slate-900 dark:text-white">Total Institutional Fee</span>
-                    <span className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
-                      ₹{summary?.total_due?.toLocaleString()}
-                    </span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Payment History & E-Receipts */}
-            {summary?.payment_history?.length > 0 && (
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center gap-2">
-                    <Receipt className="w-4 h-4 text-primary" />
-                    <CardTitle className="text-base">Payment History & E-Receipts</CardTitle>
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-3">
-                    {summary.payment_history.map((record) => {
-                      const formattedDate = record.created_at
-                        ? new Date(record.created_at).toLocaleDateString('en-IN', {
-                            day: 'numeric',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : null
-
-                      const feeLabel = record.fee_type
-                        ? record.fee_type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-                        : 'Admission Fee'
-
-                      return (
-                        <div
-                          key={record.id}
-                          className="p-3.5 rounded-xl border border-border bg-accent/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-sm font-bold text-foreground">
-                                ₹{record.amount?.toLocaleString()}
-                              </span>
-                              <Badge variant={record.status === 'captured' ? 'default' : 'secondary'} className="text-[10px]">
-                                {record.status}
-                              </Badge>
-                              <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                                {feeLabel}
-                              </Badge>
-                            </div>
-                            <p className="text-xs text-muted-foreground">
-                              Receipt: <span className="font-mono font-medium text-foreground">{record.receipt_number}</span> · Ref: {record.payment_id || record.order_id}
-                            </p>
-                            {formattedDate && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                                Paid on {formattedDate}
-                              </p>
-                            )}
-                          </div>
-                          {record.status === 'captured' && (
-                            <div className="flex items-center gap-1.5 flex-shrink-0">
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                className="text-xs h-8 px-2.5 gap-1.5"
-                                onClick={() => handleDownloadReceipt(record.id)}
-                              >
-                                <Receipt className="w-3.5 h-3.5" /> HTML
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="text-xs h-8 px-2.5 gap-1.5 border-primary/30 text-primary hover:bg-primary/5"
-                                onClick={() => handleDownloadPdf(record.id, record.receipt_number)}
-                              >
-                                <Download className="w-3.5 h-3.5" /> PDF
-                              </Button>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-
-            {/* Supported Payment Channels */}
-            <Card>
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base">Payment Methods Supported</CardTitle>
-                <CardDescription className="text-xs">
-                  Processed securely via Razorpay with 256-bit SSL encryption
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
-                  {[
-                    { icon: Smartphone, label: 'UPI / QR', desc: 'GPay, PhonePe, Paytm' },
-                    { icon: Landmark, label: 'Net Banking', desc: '50+ Indian Banks' },
-                    { icon: CreditCard, label: 'Cards', desc: 'Visa, Master, RuPay' },
-                    { icon: Wallet, label: 'Wallets', desc: 'Instant confirmation' },
-                  ].map((chan) => (
-                    <div key={chan.label} className="p-3 rounded-xl bg-accent/30 border border-border/50">
-                      <chan.icon className="w-5 h-5 mx-auto text-primary mb-1.5" />
-                      <p className="text-xs font-semibold text-foreground">{chan.label}</p>
-                      <p className="text-[10px] text-muted-foreground">{chan.desc}</p>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Right Column: Checkout & Balance Summary */}
-          <div className="space-y-4">
-            <Card className="border-indigo-200 dark:border-indigo-900/50 shadow-md">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Payment Summary</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/30 text-center border border-indigo-100 dark:border-indigo-900/40">
-                  <p className="text-xs text-indigo-600 dark:text-indigo-400 font-semibold uppercase tracking-wider">
-                    Balance Pending
-                  </p>
-                  <p className="text-3xl font-extrabold text-indigo-700 dark:text-indigo-300 mt-1">
-                    ₹{summary?.amount_pending?.toLocaleString()}
-                  </p>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Total Fee</span>
-                    <span className="font-semibold text-foreground">₹{summary?.total_due?.toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Amount Paid</span>
-                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      ₹{summary?.amount_paid?.toLocaleString()}
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-border/50">
-                    <span className="text-muted-foreground">Gateway Mode</span>
-                    <span className="font-medium text-foreground">Razorpay (Test Gateway)</span>
-                  </div>
-                  <div className="flex justify-between py-1">
-                    <span className="text-muted-foreground">Due Date</span>
-                    <span className="font-semibold text-foreground">Prior to Orientation</span>
-                  </div>
-                </div>
-
-                {/* Payment Action Buttons */}
-                {!summary?.is_fully_paid ? (
-                  <div className="space-y-2 pt-2">
-                    <Button
-                      className="w-full gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
-                      disabled={paying !== null}
-                      onClick={() => handlePay(summary?.amount_pending, 'admission_full')}
-                    >
-                      <CreditCard className="w-4 h-4" />
-                      {paying === 'admission_full'
-                        ? 'Opening Gateway...'
-                        : `Pay Full Balance (₹${summary?.amount_pending?.toLocaleString()})`}
-                    </Button>
-
-                    {summary?.available_installments?.length > 1 && (
-                      <div className="space-y-2 pt-2">
-                        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                          Or Pay in Installments:
-                        </p>
-                        {summary.available_installments.slice(1).map((inst) => (
-                          <Button
-                            key={inst.fee_type}
-                            variant="outline"
-                            className="w-full justify-between text-xs h-9"
-                            disabled={paying !== null}
-                            onClick={() => handlePay(inst.amount, inst.fee_type)}
-                          >
-                            <span>{inst.label}</span>
-                            <span className="font-bold">₹{inst.amount?.toLocaleString()}</span>
-                          </Button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/20 text-center text-emerald-700 dark:text-emerald-400 text-xs font-semibold">
-                    ✓ All admission fees have been cleared in full.
-                  </div>
+                {summary.available_installments?.length > 1 && (
+                  <>
+                    <p className="pt-3 font-medium">Or pay in parts</p>
+                    {summary.available_installments.slice(1).map((part) => (
+                      <Button key={part.fee_type} variant="outline" className="h-11 w-full justify-between" disabled={!!paying} onClick={() => pay(part.amount, part.fee_type)}>
+                        <span>{part.label}</span><span className="tabular-nums">{rupees(part.amount)}</span>
+                      </Button>
+                    ))}
+                  </>
                 )}
-              </CardContent>
-            </Card>
+              </div>
+              <p className="mt-4 text-sm text-muted-foreground">Payments are handled by Razorpay: UPI, cards, net banking and wallets.</p>
+            </>
+          )}
+        </Panel>
 
-            {/* Security Assurance */}
-            <Card className="bg-slate-50 dark:bg-slate-900/50 border-dashed">
-              <CardContent className="p-4 space-y-2 text-xs text-muted-foreground">
-                <div className="flex items-center gap-2 text-foreground font-semibold">
-                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  RBI & NPCI Compliant
+        <div className="space-y-6 lg:col-span-2">
+          <Panel title="What the fee covers">
+            <dl className="divide-y divide-border">
+              {(summary.fee_breakdown || []).map((item) => (
+                <div key={item.label} className="flex justify-between gap-4 py-3 first:pt-0">
+                  <dt>{item.label}</dt>
+                  <dd className="tabular-nums">{item.formatted_amount}</dd>
                 </div>
-                <p className="text-[11px] leading-relaxed">
-                  Transactions are processed securely through certified banking gateways. Official receipts are issued instantly with digital verification stamps.
-                </p>
-              </CardContent>
-            </Card>
-          </div>
+              ))}
+              <div className="flex justify-between gap-4 pt-3 text-lg font-semibold">
+                <dt>Total</dt>
+                <dd className="tabular-nums">{rupees(summary.total_due)}</dd>
+              </div>
+            </dl>
+          </Panel>
+
+          <Panel title="Payments">
+            {summary.payment_history?.length ? (
+              <ul className="divide-y divide-border">
+                {summary.payment_history.map((r) => {
+                  const [label, variant] = PAYMENT_STATUS[r.status] || [humanize(r.status), 'secondary']
+                  return (
+                    <li key={r.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="min-w-0">
+                        <p className="flex flex-wrap items-center gap-2 font-medium">
+                          <span className="tabular-nums">{rupees(r.amount)}</span> <Badge variant={variant}>{label}</Badge>
+                        </p>
+                        <p className="break-words text-muted-foreground">
+                          {[humanize(r.fee_type || 'Admission fee'), r.created_at && formatDate(r.created_at), r.receipt_number && `Receipt ${r.receipt_number}`].filter(Boolean).join(' · ')}
+                        </p>
+                      </div>
+                      {r.status === 'captured' && (
+                        <Button variant="outline" className="h-10 shrink-0" onClick={() => download(r)}><Download className="mr-2 h-4 w-4" /> Receipt</Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : <p className="text-muted-foreground">No payments yet.</p>}
+          </Panel>
         </div>
       </div>
-    </AppShell>
+    </>
   )
+}
+
+function PaymentPage() {
+  return <AppShell><Fees /></AppShell>
 }
 
 export default withStudentRoute(PaymentPage)

@@ -81,12 +81,6 @@ class AutoFillResponse(BaseModel):
     documents_used: List[Dict[str, Any]]
 
 
-class AdmissionProfileApplyRequest(BaseModel):
-    """Step-3 consolidated profile (same shape as /documents/generate-profile)."""
-
-    profile: Dict[str, Any]
-
-
 class AdmissionAssistantChatRequest(BaseModel):
     """Optional dedicated endpoint body (same as chat message)."""
 
@@ -114,4 +108,3 @@ class AdmissionVerificationResponse(BaseModel):
     discrepancies: Optional[List[Dict[str, Any]]] = None
     auto_fill_recommendations: Optional[Dict[str, Any]] = None
     documents_analyzed: Optional[int] = 0
-

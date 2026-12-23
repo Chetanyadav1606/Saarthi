@@ -145,9 +145,9 @@ SUITE_DEFINITIONS: dict[str, list[EndpointSpec]] = {
         EndpointSpec(
             suite="lists",
             method="GET",
-            path="/api/v1/admin/users?limit=50",
-            role="admin",
-            description="Paginated user list (admin)",
+            path="/api/v1/sysadmin/users?limit=50",
+            role="sysadmin",
+            description="Paginated user list (system admin)",
         ),
         EndpointSpec(
             suite="lists",

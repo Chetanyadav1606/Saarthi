@@ -292,7 +292,6 @@ async def test_document_file_access_is_role_scoped(client, accounts):
         f"/api/v1/mentor/students/{accounts['owner']['id']}"
         f"/documents/{document_id}/file"
     )
-    admin_url = f"/api/v1/admin/documents/{document_id}/file"
 
     cases = (
         ("owner", general_url, 200),
@@ -302,7 +301,6 @@ async def test_document_file_access_is_role_scoped(client, accounts):
         ("admin", general_url, 200),
         ("mentor", mentor_url, 200),
         ("other_mentor", mentor_url, 404),
-        ("admin", admin_url, 200),
     )
 
     for actor, url, expected_status in cases:

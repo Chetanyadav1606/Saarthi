@@ -9,7 +9,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
-from sqlmodel import select, func
+from sqlmodel import select, func, or_
 
 from app.database import get_session, engine
 from app.schemas.user import UserRead, UserUpdate
@@ -63,6 +63,7 @@ async def sysadmin_dashboard(
 @router.get("/users", response_model=list[UserRead])
 async def list_all_users(
     role: Optional[str] = Query(default=None),
+    search: Optional[str] = Query(default=None, max_length=255),
     skip: int = Query(default=0, ge=0),
     offset: Optional[int] = Query(default=None, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
@@ -74,6 +75,8 @@ async def list_all_users(
     stmt = select(User)
     if role:
         stmt = stmt.where(User.role == role)
+    if search:
+        stmt = stmt.where(or_(User.full_name.ilike(f"%{search}%"), User.email.ilike(f"%{search}%")))
     stmt = stmt.order_by(User.created_at.desc()).offset(effective_offset).limit(limit)
     result = await session.execute(stmt)
     return [UserRead.model_validate(u) for u in result.scalars().all()]

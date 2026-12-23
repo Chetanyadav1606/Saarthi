@@ -1,5 +1,3 @@
-@import '@/app/design_tokens.css';
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
@@ -7,102 +5,105 @@
 
 @layer base {
   :root {
-    --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
-    --font-mono: 'JetBrains Mono', monospace;
-    --radius: 0.5rem;
+    /* Fonts are loaded with next/font in app/layout.js */
+    --font-sans: var(--font-figtree), system-ui, sans-serif;
+    --font-display: var(--font-bricolage), var(--font-figtree), system-ui, sans-serif;
+    --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+    --radius: 0.625rem;
 
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
-
+    --background: 180 14% 97%;
+    --foreground: 192 42% 11%;
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-
+    --card-foreground: 192 42% 11%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
+    --popover-foreground: 192 42% 11%;
 
-    /* Institutional Cobalt (#1D4ED8) */
-    --primary: 221.2 83.2% 53.3%;
+    /* Deep teal: every interactive element */
+    --primary: 187 74% 21%;
     --primary-foreground: 0 0% 100%;
+    /* Marigold: only for "what to do next" */
+    --highlight: 41 96% 56%;
+    --highlight-foreground: 192 60% 10%;
 
-    --secondary: 214 32% 95%;
-    --secondary-foreground: 222 47% 11%;
+    --secondary: 184 18% 92%;
+    --secondary-foreground: 192 42% 11%;
+    --muted: 184 16% 94%;
+    --muted-foreground: 190 13% 36%;
+    --accent: 184 26% 91%;
+    --accent-foreground: 187 74% 18%;
 
-    --muted: 214 32% 95%;
-    --muted-foreground: 215 16% 47%;
+    --border: 186 15% 86%;
+    --input: 186 13% 76%;
+    --ring: 187 74% 28%;
 
-    --accent: 214 95% 93%;
-    --accent-foreground: 221.2 83.2% 43.3%;
+    --sidebar: 190 66% 11%;
+    --sidebar-foreground: 180 20% 96%;
+    --sidebar-muted: 184 16% 70%;
+    --sidebar-accent: 189 48% 18%;
+    --sidebar-border: 189 44% 18%;
 
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 0 0% 98%;
+    /* Status colours: dark enough to be used as text on their own 10% tint */
+    --success: 146 66% 25%;
+    --success-foreground: 0 0% 100%;
+    --warning: 30 92% 31%;
+    --warning-foreground: 0 0% 100%;
+    --destructive: 2 72% 43%;
+    --destructive-foreground: 0 0% 100%;
+    --info: 206 74% 33%;
+    --info-foreground: 0 0% 100%;
 
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 221.2 83.2% 53.3%;
-
-    --sidebar: 222 47% 98%;
-    --sidebar-foreground: 222 47% 11%;
-    --sidebar-muted: 214 32% 95%;
-    --sidebar-accent: 214 95% 93%;
-    --sidebar-border: 214.3 31.8% 91.4%;
-
-    /* Semantic Verification & Audit Tokens */
-    --success: 158 64% 40%;
-    --warning: 38 92% 50%;
-    --info: 217 91% 60%;
-
-    --chart-1: 221 83% 53%;
-    --chart-2: 158 64% 40%;
-    --chart-3: 38 92% 50%;
-    --chart-4: 0 72% 51%;
-    --chart-5: 262 83% 52%;
+    --chart-1: 187 74% 28%;
+    --chart-2: 41 90% 48%;
+    --chart-3: 146 50% 38%;
+    --chart-4: 2 66% 52%;
+    --chart-5: 206 60% 46%;
   }
 
   .dark {
-    --background: 222 47% 7%;
-    --foreground: 210 40% 98%;
+    color-scheme: dark;
+    --background: 192 36% 7%;
+    --foreground: 180 18% 94%;
+    --card: 192 30% 10%;
+    --card-foreground: 180 18% 94%;
+    --popover: 192 28% 12%;
+    --popover-foreground: 180 18% 94%;
 
-    --card: 222 47% 10%;
-    --card-foreground: 210 40% 98%;
+    --primary: 178 50% 60%;
+    --primary-foreground: 192 70% 8%;
+    --highlight: 41 96% 60%;
+    --highlight-foreground: 192 60% 10%;
 
-    --popover: 222 47% 10%;
-    --popover-foreground: 210 40% 98%;
+    --secondary: 191 24% 16%;
+    --secondary-foreground: 180 18% 94%;
+    --muted: 191 24% 15%;
+    --muted-foreground: 184 12% 68%;
+    --accent: 190 26% 18%;
+    --accent-foreground: 178 50% 72%;
 
-    /* Bright Cobalt for dark contrast */
-    --primary: 217.2 91.2% 62%;
-    --primary-foreground: 0 0% 100%;
+    --border: 191 22% 19%;
+    --input: 191 18% 30%;
+    --ring: 178 50% 60%;
 
-    --secondary: 217 33% 15%;
-    --secondary-foreground: 210 40% 98%;
+    --sidebar: 192 44% 5%;
+    --sidebar-foreground: 180 18% 94%;
+    --sidebar-muted: 184 12% 66%;
+    --sidebar-accent: 190 30% 14%;
+    --sidebar-border: 191 26% 13%;
 
-    --muted: 217 33% 15%;
-    --muted-foreground: 215 20% 65%;
+    --success: 146 48% 62%;
+    --success-foreground: 150 60% 8%;
+    --warning: 38 88% 64%;
+    --warning-foreground: 30 80% 9%;
+    --destructive: 4 82% 71%;
+    --destructive-foreground: 0 70% 10%;
+    --info: 204 76% 70%;
+    --info-foreground: 206 70% 10%;
 
-    --accent: 217 33% 18%;
-    --accent-foreground: 217.2 91.2% 62%;
-
-    --destructive: 0 63% 50%;
-    --destructive-foreground: 0 0% 100%;
-
-    --border: 217 33% 18%;
-    --input: 217 33% 18%;
-    --ring: 217.2 91.2% 62%;
-
-    --sidebar: 222 47% 8%;
-    --sidebar-foreground: 210 40% 98%;
-    --sidebar-muted: 217 33% 14%;
-    --sidebar-accent: 217 33% 16%;
-    --sidebar-border: 217 33% 16%;
-
-    --success: 158 64% 45%;
-    --warning: 38 92% 50%;
-    --info: 217 91% 60%;
-
-    --chart-1: 217 91% 62%;
-    --chart-2: 158 64% 45%;
-    --chart-3: 38 92% 50%;
-    --chart-4: 0 63% 50%;
-    --chart-5: 262 83% 58%;
+    --chart-1: 178 50% 60%;
+    --chart-2: 41 90% 60%;
+    --chart-3: 146 48% 58%;
+    --chart-4: 4 78% 68%;
+    --chart-5: 204 70% 66%;
   }
 
   * {
@@ -117,8 +118,9 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
+
+  h1, h2, h3 { @apply font-display; text-wrap: balance; }
 
   ::selection { @apply bg-primary/20 text-primary; }
   :focus-visible { @apply outline-none ring-2 ring-ring/50 ring-offset-2 ring-offset-background; }
@@ -203,21 +205,10 @@
   }
 }
 
-/* Override Next.js built-in loading bar color to green */
-[data-next-router-prefetch-loading],
-[data-next-page-loading],
-.next-loading-indicator,
-.__next_loading_indicator {
-  --loading-indicator-color: #10b981 !important;
-  background: #10b981 !important;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
-
-/* Next.js 16 Turbopack loading bar */
-[role="progressbar"] {
-  background: #10b981 !important;
-  color: #10b981 !important;
-}
-[role="progressbar"] > * {
-  background: #10b981 !important;
-}
-

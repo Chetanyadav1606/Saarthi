@@ -17,10 +17,8 @@ from app.models.document import Document, DocumentStatus
 from app.services.auth.auth_service import create_access_token
 from app.services.fees.receipt_pdf import build_receipt_pdf
 from app.services.fees.fee_catalog import get_fee_label
-from app.routers.documents import _get_profile_value
 from app.services.admission.admission_assistant_service import (
     _parse_dob,
-    apply_profile_to_application,
     auto_fill_from_documents,
 )
 
@@ -75,32 +73,6 @@ def test_parse_dob_robustness():
     assert _parse_dob("15 / 08 / 2000") == date(2000, 8, 15)
 
 
-def test_get_profile_value_resolves_snake_and_camel_case():
-    """Verify _get_profile_value resolves snake_case regex fields and camelCase schema fields."""
-    regex_fields = {
-        "candidate_name": "Rohan Deshmukh",
-        "seat_no": "M876543",
-        "exam_year": "2023",
-        "total_marks": "450",
-        "percentage": "90.0%",
-        "dob": "12/04/2005",
-        "aadhaar_number": "9876 5432 1098",
-        "last_school_attended": "Modern College Pune",
-        "mother_name": "Sunita",
-        "caste": "OBC",
-    }
-    assert _get_profile_value(regex_fields, "candidateName") == "Rohan Deshmukh"
-    assert _get_profile_value(regex_fields, "seatNumber") == "M876543"
-    assert _get_profile_value(regex_fields, "examYear") == "2023"
-    assert _get_profile_value(regex_fields, "totalMarks") == "450"
-    assert _get_profile_value(regex_fields, "percentage") == "90.0%"
-    assert _get_profile_value(regex_fields, "dateOfBirth") == "12/04/2005"
-    assert _get_profile_value(regex_fields, "aadhaarNumber") == "9876 5432 1098"
-    assert _get_profile_value(regex_fields, "lastSchoolAttended") == "Modern College Pune"
-    assert _get_profile_value(regex_fields, "motherName") == "Sunita"
-    assert _get_profile_value(regex_fields, "caste") == "OBC"
-
-
 @pytest_asyncio.fixture
 async def async_client():
     transport = ASGITransport(app=app)
@@ -108,9 +80,8 @@ async def async_client():
         yield client
 
 
-@pytest.mark.asyncio
-async def test_apply_profile_to_application_populates_address_subfields():
-    """Verify apply_profile_to_application maps address line, city, state, and postal code."""
+async def _auto_fill(documents: dict) -> tuple[dict, object]:
+    """Create a student with already-read documents, auto-fill, return (result, application)."""
     from app.database import async_session
     from app.services.admission.admission_assistant_service import get_or_create_application
 
@@ -125,31 +96,89 @@ async def test_apply_profile_to_application_populates_address_subfields():
         session.add(user)
         await session.commit()
         await session.refresh(user)
+        for document_type, fields in documents.items():
+            session.add(Document(
+                user_id=user.id,
+                filename=f"{document_type}.pdf",
+                original_filename=f"{document_type}.pdf",
+                file_path="dummy_path.pdf",
+                file_type="application/pdf",
+                file_size_bytes=100,
+                document_type=document_type,
+                status=DocumentStatus.EXTRACTION_COMPLETED,
+                extracted_fields={"fields": fields},
+            ))
+        await session.commit()
+        result = await auto_fill_from_documents(session, user)
+        return result, await get_or_create_application(session, user)
 
-        profile = {
-            "name": "Profile Student",
-            "dateOfBirth": "15.08.2003",
-            "aadhaarNumber": "1234-5678-9012",
-            "address": "Flat 402, Sunshine Heights, Pune, Maharashtra 411001",
-            "city": "Pune",
-            "state": "Maharashtra",
-            "pincode": "411001",
-            "seatNumber": "S12345",
-            "examYear": "2021",
-            "board": "Maharashtra State Board",
-        }
 
-        result = await apply_profile_to_application(session, user, profile)
-        assert "address_line1" in result["fields_applied"]
-        assert "city" in result["fields_applied"]
-        assert "state" in result["fields_applied"]
-        assert "postal_code" in result["fields_applied"]
+SNAKE_CASE_FIELDS = {
+    "candidate_name": "Rohan Deshmukh",
+    "seat_no": "M876543",
+    "exam_year": "2023",
+    "percentage": "90.0%",
+    "dob": "12/04/2005",
+    "aadhaar_number": "9876 5432 1098",
+    "last_school_attended": "Modern College Pune",
+    "mother_name": "Sunita",
+    "caste": "OBC",
+}
+CAMEL_CASE_FIELDS = {
+    "candidateName": "Rohan Deshmukh",
+    "seatNumber": "M876543",
+    "examYear": "2023",
+    "percentage": "90.0%",
+    "dateOfBirth": "12/04/2005",
+    "aadhaarNumber": "9876 5432 1098",
+    "lastSchoolAttended": "Modern College Pune",
+    "motherName": "Sunita",
+    "caste": "OBC",
+}
 
-        app_obj = await get_or_create_application(session, user)
-        assert app_obj.city == "Pune"
-        assert app_obj.state == "Maharashtra"
-        assert app_obj.postal_code == "411001"
-        assert app_obj.date_of_birth == date(2003, 8, 15)
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fields", [SNAKE_CASE_FIELDS, CAMEL_CASE_FIELDS], ids=["snake", "camel"])
+async def test_auto_fill_resolves_snake_and_camel_case(fields):
+    """Regex (snake_case) and schema (camelCase) keys fill the same application fields."""
+    _, application = await _auto_fill({
+        "aadhaar": fields, "ssc_marksheet": fields, "hsc_leaving_certificate": fields,
+    })
+    assert application.seat_no_10 == "M876543"
+    assert application.passing_year_10 == "2023"
+    assert application.percentage_10 == "90.0%"
+    assert application.date_of_birth == date(2005, 4, 12)
+    assert application.previous_institution == "Modern College Pune"
+    assert application.guardian_name == "Sunita"
+    assert application.category == "OBC"
+
+
+@pytest.mark.asyncio
+async def test_auto_fill_never_stores_a_full_aadhaar_number():
+    """A document read without masking must still be stored masked."""
+    result, application = await _auto_fill({"aadhaar": {"aadhaarNumber": "1234 5678 9012"}})
+    assert application.aadhaar_masked == "XXXX-XXXX-9012"
+    assert "1234" not in str(result["application"])
+
+
+@pytest.mark.asyncio
+async def test_auto_fill_populates_address_subfields():
+    """Address line, city, state and postal code are filled from the Aadhaar card."""
+    result, app_obj = await _auto_fill({"aadhaar": {
+        "name": "Profile Student",
+        "dateOfBirth": "15.08.2003",
+        "aadhaarNumber": "1234-5678-9012",
+        "address": "Flat 402, Sunshine Heights, Pune, Maharashtra 411001",
+        "city": "Pune",
+        "state": "Maharashtra",
+        "pincode": "411001",
+    }})
+    for field in ("address_line1", "city", "state", "postal_code"):
+        assert field in result["auto_filled_fields"]
+    assert app_obj.city == "Pune"
+    assert app_obj.state == "Maharashtra"
+    assert app_obj.postal_code == "411001"
+    assert app_obj.date_of_birth == date(2003, 8, 15)
 
 
 @pytest.mark.asyncio

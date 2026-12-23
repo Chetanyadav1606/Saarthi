@@ -23,9 +23,9 @@ export default function ThemeToggle({ className = '' }) {
         }`}
       >
         {theme === 'dark' ? (
-          <Moon className="w-3.5 h-3.5 text-indigo-600" />
+          <Moon className="w-3.5 h-3.5 text-primary" />
         ) : (
-          <Sun className="w-3.5 h-3.5 text-amber-500" />
+          <Sun className="w-3.5 h-3.5 text-warning" />
         )}
       </span>
     </button>

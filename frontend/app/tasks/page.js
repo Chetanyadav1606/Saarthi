@@ -1,187 +1,104 @@
 'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { Loader2 } from 'lucide-react'
+import AppShell from '@/components/AppShell'
+import { Button } from '@/components/ui/button'
+import { Progress } from '@/components/ui/progress'
+import { useToast } from '@/components/ui/Toast'
+import { EmptyState, ErrorState, ListSkeleton, PageHeader, Panel, StatusBadge } from '@/components/shared'
+import { tasks as tasksApi } from '@/lib/api'
 import { withStudentRoute } from '@/lib/protected-route'
 
-import { useState, useEffect } from 'react'
-import AppShell from '@/components/AppShell'
-import { tasks as tasksApi } from '@/lib/api'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Progress } from '@/components/ui/progress'
-import { motion } from 'framer-motion'
-import { CheckCircle, Clock, AlertCircle, Loader2, ArrowRight, ListTodo, Sparkles } from 'lucide-react'
-
-const STATUS_MAP = {
-  pending: { label: 'Pending', color: 'bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400' },
-  in_progress: { label: 'In Progress', color: 'bg-blue-100 dark:bg-blue-500/10 text-blue-600 dark:text-blue-400' },
-  completed: { label: 'Completed', color: 'bg-emerald-100 dark:bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' },
-  overdue: { label: 'Overdue', color: 'bg-red-100 dark:bg-red-500/10 text-red-600 dark:text-red-400' },
+/** Where a task is actually done, when that is another screen. */
+function taskLink({ category, title }) {
+  if (/aadhaar|marksheet|leaving/i.test(title)) return { href: '/admission', label: 'Upload' }
+  if (category === 'fee') return { href: '/payment', label: 'Go to fees' }
+  return null
 }
 
-function TasksPage() {
-  return <AppShell><TasksContent /></AppShell>
+function TaskRow({ item, busy, onSet }) {
+  const { task } = item
+  const done = item.status === 'completed'
+  const link = !done && taskLink(task)
+  const due = task.deadline && new Date(task.deadline).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+  return (
+    <li className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="font-medium">{task.title}</h3>
+          {!done && item.status !== 'pending' && <StatusBadge status={item.status} />}
+          {!task.is_mandatory && <span className="text-muted-foreground">Optional</span>}
+        </div>
+        {!done && task.description && <p className="mt-0.5 max-w-[70ch] text-muted-foreground">{task.description}</p>}
+        {!done && due && <p className="mt-0.5 text-muted-foreground">Due {due}</p>}
+      </div>
+      <div className="flex shrink-0 gap-2">
+        {link && <Button asChild variant="outline" className="h-10"><Link href={link.href}>{link.label}</Link></Button>}
+        <Button variant={done ? 'ghost' : 'outline'} className="h-10" disabled={busy} onClick={() => onSet(item, done ? 'pending' : 'completed')}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{done ? 'Undo' : 'Mark as done'}
+        </Button>
+      </div>
+    </li>
+  )
 }
 
-function TasksContent() {
-  const [tasks, setTasks] = useState([])
-  const [progress, setProgress] = useState(null)
-  const [loading, setLoading] = useState(true)
-  const [updating, setUpdating] = useState(null)
+function Tasks() {
+  const { addToast } = useToast()
+  const [tasks, setTasks] = useState(null)
+  const [error, setError] = useState(null)
+  const [busy, setBusy] = useState(null)
 
-  useEffect(() => {
-    Promise.all([
-      tasksApi.list().catch(() => []),
-      tasksApi.progress().catch(() => null),
-    ]).then(([tasksData, progressData]) => {
-      setTasks(tasksData)
-      setProgress(progressData)
-    }).finally(() => setLoading(false))
-  }, [])
-
-  const handleUpdate = async (taskId, status) => {
-    setUpdating(taskId)
+  const load = useCallback(async () => {
+    setError(null)
     try {
-      await tasksApi.update(taskId, { status })
-      const updated = await tasksApi.list()
-      setTasks(updated)
-      const p = await tasksApi.progress()
-      setProgress(p)
+      setTasks(await tasksApi.list())
     } catch (e) {
-      console.error(e)
+      setError(e.message || 'Your tasks could not be loaded.')
+    }
+  }, [])
+  useEffect(() => { load() }, [load]) // eslint-disable-line react-hooks/set-state-in-effect
+
+  const set = async (item, status) => {
+    setBusy(item.id)
+    try {
+      await tasksApi.update(item.id, { status })
+      setTasks((list) => list.map((t) => (t.id === item.id ? { ...t, status } : t)))
+    } catch (e) {
+      addToast(`The task was not updated. ${e.message || ''}`, 'error')
     } finally {
-      setUpdating(null)
+      setBusy(null)
     }
   }
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-4 w-64" />
-        <div className="space-y-3">
-          {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
-        </div>
-      </div>
-    )
-  }
-
-  const completed = tasks.filter((t) => t.status === 'completed').length
-  const overdue = tasks.filter((t) => t.status === 'overdue').length
-  const total = tasks.length
-  const pct = progress?.percentage || (total > 0 ? Math.round((completed / total) * 100) : 0)
+  const open = tasks?.filter((t) => t.status !== 'completed') || []
+  const done = tasks?.filter((t) => t.status === 'completed') || []
+  const row = (t) => <TaskRow key={t.id} item={t} busy={busy === t.id} onSet={set} />
 
   return (
-    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="space-y-6">
-      <div>
-        <div className="flex items-center gap-2.5 mb-1">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center">
-            <ListTodo className="w-4 h-4 text-primary-foreground" />
+    <div className="mx-auto max-w-4xl">
+      <PageHeader title="Tasks" description="What is left to do before you join." />
+      {error ? <ErrorState message={error} onRetry={load} /> : !tasks ? <ListSkeleton /> : !tasks.length ? (
+        <Panel><EmptyState title="No tasks yet">Your onboarding tasks appear here once the college assigns them.</EmptyState></Panel>
+      ) : (
+        <div className="space-y-6">
+          <div>
+            <p className="mb-2 font-medium">{done.length} of {tasks.length} done</p>
+            <Progress value={(done.length / tasks.length) * 100} role="progressbar" aria-label="Tasks done" aria-valuemin={0} aria-valuemax={tasks.length} aria-valuenow={done.length} />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold text-foreground">Onboarding Tasks</h1>
-        </div>
-        <p className="text-muted-foreground">Complete these tasks to finish your admission process</p>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="stats-card">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-500/10 flex items-center justify-center">
-              <CheckCircle className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Completed</p>
-              <p className="text-xl font-bold text-foreground">{completed}</p>
-            </div>
-          </div>
-        </div>
-        <div className="stats-card">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-500/10 flex items-center justify-center">
-              <Clock className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Pending</p>
-              <p className="text-xl font-bold text-foreground">{total - completed}</p>
-            </div>
-          </div>
-        </div>
-        <div className="stats-card">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-500/10 flex items-center justify-center">
-              <Sparkles className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-            </div>
-            <div>
-              <p className="text-xs text-muted-foreground">Overall Progress</p>
-              <p className="text-xl font-bold text-foreground">{pct}%</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <Progress value={pct} className="h-2" />
-
-      {overdue > 0 && (
-        <div className="flex items-center gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-500/5 border border-red-200/50 dark:border-red-800/50">
-          <AlertCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
-          <p className="text-sm text-red-800 dark:text-red-300">{overdue} overdue task(s) - complete them as soon as possible</p>
+          <Panel title="To do">
+            {open.length ? <ul className="divide-y divide-border">{open.map(row)}</ul> : <p className="text-muted-foreground">Everything is done.</p>}
+          </Panel>
+          {done.length > 0 && <Panel title="Done"><ul className="divide-y divide-border">{done.map(row)}</ul></Panel>}
         </div>
       )}
-
-      <Card>
-        <CardHeader>
-          <CardTitle>All Tasks</CardTitle>
-          <CardDescription>Your admission onboarding checklist</CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="divide-y divide-border">
-            {tasks.length === 0 ? (
-              <div className="py-12 text-center">
-                <ListTodo className="w-10 h-10 text-muted-foreground/30 mx-auto mb-2" />
-                <p className="text-sm text-muted-foreground">No tasks assigned yet</p>
-              </div>
-            ) : (
-              tasks.map((task) => {
-                const st = STATUS_MAP[task.status] || STATUS_MAP.pending
-                const isUpdating = updating === task.id
-                return (
-                  <div key={task.id} className="flex items-center gap-4 p-4 hover:bg-accent/30 transition-colors">
-                    <div className={`h-9 w-9 rounded-full flex items-center justify-center flex-shrink-0 ${st.color}`}>
-                      {task.status === 'completed' ? <CheckCircle className="w-5 h-5" /> : <span className="text-sm font-bold">{String(tasks.indexOf(task) + 1).padStart(2, '0')}</span>}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className={`text-sm font-medium ${task.status === 'completed' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
-                        {task.title || task.task_name || `Task ${task.id}`}
-                      </p>
-                      {task.description && (
-                        <p className="text-xs text-muted-foreground mt-0.5">{task.description}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className={`inline-flex items-center px-2 py-1 rounded-full text-[10px] font-medium ${st.color}`}>
-                        {STATUS_MAP[task.status]?.label || task.status}
-                      </span>
-                      {task.status !== 'completed' && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => handleUpdate(task.id, 'completed')}
-                          disabled={isUpdating}
-                        >
-                          {isUpdating ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle className="w-3 h-3 mr-1" />}
-                          Mark Done
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </CardContent>
-      </Card>
-    </motion.div>
+    </div>
   )
+}
+
+function TasksPage() {
+  return <AppShell><Tasks /></AppShell>
 }
 
 export default withStudentRoute(TasksPage)

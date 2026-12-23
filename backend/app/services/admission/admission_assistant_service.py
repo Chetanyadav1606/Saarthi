@@ -734,119 +734,6 @@ def _first_non_empty(candidates: List[Any]) -> Optional[str]:
     return None
 
 
-async def apply_profile_to_application(
-    session: AsyncSession,
-    user: User,
-    profile: Dict[str, Any],
-) -> Dict[str, Any]:
-    """
-    Persist the step-3 consolidated profile into the user's admission application.
-    Only fills fields that are currently empty (never clobbers manual edits).
-    """
-    app = await get_or_create_application(session, user)
-    p = profile or {}
-    aad = p.get("aadhaar_card") or {}
-    school = p.get("school_leaving_certificate") or {}
-    college = p.get("college_leaving_certificate") or {}
-    ssc = p.get("ssc_result") or {}
-    hsc = p.get("hsc_result") or {}
-
-    candidates: Dict[str, List[Any]] = {
-        "full_name": [
-            aad.get("name"),
-            college.get("studentName"),
-            school.get("studentName"),
-            ssc.get("candidateName"),
-            hsc.get("candidateName"),
-            p.get("name"),
-            p.get("full_name"),
-            p.get("candidateName"),
-        ],
-        "gender": [aad.get("gender"), p.get("gender")],
-        "date_of_birth": [
-            aad.get("dateOfBirth"), school.get("dateOfBirth"), college.get("dateOfBirth"),
-            p.get("dateOfBirth"), p.get("date_of_birth"), p.get("dob"),
-        ],
-        "address_line1": [aad.get("address"), aad.get("address_line1"), p.get("address"), p.get("address_line1")],
-        "city": [aad.get("city"), school.get("city"), college.get("city"), p.get("city")],
-        "state": [aad.get("state"), school.get("state"), college.get("state"), p.get("state")],
-        "postal_code": [aad.get("postal_code"), aad.get("pincode"), p.get("postal_code"), p.get("pincode")],
-        "aadhaar_masked": [aad.get("aadhaarNumber"), p.get("aadhaarNumber"), p.get("aadhaar_number"), p.get("masked_aadhaar")],
-        "nationality": [school.get("nationality"), college.get("nationality"), p.get("nationality")],
-        "category": [school.get("caste"), college.get("caste"), p.get("caste"), p.get("category")],
-        "guardian_name": [school.get("motherName"), college.get("motherName"), p.get("motherName"), p.get("guardian_name")],
-        "board_10": [ssc.get("board"), school.get("board"), p.get("board_10"), p.get("board")],
-        "percentage_10": [ssc.get("percentage"), p.get("percentage_10"), p.get("percentage")],
-        "passing_year_10": [ssc.get("examYear"), p.get("passing_year_10"), p.get("examYear"), p.get("exam_year")],
-        "seat_no_10": [ssc.get("seatNumber"), p.get("seat_no_10"), p.get("seatNumber"), p.get("seat_no")],
-        "board_12": [hsc.get("board"), college.get("board"), p.get("board_12")],
-        "percentage_12": [hsc.get("percentage"), p.get("percentage_12")],
-        "passing_year_12": [hsc.get("examYear"), p.get("passing_year_12")],
-        "seat_no_12": [hsc.get("seatNumber"), p.get("seat_no_12")],
-        "stream": [hsc.get("stream"), p.get("stream")],
-        "previous_institution": [
-            college.get("lastSchoolAttended"),
-            school.get("lastSchoolAttended"),
-            p.get("lastSchoolAttended"),
-            p.get("previous_institution"),
-        ],
-    }
-
-    # Extract 6-digit postal code from address string if postal_code candidate is empty
-    addr_str = aad.get("address") or p.get("address") or p.get("address_line1")
-    if not _first_non_empty(candidates["postal_code"]) and addr_str:
-        m_pin = re.search(r"\b(\d{6})\b", str(addr_str))
-        if m_pin:
-            candidates["postal_code"] = [m_pin.group(1)]
-
-    filled: List[str] = []
-    for key, cands in candidates.items():
-        val = _first_non_empty(cands)
-        if not val:
-            continue
-        cur = getattr(app, key, None)
-        if cur is not None and str(cur).strip():
-            if key != "full_name" or str(cur) != (user.full_name or ""):
-                continue
-        if key == "date_of_birth":
-            parsed = _parse_dob(val)
-            if parsed and app.date_of_birth is None:
-                app.date_of_birth = parsed
-                filled.append(key)
-            continue
-        if key == "aadhaar_masked":
-            val = _mask_aadhaar(val) or val
-        if key in APPLICATION_STRING_FIELDS:
-            setattr(app, key, val)
-            filled.append(key)
-
-    if not app.email or not str(app.email).strip():
-        app.email = user.email
-    if not app.country or not str(app.country).strip():
-        app.country = "India"
-        filled.append("country")
-
-    app.pipeline_percent = _compute_pipeline_percent(app)
-    app.updated_at = datetime.utcnow()
-    session.add(app)
-    await session.flush()
-
-    still_missing = [
-        k for k in APPLICATION_STRING_FIELDS
-        if not getattr(app, k, None) or not str(getattr(app, k)).strip()
-    ]
-    if app.date_of_birth is None:
-        still_missing.append("date_of_birth")
-
-    return {
-        "application": application_to_dict(app),
-        "auto_filled_fields": filled,
-        "fields_applied": filled,
-        "still_missing_fields": still_missing,
-        "documents_used": [],
-    }
-
-
 def _generate_assistant_reply(
     changed: List[str],
     application: AdmissionApplication,
@@ -1243,6 +1130,9 @@ async def auto_fill_from_documents(
                 cur_val = getattr(app, app_f, None)
                 if not cur_val or not str(cur_val).strip():
                     val = _get_val(extracted, *candidates)
+                    if val and app_f == "aadhaar_masked":
+                        # Never store a full Aadhaar number on the application.
+                        val = _mask_aadhaar(val)
                     if val:
                         setattr(app, app_f, str(val).strip())
                         auto_filled_fields.append(app_f)
@@ -1265,6 +1155,7 @@ async def auto_fill_from_documents(
                 ("percentage_10", ("percentage", "percent", "pct", "totalMarks", "total_marks", "percentage_10")),
                 ("nationality", ("nationality",)),
                 ("category", ("caste", "category")),
+                ("guardian_name", ("motherName", "mother_name")),
             ]
             for app_f, candidates in ssc_mappings:
                 cur_val = getattr(app, app_f, None)
@@ -1300,6 +1191,7 @@ async def auto_fill_from_documents(
                 ("seat_no_10", ("seat_no", "seatNumber", "seat_number", "roll_number", "roll_no", "seat_no_10")),
                 ("nationality", ("nationality",)),
                 ("category", ("caste", "category")),
+                ("guardian_name", ("motherName", "mother_name")),
                 ("previous_institution", ("last_school_attended", "lastSchoolAttended", "school_name", "college_name", "institution_name")),
             ]
             for app_f, candidates in lc_mappings:
