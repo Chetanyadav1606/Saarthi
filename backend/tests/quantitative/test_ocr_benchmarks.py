@@ -10,6 +10,7 @@ Tests:
 import os
 import io
 import re
+import tempfile
 import asyncio
 from pathlib import Path
 from typing import Dict, Any, List
@@ -21,12 +22,11 @@ from app.services.ocr.image_quality import check_document_bytes_quality
 from app.services.duplicate_detector import compute_perceptual_hash
 from app.services.extraction.extraction_pipeline import extraction_pipeline
 from tests.quantitative.helpers import calculate_latencies, BenchmarkTimer
-
-SAMPLE_PDF_DIR = Path(__file__).resolve().parent.parent.parent / "test pdf"
+from tests.quantitative.sample_docs import write_sample_scans
 
 SAMPLE_FILES = [
     {
-        "filename": "Shubham Aadhaar card.pdf",
+        "filename": "aadhaar_sample.pdf",
         "expected_type": "aadhaar",
         "key_fields": ["aadhaar_number", "full_name"],
     },
@@ -80,6 +80,12 @@ def run_preflight_and_hashing_benchmark(iterations: int = 20) -> Dict[str, Any]:
 
 
 def run_sample_doc_extraction_benchmark() -> Dict[str, Any]:
+    """Run the extraction benchmark on generated, made-up scans."""
+    with tempfile.TemporaryDirectory(prefix="saarthi_samples_") as folder:
+        return _benchmark_documents(write_sample_scans(folder))
+
+
+def _benchmark_documents(folder: Path) -> Dict[str, Any]:
     """
     Process sample documents through the extraction pipeline to benchmark
     extraction accuracy, Aadhaar masking, and engine tagging.
@@ -89,7 +95,7 @@ def run_sample_doc_extraction_benchmark() -> Dict[str, Any]:
     total_processing_ms = []
 
     for doc_info in SAMPLE_FILES:
-        file_path = SAMPLE_PDF_DIR / doc_info["filename"]
+        file_path = folder / doc_info["filename"]
         if not file_path.exists():
             print(f"  [WARN] Sample file {file_path} not found, skipping...")
             continue

@@ -248,7 +248,7 @@ def extract_document(image_block: dict, doc_type: str, schema: dict) -> dict:
 5. **Record per-tier attempts** (`tier`, `engine`, `model`, `outcome`, `reason`, `ms`, input/output tokens) in `result_summary`, for cost tracking and debugging.
 6. **Prompt caching:** keep the system prompt and schema stable and byte-identical (sorted JSON), so repeated documents of the same type reuse the cache.
 
-**Switch-over gate (W8-02):** build an eval set with the 5 scanned fixtures in `backend/test pdf/`, at least one born-digital PDF, and real anonymised samples covering each document type and 2 phone-photo orientations. Bedrock Tier 1 must match or beat the current pipeline's field accuracy on it before `LLM_PROVIDER=bedrock` becomes the production default.
+**Switch-over gate (W8-02):** build an eval set with the 5 made-up scans from `backend/tests/quantitative/sample_docs.py`, at least one born-digital PDF, and real anonymised samples covering each document type and 2 phone-photo orientations. Bedrock Tier 1 must match or beat the current pipeline's field accuracy on it before `LLM_PROVIDER=bedrock` becomes the production default.
 
 ### 5.5 Chatbot with Bedrock
 

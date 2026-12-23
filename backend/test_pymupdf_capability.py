@@ -6,7 +6,7 @@ which is pure stdlib regex code.
 
 Answers four questions before anyone integrates PyMuPDF into the pipeline:
 
-  PART 1  Can PyMuPDF read the PDFs we actually receive?  (test pdf/)
+  PART 1  Can PyMuPDF read the PDFs we actually receive?  (made-up scans)
   PART 2  Does PyMuPDF work when a text layer DOES exist?
           -> synthetic digital control, self-validating
   PART 3  Geometry A/B: real line bboxes vs the fake pseudo-lines the old
@@ -21,7 +21,7 @@ Run from the backend directory:
 
     python test_pymupdf_capability.py
     python test_pymupdf_capability.py --verbose
-    python test_pymupdf_capability.py --fixtures "test pdf"
+    python test_pymupdf_capability.py --fixtures "folder of PDFs"
 
 Exit code 0 = synthetic control behaved as expected (PyMuPDF is usable).
 Exit code 1 = control failed (PyMuPDF is not working here).
@@ -44,6 +44,7 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from app.services.ocr import paddle_regex_extractor as pre  # noqa: E402
+from tests.quantitative.sample_docs import write_sample_scans  # noqa: E402
 
 # Mirrors backend/app/config.py defaults. Kept as literals so this script
 # does not import app.config and pull in the whole settings surface.
@@ -269,7 +270,7 @@ def dump(label: str, fields: Dict[str, Any]) -> None:
 
 
 def part1_fixtures(fixtures_dir: str) -> List[str]:
-    section("PART 1 - real fixtures: do our own PDFs have a text layer?")
+    section("PART 1 - fixtures: do the sample PDFs have a text layer?")
 
     if not os.path.isdir(fixtures_dir):
         print(f"  SKIP: fixtures directory not found: {fixtures_dir}")
@@ -556,8 +557,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="PyMuPDF capability test for Saarthi")
     parser.add_argument(
         "--fixtures",
-        default="test pdf",
-        help="directory containing sample PDFs (default: 'test pdf')",
+        help="directory containing sample PDFs (default: generated, made-up scans)",
     )
     parser.add_argument("--verbose", action="store_true", help="dump extracted values")
     args = parser.parse_args()
@@ -573,11 +573,12 @@ def main() -> int:
 
     tmpdir = tempfile.mkdtemp(prefix="saarthi_pymupdf_")
     try:
-        part1_fixtures(args.fixtures)
+        fixtures = args.fixtures or str(write_sample_scans(os.path.join(tmpdir, "samples")))
+        part1_fixtures(fixtures)
         control_ok = part2_digital_control(tmpdir)
         part3_geometry_ab(tmpdir)
         part4_brittle_anchor(tmpdir)
-        part5_dpi_sweep(args.fixtures)
+        part5_dpi_sweep(fixtures)
         part6_extractor_defects(tmpdir)
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

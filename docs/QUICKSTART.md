@@ -50,7 +50,7 @@ After `python -m app.seed`:
 - **LangGraph:** `supervisor` → 7 agents → `END`. `admission_verification` loops back for multi-turn interviews.
 - **AgentState:** 54-field TypedDict. Adding fields = update `state.py` + `graph.py:run_agent()`. Bump `GRAPH_BUILD_ID` on topology changes.
 - **Doc pipeline:** Upload → Quality Gate → **Tier 0 Text Layer:** PyMuPDF (born-digital PDFs, no OCR) → **Tier 1 Primary:** GLM-OCR (`glm-ocr:q8_0`) + Qwen 2.5 (`qwen2.5:1.5b`) → **Tier 2 Fallback:** PaddleOCR (CPU) + Layout-aware Regex → Normalization → Schema Mapping → 3-Stage Validation → Merge → Auto-fill.
-- **Three-tier OCR:** Tier 0 reads a born-digital PDF's own text layer (≈40ms, no model calls) — all bundled `backend/test pdf/` fixtures are scans, so it never fires there. Tier 1 GLM-OCR + Qwen 2.5 is primary. Tier 2 PaddleOCR (`paddlepaddle==2.6.2`, CPU-only) is the offline fallback when Ollama is unavailable or confidence is low.
+- **Three-tier OCR:** Tier 0 reads a born-digital PDF's own text layer (≈40ms, no model calls) — the generated sample documents are scans, so it never fires there. Tier 1 GLM-OCR + Qwen 2.5 is primary. Tier 2 PaddleOCR (`paddlepaddle==2.6.2`, CPU-only) is the offline fallback when Ollama is unavailable or confidence is low.
 - **Two-step verification:** Mentor "accept" records review notes without changing status; Admin verify endpoint marks `VERIFIED`.
 - **17 routers** under `/api/v1`, all async + JWT-protected.
 - **6 services subdirs**: `ocr/`, `extraction/`, `core/`, `admission/`, `auth/`, `conversation/`, `knowledge/`.
