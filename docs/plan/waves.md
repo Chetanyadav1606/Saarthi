@@ -264,6 +264,22 @@ Tag `wave-8-complete` / `v2.0-aws`.
 
 ---
 
+## Wave 9 — UI redesign and consolidation
+
+**Goal:** make the product easier to move around, give it one theme, and keep one screen and one API operation per job. Independent of Wave 8; W7-08 is done alongside it.
+
+| ID | Story | Layer | Endpoints / tables | Rules | Size | Done when |
+|---|---|---|---|---|---|---|
+| W9-01 | Commit writes that were already flushed when the request ends | API/DB | `database.get_session` | Rule 6 | S | A form save, an auto-fill and an assistant answer survive the request; regression tests fail on the old code |
+| W9-02 | Remove duplicate and unused operations; add the list filters the merged screens need | API/TEST | `/merge`, `/roles/*`, `/users`, `/admin`, `/documents`, `/admission`, `/mentor` | Rules 2, 4, 6 | M | One operation per job; catalogue equals OpenAPI; no frontend caller of a removed route |
+| W9-03 | Redesign every screen: teal and marigold theme, light and dark, short grouped menu per role, Ctrl+K search; merge nine screens into others | UI | `frontend/` | A-14; frozen two-step verification | L | Every role can finish its main tasks on desktop and phone; old links redirect; build, lint and route check pass |
+
+**Exit:** full backend suite, build, lint and route check green; click-through of all five roles.
+
+Tag `wave-9-complete`.
+
+---
+
 ## Legacy PERF mapping
 
 `plan.md` remains the frozen performance source. This table maps its task IDs to the stories that execute them.

@@ -5,13 +5,13 @@
 
 | | |
 |---|---|
-| Last updated | 2026-12-02 |
+| Last updated | 2026-12-23 |
 | Current phase | **Hardening complete (H-01–H-10). Programme 2 planned: Wave 7 (workflow integrity) and Wave 8 (AWS + Bedrock)** |
 | Next milestone | Owner decisions D-005…D-012, then start W7-01 |
 
 | Plan | [`docs/PLAN.md`](docs/PLAN.md) · **Backlog: [`docs/plan/waves.md`](docs/plan/waves.md)** · API: [`docs/plan/api-catalogue.md`](docs/plan/api-catalogue.md) · Data: [`docs/plan/schema-usage.md`](docs/plan/schema-usage.md) · **AWS/Bedrock: [`docs/DEPLOYMENT_AWS.md`](docs/DEPLOYMENT_AWS.md)** |
 
-| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `perf/optimization`) |
+| Repo | `Chetanyadav1606/Saarthi` (branch of record: `main`; active: `redesign/ui-consolidation`) |
 | Baseline | `c00b168 merge: integrate working-ocr Tier 0 and docs into main` |
 
 ---
@@ -347,6 +347,14 @@ Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are 
 
 ---
 
+### Wave 9 — UI redesign and consolidation (0/3)
+Stories and done-when criteria are in `docs/plan/waves.md` § Wave 9.
+- [ ] W9-01 Commit writes that were already flushed when the request ends
+- [ ] W9-02 Remove duplicate and unused API operations; add list filters
+- [ ] W9-03 Redesign every screen; merge nine screens into others
+
+---
+
 ## 3. Next up
 
 1. **Owner decisions** D-005…D-012 (§5.3): Bedrock tiers and labels, EC2 over Lambda, pgvector, region, models, IaC tool, generative chat. Only W8-02…W8-05 wait on them; Wave 7 can start now.
@@ -379,6 +387,10 @@ Design: `docs/DEPLOYMENT_AWS.md`. Starts after the Wave 7 gate. W8-02/W8-03 are 
 | 2026-10-23 | PLAN §8.4 query counts 16 / 101 / 501 / 1+N+1 | Measured 17 / 102 / 477 / 103 (N=100) | Code is authoritative. The targets (≤3/≤4/≤3/≤3) are unchanged |
 | 2026-12-02 | The programme ends with Hardening (`PLAN §11`); A-34 means no cloud-provider work | Added Programme 2: Wave 7 (18 workflow-integrity stories from the 2026-12-02 review) and Wave 8 (13 AWS + Bedrock stories). New assumptions A-43…A-48; A-34 superseded; ADR-08/ADR-09 proposed for supersession | The review found enrollment, payment and document-integrity defects that break hard rules 2, 4, 5 and 6. The owner chose AWS (EC2) and Amazon Bedrock for OCR and chat |
 | 2026-11-03 | Hardening ends at H-08; every commit is `<ID>: <title>` | Added H-09 for the admission-assistant/regex/session-chat work; `3881172` (two-tier assistant) landed without a story ID and is left as is | The work was done after the H-08 sign-off and had no backlog row; rewriting history on a local branch was not worth the risk |
+| 2026-12-23 | Wave 7 continues after W7-02 | Added Wave 9 (UI redesign, one screen and one API operation per job) and did it first, with W7-08 | Owner asked for the redesign and the removal of duplicate screens and APIs |
+| 2026-12-23 | A-16: `/system-admin/permissions` is a separate page; A-17: `/mentor/schedule` is a placeholder; 42 screens | Nine screens merged or removed; the old addresses redirect (`frontend/next.config.mjs`) | They repeated another screen or held no data |
+| 2026-12-23 | W4-05 added `/api/initial-data/*` server routes with a test script | Removed the routes and `scripts/test-initial-data-routes.mjs` | No screen called them |
+| 2026-12-23 | A-30/A-31: legacy lists stay deprecated | Removed them with the other duplicates (W9-02) | No caller; `GET /admission/verify/{student_id}` also let any mentor or coordinator read any student |
 
 ---
 
