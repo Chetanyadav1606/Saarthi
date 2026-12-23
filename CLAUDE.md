@@ -1,6 +1,6 @@
 # Saarthi
 
-Saarthi is an AI-assisted engineering-college admission and onboarding platform: five roles, 42 screens, 150 API operations and 22 tables. Next.js 16 → FastAPI/SQLModel → PostgreSQL + ChromaDB + Ollama, with Socket.IO and Razorpay. The running code and database are the source of truth; the legacy documents in `docs/source/` are frozen inputs.
+Saarthi is an AI-assisted engineering-college admission and onboarding platform: five roles, 33 screens, 131 API operations and 22 tables. Next.js 16 → FastAPI/SQLModel → PostgreSQL + ChromaDB + Ollama, with Socket.IO and Razorpay. The running code and database are the source of truth; the legacy documents in `docs/source/` are frozen inputs.
 
 - **Start every session by reading `TRACKER.md`.** It holds status, next steps and deviations from the plan. Update it before you finish.
 - The plan: `docs/PLAN.md` (assumptions A-01…A-42 in §3). Backlog per wave: `docs/plan/waves.md`. Endpoints: `docs/plan/api-catalogue.md`. Data: `docs/plan/schema-usage.md`.

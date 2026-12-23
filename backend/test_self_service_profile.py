@@ -104,7 +104,7 @@ async def test_self_service_fields_are_updated(client, student):
     assert body["avatar_url"] == "https://example.com/avatar.png"
     assert body["role"] == UserRole.STUDENT.value
 
-    persisted = await client.get("/api/v1/users/me", headers=_auth(student))
+    persisted = await client.get("/api/v1/auth/me", headers=_auth(student))
     assert persisted.status_code == 200, persisted.text
     assert persisted.json()["full_name"] == "Updated Name"
     assert persisted.json()["phone"] == "9876543210"
@@ -140,7 +140,7 @@ async def test_privileged_fields_are_rejected_without_partial_update(client, stu
     )
     assert mixed.status_code == 422, mixed.text
 
-    persisted = await client.get("/api/v1/users/me", headers=_auth(student))
+    persisted = await client.get("/api/v1/auth/me", headers=_auth(student))
     assert persisted.status_code == 200, persisted.text
     body = persisted.json()
     assert body["full_name"] == student["user"]["full_name"]
@@ -171,7 +171,7 @@ async def test_mentor_cannot_promote_self_to_system_admin(client, mentor):
     )
     assert promoted.status_code == 422, promoted.text
 
-    persisted = await client.get("/api/v1/users/me", headers=_auth(mentor))
+    persisted = await client.get("/api/v1/auth/me", headers=_auth(mentor))
     assert persisted.status_code == 200, persisted.text
     body = persisted.json()
     assert body["role"] == UserRole.MENTOR.value

@@ -139,10 +139,10 @@ async def test_sysadmin_change_syncs_flag_link_and_audit(client, accounts):
 
 
 @pytest.mark.asyncio
-async def test_roles_endpoint_uses_the_same_service(client, accounts):
+async def test_role_change_replaces_link_flag_and_writes_one_audit_row(client, accounts):
     target = accounts["target"]
     response = await client.post(
-        f"/api/v1/roles/users/{target['id']}/assign",
+        f"/api/v1/sysadmin/users/{target['id']}/role",
         params={"role_name": UserRole.DEPARTMENT_COORDINATOR.value},
         headers=_auth(accounts["sysadmin"]),
     )
@@ -161,20 +161,15 @@ async def test_admin_cannot_change_roles_through_any_route(client, accounts):
     admin_headers = _auth(accounts["admin"])
     sysadmin_headers = _auth(accounts["sysadmin"])
 
-    for url in (
+    response = await client.post(
         f"/api/v1/sysadmin/users/{target['id']}/role",
-        f"/api/v1/roles/users/{target['id']}/assign",
-    ):
-        response = await client.post(
-            url,
-            params={"role_name": UserRole.SYSTEM_ADMIN.value},
-            headers=admin_headers,
-        )
-        assert response.status_code == 403, response.text
+        params={"role_name": UserRole.SYSTEM_ADMIN.value},
+        headers=admin_headers,
+    )
+    assert response.status_code == 403, response.text
 
     for url, headers in (
         (f"/api/v1/admin/users/{target['id']}", admin_headers),
-        (f"/api/v1/users/{target['id']}", admin_headers),
         (f"/api/v1/sysadmin/users/{target['id']}", sysadmin_headers),
     ):
         response = await client.patch(

@@ -36,5 +36,5 @@ def test_fastapi_routes_smoke():
     assert "/api/v1/auth/login" in routes
     assert "/api/v1/users/me" in routes
     assert "/api/v1/admin/dashboard" in routes
-    assert "/api/v1/mentor/dashboard" in routes
+    assert "/api/v1/mentor/stats" in routes
     assert "/api/v1/coordinator/dashboard" in routes

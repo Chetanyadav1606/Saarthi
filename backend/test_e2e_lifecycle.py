@@ -111,28 +111,26 @@ async def run_lifecycle():
         print(f"  [OK] Token-set fuzzy matcher handled name inversion (score: {score_perm})")
 
         # -------------------------------------------------------------
-        # 4. PROFILE AUTO-FILL (NON-CLOBBERING)
+        # 4. APPLICATION FORM
         # -------------------------------------------------------------
-        print("\n[Step 4] Applying Profile Auto-Fill...")
+        print("\n[Step 4] Student Completes The Form...")
         profile_payload = {
-            "profile": {
-                "full_name": "Aarav Sharma",
-                "date_of_birth": "2005-04-12",
-                "gender": "Male",
-                "aadhaar_masked": "XXXX-XXXX-9012",
-                "board_10": "CBSE",
-                "percentage_10": "88.5%",
-                "passing_year_10": "2021",
-            }
+            "full_name": "Aarav Sharma",
+            "date_of_birth": "2005-04-12",
+            "gender": "Male",
+            "aadhaar_masked": "XXXX-XXXX-9012",
+            "board_10": "CBSE",
+            "percentage_10": "88.5%",
+            "passing_year_10": "2021",
         }
-        apply_res = await client.post(
-            "/api/v1/admission/apply-profile",
+        apply_res = await client.patch(
+            "/api/v1/admission/application",
             json=profile_payload,
             headers=student_headers,
         )
-        assert apply_res.status_code == 200, f"Apply profile failed: {apply_res.text}"
-        app_data = apply_res.json()["application"]
-        print(f"  [OK] Profile merged successfully (pipeline: {app_data.get('pipeline_percent')}%)")
+        assert apply_res.status_code == 200, f"Saving the form failed: {apply_res.text}"
+        app_data = apply_res.json()
+        print(f"  [OK] Form saved (pipeline: {app_data.get('pipeline_percent')}%)")
 
         # -------------------------------------------------------------
         # 5. ADMIN AI VERIFICATION BRIDGE & DISCREPANCY RESOLUTION

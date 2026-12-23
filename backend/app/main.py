@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.database import init_db, close_db
-from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, roles, mentor, coordinator, sysadmin, messages, merge, notifications, payments, payment
+from app.routers import auth, users, tasks, documents, tickets, chat, knowledge, admission, admin, mentor, coordinator, sysadmin, messages, notifications, payments, payment
 
 from app.services.core.logging_service import setup_logging
 from app.services.core.sentry_service import init_sentry
@@ -313,12 +313,10 @@ app.include_router(chat.router, prefix="/api/v1")
 app.include_router(knowledge.router, prefix="/api/v1")
 app.include_router(admission.router, prefix="/api/v1")
 app.include_router(admin.router, prefix="/api/v1")
-app.include_router(roles.router, prefix="/api/v1")
 app.include_router(mentor.router, prefix="/api/v1")
 app.include_router(coordinator.router, prefix="/api/v1")
 app.include_router(sysadmin.router, prefix="/api/v1")
 app.include_router(messages.router, prefix="/api/v1")
-app.include_router(merge.router, prefix="/api/v1")
 app.include_router(notifications.router, prefix="/api/v1")
 app.include_router(payments.router, prefix="/api/v1")
 app.include_router(payment.router, prefix="/api/v1")

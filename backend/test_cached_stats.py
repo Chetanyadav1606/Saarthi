@@ -89,8 +89,9 @@ async def test_admin_dashboard_caching_and_refresh(client, admin_headers):
     assert r2.status_code == 200
     assert r2.json() == data1
 
-    # Refresh endpoint invalidates cache and returns fresh data
-    r_refresh = await client.get("/api/v1/admin/dashboard/refresh", headers=admin_headers)
+    # Clearing the cache makes the next request compute fresh data
+    await cache_service.delete("admin:dashboard")
+    r_refresh = await client.get("/api/v1/admin/dashboard", headers=admin_headers)
     assert r_refresh.status_code == 200
     assert r_refresh.json() == data1
 
@@ -99,19 +100,14 @@ async def test_admin_dashboard_caching_and_refresh(client, admin_headers):
 async def test_mentor_dashboard_and_stats_caching(client, mentor_user_and_headers):
     mentor_user, headers = mentor_user_and_headers
 
-    # Fetch dashboard and stats
-    r_dash = await client.get("/api/v1/mentor/dashboard", headers=headers)
-    assert r_dash.status_code == 200
-    assert "total_students" in r_dash.json()
-
     r_stats = await client.get("/api/v1/mentor/stats", headers=headers)
     assert r_stats.status_code == 200
     assert "total_students" in r_stats.json()
 
     # Subsequent fetch returns same cached structure
-    r_dash2 = await client.get("/api/v1/mentor/dashboard", headers=headers)
-    assert r_dash2.status_code == 200
-    assert r_dash2.json() == r_dash.json()
+    r_stats2 = await client.get("/api/v1/mentor/stats", headers=headers)
+    assert r_stats2.status_code == 200
+    assert r_stats2.json() == r_stats.json()
 
 
 @pytest.mark.asyncio
